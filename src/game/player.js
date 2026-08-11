@@ -9,6 +9,7 @@ import { input, DEAD_ZONE } from "../core/input.js";
 import { damp, clamp } from "../core/math.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { confine, arenaCenter } from "./arena.js";
+import { createStats } from "./abilities.js";
 
 export function createPlayer() {
   const center = arenaCenter();
@@ -20,9 +21,19 @@ export function createPlayer() {
     velocityX: 0,
     velocityY: 0,
     /** Live stats. Always rebuilt by recalcStats(), never mutated piecemeal. */
-    stats: { ...PLAYER_BASE },
+    stats: createStats(),
     health: PLAYER_BASE.maxHealth,
+    /** Absorbs damage before health. Recharges when out of combat. */
+    shield: 0,
+    /** Seconds since the last hit, used to gate shield recharge. */
+    sinceHit: 0,
+    /** Revives left this run, consumed automatically on lethal damage. */
+    revivesLeft: 0,
     invulnerableFor: 0,
+    /** Distance travelled recently, feeding the Momentum ability. */
+    momentum: 0,
+    /** Seconds spent standing still, feeding Steady Aim. */
+    stillTime: 0,
     /** True while the player is still enough to fire. Drives the core risk decision. */
     isStill: true,
     /** Visual mutation layer keys, appended as abilities are acquired. */
@@ -59,17 +70,102 @@ export function updatePlayer(player, dt) {
   if (player.invulnerableFor > 0) {
     player.invulnerableFor = Math.max(0, player.invulnerableFor - dt);
   }
+
+  // Conditional-damage trackers. Momentum builds while moving, Steady Aim while still, and
+  // both decay, so neither can be banked and spent later.
+  const stats = player.stats;
+  if (player.isStill) {
+    player.stillTime = Math.min(3, player.stillTime + dt);
+    player.momentum = Math.max(0, player.momentum - dt * 1.5);
+  } else {
+    player.momentum = Math.min(3, player.momentum + dt);
+    player.stillTime = Math.max(0, player.stillTime - dt * 1.5);
+  }
+
+  if (stats.regen > 0 && player.health < stats.maxHealth) {
+    player.health = Math.min(stats.maxHealth, player.health + stats.regen * dt);
+  }
+
+  // Shields refill only after a few seconds without being hit, so they reward disengaging
+  // rather than tanking.
+  player.sinceHit += dt;
+  if (stats.shieldMax > 0 && player.sinceHit > 3 && player.shield < stats.shieldMax) {
+    player.shield = Math.min(stats.shieldMax, player.shield + stats.shieldRecharge * dt);
+  }
 }
 
 /**
- * Applies damage, respecting invulnerability frames.
+ * Total damage multiplier from every conditional offensive ability.
+ * @param {Player} player
+ * @param {{health:number, maxHealth:number}|null} target
+ * @param {number} distance
+ * @param {number} enemyCount
+ */
+export function damageMultiplier(player, target, distance, enemyCount) {
+  const s = player.stats;
+  let multiplier = 1;
+
+  if (s.adrenaline > 0) {
+    const missing = 1 - player.health / s.maxHealth;
+    multiplier += s.adrenaline * missing;
+  }
+  if (s.momentum > 0) multiplier += s.momentum * (player.momentum / 3);
+  if (s.steady > 0) multiplier += s.steady * (player.stillTime / 3);
+  if (s.pointBlank > 0 && distance < 120) multiplier += s.pointBlank * (1 - distance / 120);
+  if (s.marksman > 0 && distance > 200) multiplier += s.marksman;
+  if (s.crowdDamage > 0) multiplier += s.crowdDamage * enemyCount;
+  if (s.duelist > 0 && enemyCount <= 1) multiplier += s.duelist;
+  if (target) {
+    const ratio = target.health / Math.max(1, target.maxHealth);
+    if (s.firstStrike > 0 && ratio >= 0.99) multiplier += s.firstStrike;
+    if (s.finisher > 0 && ratio <= 0.3) multiplier += s.finisher;
+  }
+  return multiplier;
+}
+
+/**
+ * Applies damage through the full defensive chain: invulnerability, dodge, armour, shield,
+ * then health, with a revive as the last line. Every incoming hit goes through here.
  * @param {Player} player
  * @param {number} amount
- * @returns {boolean} whether the hit landed
+ * @param {() => number} random
+ * @returns {{hit:boolean, dodged:boolean, shieldBroke:boolean, revived:boolean}}
  */
-export function damagePlayer(player, amount) {
-  if (player.invulnerableFor > 0 || amount <= 0) return false;
-  player.health = clamp(player.health - amount, 0, player.stats.maxHealth);
-  player.invulnerableFor = PLAYER_BASE.invulnerability;
-  return true;
+export function damagePlayer(player, amount, random = Math.random) {
+  const result = { hit: false, dodged: false, shieldBroke: false, revived: false };
+  if (player.invulnerableFor > 0 || amount <= 0) return result;
+
+  const stats = player.stats;
+
+  if (stats.dodge > 0 && random() < stats.dodge) {
+    result.dodged = true;
+    // A dodge still grants the mercy window, so a dense bullet pattern cannot chew through
+    // a lucky player the instant after their luck runs out.
+    player.invulnerableFor = stats.invulnerability * 0.5;
+    return result;
+  }
+
+  let incoming = amount * (1 - stats.armor);
+
+  if (player.shield > 0) {
+    const absorbed = Math.min(player.shield, incoming);
+    player.shield -= absorbed;
+    incoming -= absorbed;
+    if (player.shield <= 0) result.shieldBroke = true;
+  }
+
+  player.health = clamp(player.health - incoming, 0, stats.maxHealth);
+  player.invulnerableFor = stats.invulnerability;
+  player.sinceHit = 0;
+  result.hit = true;
+
+  if (player.health <= 0 && player.revivesLeft > 0) {
+    player.revivesLeft--;
+    player.health = stats.maxHealth * 0.4;
+    // A generous window so the player is not immediately killed by the same volley.
+    player.invulnerableFor = 2;
+    result.revived = true;
+  }
+
+  return result;
 }

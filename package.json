@@ -8,10 +8,15 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "tsc -p jsconfig.json"
+    "check": "tsc -p jsconfig.json",
+    "simulate": "node tools/simulate.js --runs=500",
+    "test:abilities": "node tools/test-abilities.js",
+    "test:bosses": "node tools/test-bosses.js",
+    "test": "npm run check && npm run test:abilities && npm run test:bosses && node tools/simulate.js --runs=120"
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "@types/node": "^26.2.0",
     "typescript": "^7.0.2",
     "vite": "^8.2.1"
   }

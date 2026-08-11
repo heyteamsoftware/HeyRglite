@@ -1,0 +1,347 @@
+/**
+ * Ability engine.
+ *
+ * Two rules hold this together, and every bug class in a game like this comes from breaking
+ * one of them:
+ *
+ * 1. **Stats are always rebuilt from zero.** `recalcStats()` starts from the class base,
+ *    layers meta upgrades, then replays every acquired ability in acquisition order. Nothing
+ *    anywhere else may write to `player.stats`. Accumulating modifiers onto the live value is
+ *    what makes a build silently drift into infinite fire rate or negative damage.
+ *
+ * 2. **The engine never names an ability.** Behaviour comes from `apply()` and from hooks the
+ *    ability subscribes to. There is not one `if (ability.id === ...)` in this codebase.
+ */
+
+import { on, clearListeners } from "../core/events.js";
+import { PLAYER_BASE } from "../data/balance.js";
+import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
+
+/**
+ * The complete stat sheet. Every field exists from the start with a neutral value, so an
+ * ability never has to guard against `undefined` and the shape stays monomorphic.
+ */
+export function createStats() {
+  return {
+    // --- Core ---
+    maxHealth: PLAYER_BASE.maxHealth,
+    speed: PLAYER_BASE.speed,
+    damage: PLAYER_BASE.damage,
+    fireRate: PLAYER_BASE.fireRate,
+    projectileSpeed: PLAYER_BASE.projectileSpeed,
+    range: PLAYER_BASE.range,
+    critChance: PLAYER_BASE.critChance,
+    critMultiplier: PLAYER_BASE.critMultiplier,
+    size: PLAYER_BASE.size,
+    projectileSize: 3,
+
+    // --- Shot pattern ---
+    /** Shots fired forward per volley. */
+    projectiles: 1,
+    /** Total spread of the forward fan, in radians. */
+    spread: 0,
+    /** Extra shots fired backwards, sideways and on the diagonals. */
+    backShots: 0,
+    sideShots: 0,
+    diagonalShots: 0,
+    /** Enemies a shot passes through before expiring. */
+    pierce: 0,
+    /** Wall bounces before expiring. */
+    bounce: 0,
+    /** 0..1 steering strength toward the nearest enemy. */
+    homing: 0,
+    /** Shots return to the player instead of expiring. */
+    boomerang: false,
+    /** Extra volleys fired in quick succession. */
+    burst: 0,
+    /** A second volley fired after a short delay, at reduced damage. */
+    echo: 0,
+
+    // --- Elemental and status ---
+    burn: 0,
+    poison: 0,
+    /** Slow applied on hit, 0..0.8. */
+    chill: 0,
+    freezeChance: 0,
+    chainCount: 0,
+    chainDamage: 0,
+    /** Below this health fraction, an enemy is executed outright. */
+    executeThreshold: 0,
+    /** Radius of the explosion left by each hit, 0 for none. */
+    explosionRadius: 0,
+    explosionDamage: 0,
+    /** Contagion: status effects spread to nearby enemies on death. */
+    contagion: 0,
+
+    // --- Defence and survival ---
+    armor: 0,
+    /** 0..0.6 chance to ignore a hit entirely. */
+    dodge: 0,
+    shieldMax: 0,
+    shieldRecharge: 0,
+    thorns: 0,
+    lifesteal: 0,
+    regen: 0,
+    revives: 0,
+    invulnerability: PLAYER_BASE.invulnerability,
+    /** A broken shield releases a damaging burst. */
+    shieldBurst: false,
+    /** A dodge releases a damaging burst. */
+    dodgeBlast: false,
+
+    // --- Utility and economy ---
+    magnet: 60,
+    goldMultiplier: 1,
+    luck: 0,
+    rerolls: 0,
+    shopDiscount: 0,
+    /** Number of choices offered on room clear. */
+    choiceCount: 3,
+    /** Chance an enemy drops a heal on death. */
+    scavenge: 0,
+    /** How many upcoming rooms are revealed. */
+    scout: 0,
+
+    // --- Conditional damage. Each is a multiplier added under its own condition. ---
+    /** Grows as health drops. */
+    adrenaline: 0,
+    /** Grows while moving. */
+    momentum: 0,
+    /** Grows while standing still. */
+    steady: 0,
+    /** Bonus at close range. */
+    pointBlank: 0,
+    /** Bonus at long range. */
+    marksman: 0,
+    /** Bonus per living enemy in the room. */
+    crowdDamage: 0,
+    /** Bonus when only one enemy remains. */
+    duelist: 0,
+    /** Bonus against enemies at full health. */
+    firstStrike: 0,
+    /** Bonus against enemies below 30% health. */
+    finisher: 0,
+    /** Fire-rate bonus gained briefly on each kill. */
+    rage: 0,
+    /** Incoming-damage amplification applied to enemies hit. */
+    acid: 0,
+
+    // --- Summons ---
+    orbs: 0,
+    orbDamage: 0,
+    /** Orbit rate multiplier; heavy orbs turn slower. */
+    orbSpeed: 1,
+    drones: 0,
+    turrets: 0,
+    /** Bullet-eating guards orbiting close in. */
+    interceptors: 0,
+    /** Ghost copies that fire alongside the player. */
+    clones: 0,
+    /** Periodic shockwave stacks. */
+    nova: 0,
+    /** Periodic gravity well stacks. */
+    blackHole: 0,
+    /** Constant damage aura around the player. */
+    auraRadius: 0,
+    auraDamage: 0,
+
+    // --- Weapon transform, set by legendary abilities. Only one may be active. ---
+    /** '' | 'shotgun' | 'sniper' | 'minigun' | 'laser' | 'railgun' | 'swarm' | 'boomerang' | 'blackhole' */
+    weapon: "",
+  };
+}
+
+/** @typedef {ReturnType<typeof createStats>} Stats */
+
+/**
+ * Rebuilds `player.stats` from scratch. The only function permitted to write stats.
+ * @param {import('./player.js').Player} player
+ * @param {Array<{id:string, stacks:number}>} acquired in acquisition order
+ * @param {Record<string, number>} [metaLevels] permanent upgrade levels
+ */
+export function recalcStats(player, acquired, metaLevels = {}) {
+  const stats = createStats();
+
+  applyMetaUpgrades(stats, metaLevels);
+
+  for (const entry of acquired) {
+    const ability = ABILITIES_BY_ID.get(entry.id);
+    if (!ability) continue;
+    try {
+      ability.apply(stats, entry.stacks);
+    } catch (error) {
+      // A broken ability must not end the run. It is skipped and reported.
+      console.error(`Ability "${entry.id}" failed to apply:`, error);
+    }
+  }
+
+  clampStats(stats);
+
+  const previousMax = player.stats.maxHealth;
+  player.stats = stats;
+
+  // Gaining max health grants the difference, so a vitality pick feels immediate rather
+  // than lowering the health bar's fill ratio.
+  if (stats.maxHealth > previousMax) {
+    player.health += stats.maxHealth - previousMax;
+  }
+  player.health = Math.min(player.health, stats.maxHealth);
+  player.mutations = collectMutations(acquired);
+}
+
+/**
+ * Keeps every stat inside a band the rest of the engine can rely on. Without this, one
+ * unlucky combination of multipliers could produce a division by zero or a negative rate.
+ * @param {Stats} stats
+ */
+function clampStats(stats) {
+  stats.maxHealth = Math.max(1, stats.maxHealth);
+  stats.damage = Math.max(0.1, stats.damage);
+  // The fire-rate ceiling is a legibility limit as much as a performance one.
+  stats.fireRate = Math.min(20, Math.max(0.2, stats.fireRate));
+  stats.speed = Math.max(30, Math.min(600, stats.speed));
+  stats.projectileSpeed = Math.max(80, stats.projectileSpeed);
+  stats.range = Math.max(120, stats.range);
+  stats.critChance = Math.min(1, Math.max(0, stats.critChance));
+  stats.critMultiplier = Math.max(1, stats.critMultiplier);
+  stats.projectiles = Math.max(1, Math.min(24, Math.round(stats.projectiles)));
+  stats.size = Math.max(4, Math.min(24, stats.size));
+  stats.dodge = Math.min(0.6, Math.max(0, stats.dodge));
+  stats.chill = Math.min(0.8, Math.max(0, stats.chill));
+  stats.armor = Math.max(0, Math.min(0.75, stats.armor));
+  stats.lifesteal = Math.max(0, stats.lifesteal);
+  stats.choiceCount = Math.max(2, Math.min(5, Math.round(stats.choiceCount)));
+}
+
+/**
+ * Applies permanent Lab upgrades. Deliberately gentle: the cap across all of them is around
+ * a third of a run's power, so the game stays winnable from zero and beatable by skill.
+ * @param {Stats} stats @param {Record<string, number>} levels
+ */
+function applyMetaUpgrades(stats, levels) {
+  stats.maxHealth *= 1 + 0.05 * (levels.vitality ?? 0);
+  stats.damage *= 1 + 0.04 * (levels.power ?? 0);
+  stats.fireRate *= 1 + 0.03 * (levels.cadence ?? 0);
+  stats.speed *= 1 + 0.02 * (levels.agility ?? 0);
+  stats.armor += 0.02 * (levels.armor ?? 0);
+  stats.regen += 0.2 * (levels.regeneration ?? 0);
+  stats.goldMultiplier += 0.08 * (levels.fortune ?? 0);
+  stats.luck += 0.06 * (levels.luck ?? 0);
+  stats.magnet += 18 * (levels.magnet ?? 0);
+  stats.shieldMax += 8 * (levels.shield ?? 0);
+  stats.rerolls += levels.rerolls ?? 0;
+  stats.revives += levels.returnCore ?? 0;
+}
+
+/** Visual layer keys contributed by the acquired abilities, in acquisition order. */
+function collectMutations(acquired) {
+  /** @type {string[]} */
+  const layers = [];
+  for (const entry of acquired) {
+    const mutation = ABILITIES_BY_ID.get(entry.id)?.mutation;
+    if (mutation && !layers.includes(mutation)) layers.push(mutation);
+  }
+  return layers;
+}
+
+/**
+ * Grants an ability, wiring up any hooks it declares.
+ * @param {import('./run.js').Run} run
+ * @param {string} id
+ */
+export function acquireAbility(run, id) {
+  const ability = ABILITIES_BY_ID.get(id);
+  if (!ability) return;
+
+  const existing = run.acquired.find((entry) => entry.id === id);
+  if (existing) {
+    if (existing.stacks >= ability.maxStacks) return;
+    existing.stacks++;
+  } else {
+    run.acquired.push({ id, stacks: 1 });
+    // Hooks are subscribed once, on first acquisition. They read the current stack count
+    // from the run, so stacking never double-subscribes.
+    if (ability.hooks) {
+      for (const [event, handler] of Object.entries(ability.hooks)) {
+        on(event, (payload) => handler(payload, run));
+      }
+    }
+  }
+
+  recalcStats(run.player, run.acquired, run.metaLevels);
+}
+
+/**
+ * Picks the choices offered on room clear.
+ *
+ * Filters out anything maxed, excluded by an owned ability, or whose requirements are not
+ * met, then draws by rarity weight biased by luck and floor depth.
+ * @param {import('./run.js').Run} run
+ * @param {number} [count]
+ * @returns {import('../data/abilities.js').Ability[]}
+ */
+export function rollChoices(run, count = run.player.stats.choiceCount) {
+  const owned = new Map(run.acquired.map((entry) => [entry.id, entry.stacks]));
+
+  const pool = ABILITIES.filter((ability) => {
+    const stacks = owned.get(ability.id) ?? 0;
+    if (stacks >= ability.maxStacks) return false;
+    if (ability.requires.some((id) => !owned.has(id))) return false;
+    if (ability.excludes.some((id) => owned.has(id))) return false;
+    // Weapon transforms are mutually exclusive: owning one removes the rest from the pool.
+    if (ability.category === "legendary" && hasWeaponTransform(run)) return false;
+    return true;
+  });
+
+  /** @type {import('../data/abilities.js').Ability[]} */
+  const picks = [];
+  const taken = new Set();
+
+  for (let i = 0; i < count && pool.length > taken.size; i++) {
+    const choice = weightedPick(pool, taken, run);
+    if (!choice) break;
+    taken.add(choice.id);
+    picks.push(choice);
+  }
+  return picks;
+}
+
+/** @param {import('./run.js').Run} run */
+function hasWeaponTransform(run) {
+  return run.acquired.some(
+    (entry) => ABILITIES_BY_ID.get(entry.id)?.category === "legendary",
+  );
+}
+
+/** Draws one ability by rarity weight, skipping anything already taken this roll. */
+function weightedPick(pool, taken, run) {
+  // Luck and depth both push the distribution toward the rare end, but never to certainty.
+  const luckBias = 1 + run.player.stats.luck + (run.floorIndex - 1) * 0.12;
+
+  let total = 0;
+  for (const ability of pool) {
+    if (taken.has(ability.id)) continue;
+    total += weightFor(ability, luckBias);
+  }
+  if (total <= 0) return null;
+
+  let roll = run.rng.next() * total;
+  for (const ability of pool) {
+    if (taken.has(ability.id)) continue;
+    roll -= weightFor(ability, luckBias);
+    if (roll <= 0) return ability;
+  }
+  return null;
+}
+
+/** @param {import('../data/abilities.js').Ability} ability @param {number} luckBias */
+function weightFor(ability, luckBias) {
+  const base = RARITY_WEIGHTS[ability.rarity] ?? 1;
+  // Common weight shrinks as luck rises; everything else grows.
+  return ability.rarity === "common" ? base / luckBias : base * luckBias;
+}
+
+/** Drops every ability subscription. Called when a run ends. */
+export function resetAbilities() {
+  clearListeners();
+}

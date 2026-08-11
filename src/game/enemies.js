@@ -59,6 +59,19 @@ function createEnemy() {
     shield: 0,
     /** Orbit phase, so a group of orbiters does not move as one. */
     phase: 0,
+    /** --- Status effects. Damage per second and seconds remaining. --- */
+    burnDps: 0,
+    burnTime: 0,
+    poisonDps: 0,
+    poisonTime: 0,
+    /** Movement multiplier from chill, 1 means unaffected. */
+    slow: 1,
+    slowTime: 0,
+    /** Frozen enemies do not act at all. */
+    frozenTime: 0,
+    /** Incoming damage multiplier from acid. */
+    vulnerable: 0,
+    vulnerableTime: 0,
   };
 }
 
@@ -75,6 +88,15 @@ function resetEnemy(e) {
   e.facing = 0;
   e.shield = 0;
   e.phase = 0;
+  e.burnDps = 0;
+  e.burnTime = 0;
+  e.poisonDps = 0;
+  e.poisonTime = 0;
+  e.slow = 1;
+  e.slowTime = 0;
+  e.frozenTime = 0;
+  e.vulnerable = 0;
+  e.vulnerableTime = 0;
 }
 
 export const enemies = createPool(createEnemy, resetEnemy, 128);
@@ -402,8 +424,15 @@ export function updateEnemies(target, dt) {
     e.prevX = e.x;
     e.prevY = e.y;
 
-    const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
-    behavior(e, target, dt);
+    tickStatuses(e, dt);
+
+    // A frozen enemy skips its behaviour entirely, which is what makes freeze feel strong.
+    if (e.frozenTime <= 0) {
+      const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
+      // Chill scales the step, so a slowed enemy covers less ground without its logic
+      // needing to know anything about status effects.
+      behavior(e, target, dt * e.slow);
+    }
 
     // A behaviour can end its own life, as the bomber does when it detonates. Reaping here
     // means self-destruction still runs the normal death path, splits included.
@@ -470,6 +499,10 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
     if (delta < e.armorArc) incoming *= 0.15;
   }
 
+  // Acid makes the target take more from every source, applied after armour so it is a
+  // genuine answer to armoured enemies rather than a flat multiplier on nothing.
+  if (e.vulnerable > 0) incoming *= 1 + e.vulnerable;
+
   // Shields granted by a shielder soak damage before health does.
   if (e.shield > 0) {
     const absorbed = Math.min(e.shield, incoming);
@@ -487,6 +520,87 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
     return true;
   }
   return false;
+}
+
+/**
+ * Advances damage-over-time and expiring debuffs.
+ *
+ * Status damage bypasses armour on purpose: it is the answer the player buys for armoured
+ * enemies, so routing it through the armour arc would defeat its whole reason to exist.
+ * @param {Enemy} e @param {number} dt
+ */
+function tickStatuses(e, dt) {
+  if (e.burnTime > 0) {
+    e.burnTime -= dt;
+    e.health -= e.burnDps * dt;
+    if (e.burnTime <= 0) e.burnDps = 0;
+  }
+  if (e.poisonTime > 0) {
+    e.poisonTime -= dt;
+    e.health -= e.poisonDps * dt;
+    if (e.poisonTime <= 0) e.poisonDps = 0;
+  }
+  if (e.slowTime > 0) {
+    e.slowTime -= dt;
+    if (e.slowTime <= 0) e.slow = 1;
+  }
+  if (e.frozenTime > 0) e.frozenTime -= dt;
+  if (e.vulnerableTime > 0) {
+    e.vulnerableTime -= dt;
+    if (e.vulnerableTime <= 0) e.vulnerable = 0;
+  }
+}
+
+/**
+ * Applies the player's on-hit status package to an enemy.
+ * @param {Enemy} e
+ * @param {import('./abilities.js').Stats} stats
+ * @param {() => number} random
+ */
+export function applyStatuses(e, stats, random) {
+  if (stats.burn > 0) {
+    // Refreshing rather than stacking keeps the numbers bounded no matter the fire rate.
+    e.burnDps = Math.max(e.burnDps, stats.burn);
+    e.burnTime = 3;
+  }
+  if (stats.poison > 0) {
+    e.poisonDps = Math.max(e.poisonDps, stats.poison);
+    e.poisonTime = 4;
+  }
+  if (stats.chill > 0) {
+    e.slow = Math.min(e.slow, 1 - stats.chill);
+    e.slowTime = 2;
+  }
+  if (stats.freezeChance > 0 && random() < stats.freezeChance) {
+    e.frozenTime = Math.max(e.frozenTime, 1.2);
+  }
+  if (stats.acid > 0) {
+    e.vulnerable = Math.max(e.vulnerable, stats.acid);
+    e.vulnerableTime = 4;
+  }
+}
+
+/**
+ * Spreads active statuses from a dying enemy to its neighbours. Powers Wildfire and Plague.
+ * @param {Enemy} source @param {number} radius
+ */
+export function spreadStatuses(source, radius) {
+  const items = enemies.items;
+  for (let i = 0; i < enemies.count; i++) {
+    const other = items[i];
+    if (other === source) continue;
+    const dx = other.x - source.x;
+    const dy = other.y - source.y;
+    if (dx * dx + dy * dy > radius * radius) continue;
+    if (source.burnDps > 0 && other.burnDps < source.burnDps) {
+      other.burnDps = source.burnDps;
+      other.burnTime = 3;
+    }
+    if (source.poisonDps > 0 && other.poisonDps < source.poisonDps) {
+      other.poisonDps = source.poisonDps;
+      other.poisonTime = 4;
+    }
+  }
 }
 
 /** Death effects that belong to the enemy itself, such as splitting. @param {Enemy} e */

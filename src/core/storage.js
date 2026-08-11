@@ -73,6 +73,10 @@ export function defaultSave() {
     /** null until the player picks one on first launch. */
     language: /** @type {string|null} */ (null),
     cores: 0,
+    /** Permanent Lab upgrade levels, keyed by upgrade id. */
+    metaLevels: /** @type {Record<string, number>} */ ({}),
+    /** Ability ids the player has seen, for the Codex. */
+    discovered: /** @type {string[]} */ ([]),
     settings: { sound: true, music: true, vibration: true, screenshake: true },
     stats: { runs: 0, wins: 0, bestFloor: 0 },
   };
@@ -92,6 +96,8 @@ function migrate(version, data) {
   return {
     ...base,
     ...data,
+    metaLevels: { ...base.metaLevels, ...(data?.metaLevels ?? {}) },
+    discovered: Array.isArray(data?.discovered) ? data.discovered : base.discovered,
     settings: { ...base.settings, ...(data?.settings ?? {}) },
     stats: { ...base.stats, ...(data?.stats ?? {}) },
   };

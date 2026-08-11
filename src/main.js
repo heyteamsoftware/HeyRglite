@@ -12,7 +12,8 @@ import { loadSave, saveGame, flushSave } from "./core/storage.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
-import { createRun, updateRun } from "./game/run.js";
+import { createRun, updateRun, chooseAbility, rerollChoices } from "./game/run.js";
+import { ABILITIES_BY_ID } from "./data/abilities.js";
 import { renderScene } from "./render/scene.js";
 import { renderHud } from "./render/hud.js";
 import {
@@ -21,11 +22,12 @@ import {
   showMenuScreen,
   showPauseScreen,
   showDeathScreen,
+  showChoiceScreen,
 } from "./ui/screens.js";
 
 /** @type {import('./core/storage.js').SaveData} */
 let save;
-/** @type {'language'|'menu'|'playing'|'paused'|'dead'} */
+/** @type {'language'|'menu'|'playing'|'paused'|'dead'|'choosing'} */
 let mode = "language";
 /** @type {import('./game/run.js').Run|null} */
 let run = null;
@@ -83,7 +85,7 @@ function enterMenu() {
 function startRun() {
   clearScreen();
   updateArena();
-  run = createRun();
+  run = createRun(undefined, save.metaLevels);
   mode = "playing";
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
@@ -94,12 +96,75 @@ function startRun() {
   loop.reset();
 }
 
-function onDeath() {
+/**
+ * Presents whatever choice the run has decided to offer. The run owns the decision; this
+ * only draws it.
+ */
+function presentChoice() {
+  if (!run) return;
+  mode = "choosing";
+  release();
+  showChoiceScreen(
+    run.pendingChoices,
+    { rerollsLeft: run.rerollsLeft },
+    {
+      onPick: (id) => {
+        if (!run) return;
+        chooseAbility(run, id);
+        // Everything the player has ever been offered goes into the Codex.
+        rememberDiscovered(run.acquired.map((entry) => entry.id));
+        clearScreen();
+        mode = "playing";
+        loop.reset();
+      },
+      onReroll: () => {
+        if (!run || !rerollChoices(run)) return;
+        presentChoice();
+      },
+    },
+  );
+}
+
+/** @param {string[]} ids */
+function rememberDiscovered(ids) {
+  let changed = false;
+  for (const id of ids) {
+    if (!save.discovered.includes(id)) {
+      save.discovered.push(id);
+      changed = true;
+    }
+  }
+  if (changed) saveGame(save);
+}
+
+function onDeath(payload) {
   if (!run) return;
   mode = "dead";
   release();
+
+  // Cores are the meta currency: earned for depth reached and for the run's kills, and
+  // always kept, which is what makes a failed run still worth something.
+  const earned = Math.round(run.floorIndex * 12 + run.roomIndex * 2 + run.kills * 0.4);
+  save.cores += earned;
+  save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
+  if (payload?.won) save.stats.wins++;
+  saveGame(save);
+
+  const build = run.acquired.map((entry) => {
+    const ability = ABILITIES_BY_ID.get(entry.id);
+    return entry.stacks > 1 ? `${ability?.name} x${entry.stacks}` : `${ability?.name}`;
+  });
+
   showDeathScreen(
-    { time: run.time, kills: run.kills },
+    {
+      time: run.time,
+      kills: run.kills,
+      floor: run.floorIndex,
+      room: run.roomIndex + 1,
+      cores: earned,
+      build,
+      won: Boolean(payload?.won),
+    },
     { onRetry: startRun, onMenu: enterMenu },
   );
 }
@@ -122,11 +187,15 @@ function enterPause() {
 function update(dt) {
   if (mode !== "playing" || !run) return;
   updateRun(run, dt);
+
+  // The run raises this itself on a room clear; the interface reacts to it rather than
+  // deciding when a reward happens.
+  if (run.awaitingChoice) presentChoice();
 }
 
 /** @param {number} alpha */
 function render(alpha) {
-  if (run && (mode === "playing" || mode === "paused" || mode === "dead")) {
+  if (run && mode !== "menu" && mode !== "language") {
     // Frozen states render the settled position rather than an interpolated one.
     const frozen = mode !== "playing";
     const hint = run.time < 6 ? t("tutorialMove") : run.time < 12 ? t("tutorialAuto") : "";

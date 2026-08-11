@@ -1,12 +1,12 @@
 /**
  * A run: everything that lives and dies with one expedition.
  *
- * The run owns the floor sequence, the current room and the player. It is the only place
- * that decides when the game advances, so transitions have exactly one implementation.
+ * The run owns the floor sequence, the current room, the player and their build. It is the
+ * only place that decides when the game advances, so transitions have one implementation.
  */
 
 import { Rng } from "../core/rng.js";
-import { clearListeners, emit, EVENTS } from "../core/events.js";
+import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat } from "./combat.js";
 import { clearProjectiles } from "./projectiles.js";
@@ -14,12 +14,17 @@ import { clearEnemies, updateEnemies } from "./enemies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arenaCenter } from "./arena.js";
+import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
+import { createSummons, updateSummons, syncSummons, replantTurrets } from "./summons.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
 const TRANSITION_TIME = 0.45;
 
-/** @param {number} [seed] */
-export function createRun(seed) {
+/**
+ * @param {number} [seed]
+ * @param {Record<string, number>} [metaLevels] permanent Lab upgrade levels
+ */
+export function createRun(seed, metaLevels = {}) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
   const rng = new Rng(seed);
@@ -32,7 +37,16 @@ export function createRun(seed) {
     seed: rng.seed,
     rng,
     player: createPlayer(),
-    weapon: { cooldown: 0 },
+    metaLevels,
+    /** Acquired abilities in acquisition order. The order matters to recalcStats(). */
+    /** @type {{id:string, stacks:number}[]} */
+    acquired: [],
+    summons: createSummons(),
+    weapon: {
+      cooldown: 0,
+      /** Queued repeat volleys from Burst and Echo. */
+      echoes: /** @type {{delay:number, aimX:number, aimY:number, damage:number}[]} */ ([]),
+    },
     floorIndex: 1,
     roomIndex: 0,
     /** @type {string[]} */
@@ -42,15 +56,62 @@ export function createRun(seed) {
     time: 0,
     kills: 0,
     gold: 0,
-    /** Seconds left in a room transition; the run does not simulate while this runs. */
+    damageDealt: 0,
+    biggestHit: 0,
+    rerollsLeft: 0,
     transition: 0,
+    /** True while a choice is pending; the simulation is frozen meanwhile. */
+    awaitingChoice: false,
+    /** The options on offer. Filled by the run itself, presented by whoever is watching. */
+    /** @type {import('../data/abilities.js').Ability[]} */
+    pendingChoices: [],
     over: false,
     won: false,
+    /** Optional presentation callbacks, injected by main.js. Absent in the simulator. */
+    /** @type {any} */
+    effects: null,
   };
+
+  // Build the opening stat sheet from the class base plus permanent upgrades.
+  recalcStats(run.player, run.acquired, metaLevels);
+  run.player.health = run.player.stats.maxHealth;
+  run.player.shield = run.player.stats.shieldMax;
+  run.player.revivesLeft = run.player.stats.revives;
+  run.rerollsLeft = run.player.stats.rerolls;
+  syncSummons(run.summons, run.player.stats);
+
+  // The reward loop belongs to the run, not to the interface. The UI only presents what the
+  // run has already decided, which is what lets the headless simulator exercise the same path.
+  on(EVENTS.CLEAR_ROOM, () => offerChoice(run));
 
   run.plan = generateFloorPlan(rng, 1);
   enterRoom(run);
   return run;
+}
+
+/**
+ * Rolls the reward for clearing a room and freezes the run until it is taken.
+ * @param {Run} run
+ */
+function offerChoice(run) {
+  if (run.over) return;
+  const options = rollChoices(run);
+  // An empty roll means everything that could still appear is already owned. Skipping is
+  // correct; freezing the run on an empty screen would strand the player.
+  if (options.length === 0) return;
+  run.pendingChoices = options;
+  run.awaitingChoice = true;
+}
+
+/**
+ * Rerolls the pending options, if the player has a reroll left.
+ * @param {Run} run
+ */
+export function rerollChoices(run) {
+  if (run.rerollsLeft <= 0) return false;
+  run.rerollsLeft--;
+  run.pendingChoices = rollChoices(run);
+  return true;
 }
 
 /** @typedef {ReturnType<typeof createRun>} Run */
@@ -70,6 +131,7 @@ function enterRoom(run) {
   run.player.velocityX = 0;
   run.player.velocityY = 0;
 
+  replantTurrets(run.summons);
   emit(EVENTS.ENTER_ROOM, { run, room: run.room });
 }
 
@@ -79,7 +141,8 @@ function enterRoom(run) {
  * @param {number} dt
  */
 export function updateRun(run, dt) {
-  if (run.over) return;
+  // A run that is over, mid-transition or waiting on the player's choice does not simulate.
+  if (run.over || run.awaitingChoice) return;
 
   if (run.transition > 0) {
     run.transition -= dt;
@@ -95,8 +158,9 @@ export function updateRun(run, dt) {
   // Enemies read the player's position after it has moved this step, so they never chase
   // a stale target.
   updateEnemies(run.player, dt);
-  updateAutoFire(run.player, dt, run.rng.next, run.weapon);
-  run.kills += updateCombat(run.player, dt);
+  updateAutoFire(run, dt);
+  updateSummons(run, dt);
+  run.kills += updateCombat(run, dt);
 
   emit(EVENTS.TICK, { run, dt });
 
@@ -130,4 +194,18 @@ function advance(run) {
   }
 
   enterRoom(run);
+}
+
+/**
+ * Applies a chosen ability and resyncs everything derived from the stat sheet.
+ * @param {Run} run
+ * @param {string} abilityId
+ */
+export function chooseAbility(run, abilityId) {
+  acquireAbility(run, abilityId);
+  // Summons and revives are derived from the stat sheet, so they resync whenever it changes.
+  syncSummons(run.summons, run.player.stats);
+  run.player.revivesLeft = Math.max(run.player.revivesLeft, run.player.stats.revives);
+  run.pendingChoices = [];
+  run.awaitingChoice = false;
 }

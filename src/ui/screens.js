@@ -4,6 +4,7 @@
  */
 
 import { LANGUAGES, t, setLanguage } from "../data/texts.js";
+import { RARITY_COLORS } from "../data/abilities.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -45,6 +46,14 @@ function button(label, onClick) {
     onClick();
   });
   return el;
+}
+
+/** Renders the death screen's build summary as a compact list of ability names. */
+function buildList(names) {
+  const list = document.createElement("p");
+  list.className = "build-list";
+  list.textContent = names.join(" · ");
+  return list;
 }
 
 /**
@@ -109,9 +118,64 @@ export function showPauseScreen(actions) {
 }
 
 /**
+ * Ability choice, offered on every room clear. This is where a run is actually decided, so
+ * rarity is colour-coded and the description is the full text rather than a truncated one.
+ * @param {import('../data/abilities.js').Ability[]} options
+ * @param {{rerollsLeft:number}} state
+ * @param {{ onPick: (id:string) => void, onReroll: () => void }} actions
+ */
+export function showChoiceScreen(options, state, actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen choice";
+
+  const title = document.createElement("h2");
+  title.className = "choice-title";
+  title.textContent = t("chooseUpgrade");
+  screen.append(title);
+
+  for (const option of options) {
+    const card = document.createElement("button");
+    card.className = "card";
+    const accent = RARITY_COLORS[option.rarity] ?? "#b9c4d2";
+    card.style.borderColor = accent;
+
+    const name = document.createElement("span");
+    name.className = "card-name";
+    name.style.color = accent;
+    name.textContent = option.name;
+
+    const desc = document.createElement("span");
+    desc.className = "card-desc";
+    desc.textContent = option.desc;
+
+    card.append(name, desc);
+    card.addEventListener("click", () => guard(() => actions.onPick(option.id)));
+    screen.append(card);
+  }
+
+  // Rerolls are only shown when the player actually has one. A disabled button teaches
+  // nothing that an absent one does not.
+  if (state.rerollsLeft > 0) {
+    screen.append(button(`${t("reroll")} (${state.rerollsLeft})`, actions.onReroll));
+  }
+
+  present(screen);
+}
+
+/**
+ * Runs an action unless the screen's input lockout is still active.
+ * @param {() => void} action
+ */
+function guard(action) {
+  if (performance.now() - screenShownAt < INPUT_LOCKOUT_MS) return;
+  action();
+}
+
+/**
  * Death screen. Shows what the player achieved before offering the retry: the run has to be
  * legible as a story, not just a failure.
- * @param {{ time:number, kills:number }} summary
+ * @param {{ time:number, kills:number, floor:number, room:number, cores:number,
+ *   build:string[], won:boolean }} summary
  * @param {{ onRetry: () => void, onMenu: () => void }} actions
  */
 export function showDeathScreen(summary, actions) {
@@ -119,21 +183,21 @@ export function showDeathScreen(summary, actions) {
   screen.className = "screen";
 
   const title = document.createElement("h1");
-  title.textContent = t("died");
+  title.textContent = summary.won ? t("victory") : t("died");
+  if (summary.won) title.style.color = "#5dffa0";
 
   const minutes = Math.floor(summary.time / 60);
   const seconds = Math.floor(summary.time % 60);
   const stats = document.createElement("p");
   stats.textContent =
+    `${t("reached")}: ${summary.floor}-${summary.room}\n` +
     `${t("survived")}: ${minutes}:${String(seconds).padStart(2, "0")}\n` +
-    `${t("kills")}: ${summary.kills}`;
+    `${t("kills")}: ${summary.kills}\n` +
+    `${t("coresEarned")}: +${summary.cores}`;
   stats.style.whiteSpace = "pre-line";
 
-  screen.append(
-    title,
-    stats,
-    button(t("retry"), actions.onRetry),
-    button(t("quitToMenu"), actions.onMenu),
-  );
+  screen.append(title, stats);
+  if (summary.build.length > 0) screen.append(buildList(summary.build));
+  screen.append(button(t("retry"), actions.onRetry), button(t("quitToMenu"), actions.onMenu));
   present(screen);
 }

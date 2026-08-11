@@ -12,7 +12,8 @@ import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
-import { square, circle, ring, strokeRect, withGlow, text, drawShape } from "./draw.js";
+import { square, circle, ring, strokeRect, text, drawShape, polygon } from "./draw.js";
+import { drawPlayerBody } from "./player_render.js";
 
 /**
  * @param {import('../game/run.js').Run} run
@@ -43,7 +44,8 @@ export function renderScene(run, alpha, hint) {
   drawJoystick(ctx);
   drawProjectiles(ctx, alpha);
   drawEnemies(ctx, alpha);
-  drawPlayer(ctx, run.player, alpha);
+  drawSummons(ctx, run);
+  drawPlayer(ctx, run.player, alpha, run.time);
 
   if (hint) {
     text(ctx, hint, viewport.width / 2, arena.top - 22, 13, COLORS.muted);
@@ -218,22 +220,75 @@ function drawChargeTelegraph(ctx, e, x, y) {
 }
 
 /**
+ * Everything fighting alongside the player.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ */
+function drawSummons(ctx, run) {
+  const { summons, player } = run;
+  const TAU = Math.PI * 2;
+
+  // The gravity well is drawn first and darkest, so it reads as a hole rather than an object.
+  if (summons.well.active) {
+    const pulse = 0.6 + 0.4 * Math.sin(run.time * 9);
+    circle(ctx, summons.well.x, summons.well.y, 16 * pulse, "#1a0b26");
+    ring(ctx, summons.well.x, summons.well.y, 200 * (1 - summons.well.life / 1.8), "rgba(160, 90, 255, 0.25)", 2);
+  }
+
+  if (player.stats.auraRadius > 0 && player.stats.auraDamage > 0) {
+    ring(ctx, player.x, player.y, player.stats.auraRadius, "rgba(255, 140, 60, 0.28)", 2);
+  }
+
+  for (const orb of summons.orbs) {
+    const ox = player.x + Math.cos(orb.angle) * 44;
+    const oy = player.y + Math.sin(orb.angle) * 44;
+    circle(ctx, ox, oy, 6, "#9de8ff");
+  }
+
+  for (const guard of summons.interceptors) {
+    const gx = player.x + Math.cos(guard.angle) * 26;
+    const gy = player.y + Math.sin(guard.angle) * 26;
+    circle(ctx, gx, gy, 3, guard.cooldown > 0 ? "#41627a" : "#d6f4ff");
+  }
+
+  for (const drone of summons.drones) {
+    polygon(ctx, drone.x, drone.y, 5, 3, "#9de8ff");
+  }
+
+  for (const turret of summons.turrets) {
+    if (turret.x === 0 && turret.y === 0) continue;
+    square(ctx, turret.x, turret.y, 6, "#7ee8c0");
+    ring(ctx, turret.x, turret.y, 9, "rgba(126, 232, 192, 0.35)", 1);
+  }
+
+  ctx.save();
+  ctx.globalAlpha = 0.45;
+  for (const clone of summons.clones) {
+    square(ctx, clone.x, clone.y, player.stats.size * 0.85, COLORS.ally);
+  }
+  ctx.restore();
+}
+
+/**
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/player.js').Player} player
  * @param {number} alpha
+ * @param {number} time
  */
-function drawPlayer(ctx, player, alpha) {
+function drawPlayer(ctx, player, alpha, time) {
   const x = lerp(player.prevX, player.x, alpha);
   const y = lerp(player.prevY, player.y, alpha);
-  const half = player.stats.size;
 
   // Invulnerability blinks fast enough to read as damage, slow enough to stay visible.
   if (player.invulnerableFor > 0 && Math.floor(player.invulnerableFor * 20) % 2 === 0) {
     return;
   }
 
-  withGlow(ctx, COLORS.allyGlow, 16, () => {
-    square(ctx, x, y, half, COLORS.ally);
-  });
-  square(ctx, x, y, half * 0.45, "#ffffff");
+  // A shield is drawn as a bubble, since it is the layer that breaks before health does.
+  if (player.shield > 0) {
+    const fill = player.shield / Math.max(1, player.stats.shieldMax);
+    ring(ctx, x, y, player.stats.size + 9, `rgba(126, 166, 255, ${0.25 + fill * 0.5})`, 2);
+  }
+
+  drawPlayerBody(ctx, player, x, y, time);
 }

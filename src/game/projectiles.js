@@ -20,6 +20,18 @@ function createProjectile() {
     life: 0,
     /** Remaining enemies this shot can pass through. Raised by the piercing ability. */
     pierce: 0,
+    /** Wall bounces left. */
+    bounce: 0,
+    /** 0..1 steering strength toward the nearest enemy. */
+    homing: 0,
+    /** Whether it returns to the player once its outbound life is spent. */
+    boomerang: false,
+    returning: false,
+    /** Where it was fired from, so a boomerang knows where home is. */
+    originX: 0,
+    originY: 0,
+    /** Enemies already hit, so a piercing shot cannot hit the same one twice. */
+    hitList: /** @type {any[]} */ ([]),
     crit: false,
     color: "#4de2ff",
   };
@@ -37,6 +49,14 @@ function resetProjectile(p) {
   p.radius = 3;
   p.life = 0;
   p.pierce = 0;
+  p.bounce = 0;
+  p.homing = 0;
+  p.boomerang = false;
+  p.returning = false;
+  p.originX = 0;
+  p.originY = 0;
+  // Reused in place rather than replaced, so recycling a projectile allocates nothing.
+  p.hitList.length = 0;
   p.crit = false;
   p.color = "#4de2ff";
 }
@@ -71,18 +91,48 @@ export function fire(pool, x, y, vx, vy, damage, life, color, radius = 3) {
 
 /**
  * Moves a pool and releases anything expired or out of bounds.
+ *
+ * Homing, bouncing and boomerang behaviour live here rather than in the ability data,
+ * because they are properties of how a projectile travels, not of what it does on impact.
  * @param {ReturnType<typeof createPool<Projectile>>} pool
  * @param {number} dt
+ * @param {import('./abilities.js').Stats} [stats] present for player shots only
+ * @param {{items:any[], count:number}} [targets] enemies, for homing
  */
-export function updateProjectiles(pool, dt) {
+export function updateProjectiles(pool, dt, stats, targets) {
   const items = pool.items;
   for (let i = 0; i < pool.count; ) {
     const p = items[i];
     p.prevX = p.x;
     p.prevY = p.y;
+
+    if (p.homing > 0 && targets) steer(p, targets, dt);
+
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.life -= dt;
+
+    if (p.bounce > 0) reflect(p);
+
+    // A boomerang turns around instead of expiring, and only dies once it is home again.
+    if (p.boomerang && p.life <= 0 && !p.returning) {
+      p.returning = true;
+      p.life = 3;
+      // Coming back it may hit the same enemies again, which is the point of the weapon.
+      p.hitList.length = 0;
+    }
+    if (p.returning) {
+      const dx = p.originX - p.x;
+      const dy = p.originY - p.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const speed = Math.hypot(p.vx, p.vy) || 1;
+      p.vx = (dx / distance) * speed;
+      p.vy = (dy / distance) * speed;
+      if (distance < 14) {
+        pool.release(i);
+        continue;
+      }
+    }
 
     const outside =
       p.x < arena.left - 20 ||
@@ -96,6 +146,68 @@ export function updateProjectiles(pool, dt) {
     } else {
       i++;
     }
+  }
+}
+
+/**
+ * Steers a homing shot toward the nearest enemy, preserving its speed so homing never
+ * doubles as a speed buff.
+ * @param {Projectile} p @param {{items:any[], count:number}} targets @param {number} dt
+ */
+function steer(p, targets, dt) {
+  let bestIndex = -1;
+  let bestSq = Infinity;
+  for (let i = 0; i < targets.count; i++) {
+    const dx = targets.items[i].x - p.x;
+    const dy = targets.items[i].y - p.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex < 0) return;
+
+  const target = targets.items[bestIndex];
+  const speed = Math.hypot(p.vx, p.vy) || 1;
+  const dx = target.x - p.x;
+  const dy = target.y - p.y;
+  const distance = Math.hypot(dx, dy) || 1;
+
+  const blend = Math.min(1, p.homing * dt * 6);
+  const nx = p.vx / speed + (dx / distance - p.vx / speed) * blend;
+  const ny = p.vy / speed + (dy / distance - p.vy / speed) * blend;
+  const length = Math.hypot(nx, ny) || 1;
+  p.vx = (nx / length) * speed;
+  p.vy = (ny / length) * speed;
+}
+
+/** Bounces a shot off the arena walls, spending one bounce per reflection. */
+function reflect(p) {
+  let bounced = false;
+  if (p.x < arena.left + p.radius) {
+    p.x = arena.left + p.radius;
+    p.vx = Math.abs(p.vx);
+    bounced = true;
+  } else if (p.x > arena.right - p.radius) {
+    p.x = arena.right - p.radius;
+    p.vx = -Math.abs(p.vx);
+    bounced = true;
+  }
+  if (p.y < arena.top + p.radius) {
+    p.y = arena.top + p.radius;
+    p.vy = Math.abs(p.vy);
+    bounced = true;
+  } else if (p.y > arena.bottom - p.radius) {
+    p.y = arena.bottom - p.radius;
+    p.vy = -Math.abs(p.vy);
+    bounced = true;
+  }
+  if (bounced) {
+    p.bounce--;
+    // A bounced shot gets a fresh lease, or it would die the moment it turns around.
+    p.life = Math.max(p.life, 0.6);
+    p.hitList.length = 0;
   }
 }
 

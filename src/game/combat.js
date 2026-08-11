@@ -1,85 +1,235 @@
 /**
- * Combat pipeline: auto-fire, collisions and the damage resolution shared by every source.
+ * Combat pipeline: the shot pattern, collisions and the damage resolution shared by every
+ * source.
  *
- * All damage flows through resolveDamage(), which is the only place crits are rolled. That
- * keeps ability hooks honest: whatever they modify, they modify once and in one place.
+ * All player damage flows through `landHit()`, which is the only place crits are rolled and
+ * on-hit effects fire. That keeps abilities honest: whatever they modify, they modify once.
  */
 
 import { emit, EVENTS } from "../core/events.js";
-import { playerShots, enemyShots, fire, updateProjectiles } from "./projectiles.js";
-import { enemies, damageEnemy, findNearestEnemy } from "./enemies.js";
-import { damagePlayer } from "./player.js";
 import { COLORS } from "../data/balance.js";
+import { playerShots, enemyShots, fire, updateProjectiles } from "./projectiles.js";
+import {
+  enemies,
+  damageEnemy,
+  findNearestEnemy,
+  applyStatuses,
+  spreadStatuses,
+} from "./enemies.js";
+import { damagePlayer, damageMultiplier } from "./player.js";
 
 /**
- * Rolls a crit and returns the final damage.
- * @param {{damage:number, critChance:number, critMultiplier:number}} stats
- * @param {() => number} random
+ * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
+ * diagonal shots the build has bought.
+ * @param {import('./player.js').Player} player
+ * @param {number} aimX @param {number} aimY unit vector toward the target
+ * @param {number} damage
+ * @param {boolean} crit
  */
-export function resolveDamage(stats, random) {
-  const crit = random() < stats.critChance;
-  return { amount: crit ? stats.damage * stats.critMultiplier : stats.damage, crit };
+function fireVolley(player, aimX, aimY, damage, crit) {
+  const s = player.stats;
+  const baseAngle = Math.atan2(aimY, aimX);
+  const life = s.range / s.projectileSpeed;
+  const color = crit ? "#ffffff" : COLORS.ally;
+  const radius = crit ? s.projectileSize * 1.5 : s.projectileSize;
+
+  /** @param {number} angle */
+  const shoot = (angle) => {
+    const shot = fire(
+      playerShots,
+      player.x,
+      player.y,
+      Math.cos(angle) * s.projectileSpeed,
+      Math.sin(angle) * s.projectileSpeed,
+      damage,
+      life,
+      color,
+      radius,
+    );
+    shot.crit = crit;
+    shot.pierce = s.pierce;
+    shot.bounce = s.bounce;
+    shot.homing = s.homing;
+    shot.boomerang = Boolean(s.boomerang);
+    shot.originX = player.x;
+    shot.originY = player.y;
+  };
+
+  // Forward fan, centred on the aim.
+  const count = s.projectiles;
+  for (let i = 0; i < count; i++) {
+    const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * s.spread;
+    shoot(baseAngle + offset);
+  }
+
+  for (let i = 0; i < s.backShots; i++) shoot(baseAngle + Math.PI);
+  for (let i = 0; i < s.sideShots; i++) {
+    shoot(baseAngle + Math.PI / 2);
+    shoot(baseAngle - Math.PI / 2);
+  }
+  for (let i = 0; i < s.diagonalShots; i++) {
+    for (let d = 0; d < 4; d++) shoot(baseAngle + Math.PI / 4 + (d * Math.PI) / 2);
+  }
 }
 
 /**
  * Auto-fire at the nearest enemy in range. Firing is continuous, including while moving:
- * the player only has to worry about positioning and dodging.
- * @param {import('./player.js').Player} player
+ * the player's job is positioning and dodging, not trigger discipline.
+ * @param {import('./run.js').Run} run
  * @param {number} dt
- * @param {() => number} random
- * @param {{cooldown:number}} weapon mutable firing timer, owned by the run
  */
-export function updateAutoFire(player, dt, random, weapon) {
+export function updateAutoFire(run, dt) {
+  const player = run.player;
+  const weapon = run.weapon;
+  const s = player.stats;
+
+  // Pending echo volleys fire on their own schedule, independent of the main cadence.
+  for (let i = weapon.echoes.length - 1; i >= 0; i--) {
+    const echo = weapon.echoes[i];
+    echo.delay -= dt;
+    if (echo.delay > 0) continue;
+    fireVolley(player, echo.aimX, echo.aimY, echo.damage, false);
+    weapon.echoes.splice(i, 1);
+  }
+
   weapon.cooldown -= dt;
   if (weapon.cooldown > 0) return;
 
-  const targetIndex = findNearestEnemy(player.x, player.y, player.stats.range);
+  const targetIndex = findNearestEnemy(player.x, player.y, s.range);
   if (targetIndex < 0) return;
 
   const target = enemies.items[targetIndex];
   const dx = target.x - player.x;
   const dy = target.y - player.y;
   const distance = Math.hypot(dx, dy) || 1;
+  const aimX = dx / distance;
+  const aimY = dy / distance;
 
-  weapon.cooldown = 1 / player.stats.fireRate;
+  weapon.cooldown = 1 / s.fireRate;
 
-  const { amount, crit } = resolveDamage(player.stats, random);
-  const shot = fire(
-    playerShots,
-    player.x,
-    player.y,
-    (dx / distance) * player.stats.projectileSpeed,
-    (dy / distance) * player.stats.projectileSpeed,
-    amount,
-    // Lifetime derived from range so a shot dies exactly at the edge of its reach.
-    player.stats.range / player.stats.projectileSpeed,
-    crit ? "#ffffff" : COLORS.ally,
-    crit ? 4.5 : 3,
-  );
-  shot.crit = crit;
+  const crit = run.rng.next() < s.critChance;
+  const multiplier = damageMultiplier(player, target, distance, enemies.count);
+  const damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
 
-  emit(EVENTS.SHOOT, { player, shot });
+  fireVolley(player, aimX, aimY, damage, crit);
+
+  // Burst: extra volleys queued as very short echoes at full damage.
+  for (let i = 0; i < s.burst; i++) {
+    weapon.echoes.push({ delay: 0.08 * (i + 1), aimX, aimY, damage });
+  }
+  // Echo: a delayed repeat at reduced damage.
+  for (let i = 0; i < s.echo; i++) {
+    weapon.echoes.push({ delay: 0.22 * (i + 1), aimX, aimY, damage: damage * 0.5 });
+  }
+
+  emit(EVENTS.SHOOT, { run, aimX, aimY, damage });
 }
 
 /**
- * Advances projectiles and resolves every collision for the frame.
- * @param {import('./player.js').Player} player
+ * Advances projectiles and resolves every collision for the step.
+ * @param {import('./run.js').Run} run
  * @param {number} dt
  * @returns {number} enemies killed this step
  */
-export function updateCombat(player, dt) {
-  updateProjectiles(playerShots, dt);
+export function updateCombat(run, dt) {
+  updateProjectiles(playerShots, dt, run.player.stats, enemies);
   updateProjectiles(enemyShots, dt);
 
-  let kills = 0;
-  kills += resolvePlayerShots();
-  resolveEnemyShots(player);
-  resolveContact(player);
+  const kills = resolvePlayerShots(run);
+  resolveEnemyShots(run);
+  resolveContact(run);
   return kills;
 }
 
+/**
+ * Resolves one hit from any player source, including its on-hit package.
+ * @param {import('./run.js').Run} run
+ * @param {number} enemyIndex
+ * @param {number} damage
+ * @param {boolean} crit
+ * @param {number} fromX @param {number} fromY
+ * @returns {boolean} whether the enemy died
+ */
+export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
+  const s = run.player.stats;
+  const enemy = enemies.items[enemyIndex];
+  const x = enemy.x;
+  const y = enemy.y;
+
+  applyStatuses(enemy, s, run.rng.next);
+
+  // Execution thresholds are checked before the hit, so a marked enemy dies to the mark
+  // rather than needing the damage to finish the job.
+  if (s.executeThreshold > 0 && enemy.health / Math.max(1, enemy.maxHealth) <= s.executeThreshold) {
+    damage = enemy.health + enemy.shield + 1;
+  }
+
+  const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY);
+
+  if (s.lifesteal > 0) {
+    const healed = damage * s.lifesteal;
+    run.player.health = Math.min(s.maxHealth, run.player.health + healed);
+  }
+
+  if (s.chainCount > 0) chainFrom(run, x, y, damage * s.chainDamage, enemy);
+
+  if (died) {
+    if (s.explosionRadius > 0) explode(run, x, y, s.explosionRadius, s.explosionDamage);
+    if (s.contagion > 0) spreadStatuses(enemy, 70);
+  }
+
+  return died;
+}
+
+/** Electric chain: jumps to the nearest untouched enemies. */
+function chainFrom(run, x, y, damage, source) {
+  const s = run.player.stats;
+  const hit = new Set([source]);
+  let cx = x;
+  let cy = y;
+
+  for (let jump = 0; jump < s.chainCount; jump++) {
+    let bestIndex = -1;
+    let bestSq = 150 * 150;
+    for (let i = 0; i < enemies.count; i++) {
+      const e = enemies.items[i];
+      if (hit.has(e)) continue;
+      const dx = e.x - cx;
+      const dy = e.y - cy;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < bestSq) {
+        bestSq = distSq;
+        bestIndex = i;
+      }
+    }
+    if (bestIndex < 0) return;
+
+    const target = enemies.items[bestIndex];
+    hit.add(target);
+    cx = target.x;
+    cy = target.y;
+    run.effects?.chain?.(x, y, cx, cy);
+    damageEnemy(bestIndex, damage, false, x, y);
+  }
+}
+
+/** Area damage centred on a point. Used by detonation and singularity. */
+export function explode(run, x, y, radius, damage) {
+  run.effects?.blast?.(x, y, radius);
+  const radiusSq = radius * radius;
+  for (let i = 0; i < enemies.count; ) {
+    const e = enemies.items[i];
+    const dx = e.x - x;
+    const dy = e.y - y;
+    if (dx * dx + dy * dy <= radiusSq) {
+      if (damageEnemy(i, damage, false, x, y)) continue;
+    }
+    i++;
+  }
+}
+
 /** Player bullets against enemies. @returns {number} kills */
-function resolvePlayerShots() {
+function resolvePlayerShots(run) {
   let kills = 0;
   const shots = playerShots.items;
 
@@ -94,12 +244,13 @@ function resolvePlayerShots() {
       const dy = enemy.y - shot.y;
       if (dx * dx + dy * dy > reach * reach) continue;
 
-      // The shot's own position is where the hit came from, which is what the armour arc
-      // needs to decide whether it landed on the protected side.
-      if (damageEnemy(e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
+      // A piercing shot must not hit the same enemy twice as it passes through.
+      if (shot.hitList.includes(enemy)) continue;
+      shot.hitList.push(enemy);
+
+      if (landHit(run, e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
 
       if (shot.pierce > 0) {
-        // Piercing shots survive but cannot hit the same enemy twice in one step.
         shot.pierce--;
         break;
       }
@@ -113,8 +264,9 @@ function resolvePlayerShots() {
   return kills;
 }
 
-/** Enemy bullets against the player. @param {import('./player.js').Player} player */
-function resolveEnemyShots(player) {
+/** Enemy bullets against the player. */
+function resolveEnemyShots(run) {
+  const player = run.player;
   const shots = enemyShots.items;
   for (let s = 0; s < enemyShots.count; ) {
     const shot = shots[s];
@@ -123,9 +275,7 @@ function resolveEnemyShots(player) {
     const dy = player.y - shot.y;
 
     if (dx * dx + dy * dy <= reach * reach) {
-      if (damagePlayer(player, shot.damage)) {
-        emit(EVENTS.DAMAGED, { amount: shot.damage, x: player.x, y: player.y });
-      }
+      hurtPlayer(run, shot.damage, shot.x, shot.y);
       enemyShots.release(s);
     } else {
       s++;
@@ -134,19 +284,60 @@ function resolveEnemyShots(player) {
 }
 
 /** Bodily contact between enemies and the player. */
-function resolveContact(player) {
+function resolveContact(run) {
+  const player = run.player;
   if (player.invulnerableFor > 0) return;
   for (let i = 0; i < enemies.count; i++) {
     const enemy = enemies.items[i];
+    if (enemy.contactDamage <= 0) continue;
     const reach = enemy.size + player.stats.size;
     const dx = enemy.x - player.x;
     const dy = enemy.y - player.y;
     if (dx * dx + dy * dy > reach * reach) continue;
 
-    if (damagePlayer(player, enemy.contactDamage)) {
-      emit(EVENTS.DAMAGED, { amount: enemy.contactDamage, x: player.x, y: player.y });
+    hurtPlayer(run, enemy.contactDamage, enemy.x, enemy.y);
+    // Thorns answer the enemy that actually touched the player.
+    if (player.stats.thorns > 0) {
+      damageEnemy(i, player.stats.thorns, false, player.x, player.y);
     }
     // One contact hit per step; invulnerability frames handle the rest.
     return;
   }
+}
+
+/**
+ * Routes incoming damage through the player's defences and fires the reactive abilities.
+ * @param {import('./run.js').Run} run
+ * @param {number} amount
+ * @param {number} fromX @param {number} fromY
+ */
+export function hurtPlayer(run, amount, fromX, fromY) {
+  const player = run.player;
+  const s = player.stats;
+  const result = damagePlayer(player, amount, run.rng.next);
+
+  if (result.dodged) {
+    // Afterimage: dodging is turned into offence.
+    if (s.dodgeBlast) explode(run, player.x, player.y, 70, s.damage * 0.8);
+    emit(EVENTS.DAMAGED, { dodged: true, x: player.x, y: player.y });
+    return;
+  }
+  if (!result.hit) return;
+
+  if (result.shieldBroke && s.shieldBurst) {
+    explode(run, player.x, player.y, 95, s.damage * 1.2);
+  }
+  emit(EVENTS.DAMAGED, {
+    amount,
+    x: player.x,
+    y: player.y,
+    fromX,
+    fromY,
+    revived: result.revived,
+  });
+}
+
+/** Radial burst of player damage. Powers Nova and the shield discharge. */
+export function nova(run, radius, damage) {
+  explode(run, run.player.x, run.player.y, radius, damage);
 }

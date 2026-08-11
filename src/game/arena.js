@@ -12,11 +12,20 @@ export const arena = { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0
 
 /** Recomputes the arena from the current viewport. Call on start and on resize. */
 export function updateArena() {
-  const safe = viewport.safe;
+  return setArena(viewport.width, viewport.height, viewport.safe);
+}
+
+/**
+ * Sets the arena from explicit dimensions. The headless QA simulator uses this so it can run
+ * the real game logic in Node with no canvas and no DOM at all.
+ * @param {number} width @param {number} height
+ * @param {{top:number,right:number,bottom:number,left:number}} [safe]
+ */
+export function setArena(width, height, safe = { top: 0, right: 0, bottom: 0, left: 0 }) {
   arena.left = ROOM.marginX + safe.left;
-  arena.right = viewport.width - ROOM.marginX - safe.right;
+  arena.right = width - ROOM.marginX - safe.right;
   arena.top = ROOM.marginTop + safe.top;
-  arena.bottom = viewport.height - ROOM.marginBottom - safe.bottom;
+  arena.bottom = height - ROOM.marginBottom - safe.bottom;
   arena.width = arena.right - arena.left;
   arena.height = arena.bottom - arena.top;
   return arena;

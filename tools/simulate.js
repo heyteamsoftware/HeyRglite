@@ -1,0 +1,270 @@
+/**
+ * Headless QA simulator.
+ *
+ * Runs complete games in Node with no canvas and no DOM, driving the real engine with a bot
+ * that moves and picks abilities. Every run is seeded, so a failure is reported with the
+ * seed that produced it and can be replayed exactly.
+ *
+ *   node tools/simulate.js --runs=500
+ *   node tools/simulate.js --runs=20 --seed=12345 --verbose
+ *
+ * It fails the process on any of: NaN or Infinity anywhere in the simulation state, an
+ * uncaught exception, a room that cannot be cleared, or a stat outside its legal band.
+ */
+
+import { setArena } from "../src/game/arena.js";
+import { createRun, updateRun, chooseAbility } from "../src/game/run.js";
+import { enemies } from "../src/game/enemies.js";
+import { playerShots, enemyShots } from "../src/game/projectiles.js";
+import { input } from "../src/core/input.js";
+import { STEP } from "../src/core/loop.js";
+import { ABILITY_COUNT } from "../src/data/abilities.js";
+
+/** A tall phone's logical viewport, the shape the game is designed around. */
+const WIDTH = 480;
+const HEIGHT = 900;
+
+/** Hard stop per run, in simulated seconds, so a stuck room is reported instead of hanging. */
+const MAX_RUN_SECONDS = 60 * 45;
+/** A room that has not been cleared in this long is considered unclearable. */
+const MAX_ROOM_SECONDS = 180;
+
+const args = parseArgs(process.argv.slice(2));
+const runCount = args.runs ?? 100;
+const baseSeed = args.seed ?? 1;
+const verbose = Boolean(args.verbose);
+
+/** @type {string[]} */
+const failures = [];
+const floorHistogram = new Map();
+const durations = [];
+let totalChoices = 0;
+const abilitiesSeen = new Set();
+
+console.log(`Simulating ${runCount} runs (${ABILITY_COUNT} abilities in the pool)...\n`);
+
+for (let i = 0; i < runCount; i++) {
+  const seed = baseSeed + i;
+  try {
+    const result = simulate(seed);
+    floorHistogram.set(result.floor, (floorHistogram.get(result.floor) ?? 0) + 1);
+    durations.push(result.time);
+    totalChoices += result.choices;
+    for (const id of result.abilities) abilitiesSeen.add(id);
+    if (verbose) {
+      console.log(
+        `  seed ${seed}: floor ${result.floor}-${result.room}, ${format(result.time)}, ` +
+          `${result.kills} kills, ${result.abilities.length} abilities` +
+          (result.won ? ", WON" : ""),
+      );
+    }
+  } catch (error) {
+    failures.push(`seed ${seed}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+report();
+
+/**
+ * Plays one full run to death or victory.
+ * @param {number} seed
+ */
+function simulate(seed) {
+  setArena(WIDTH, HEIGHT);
+  const run = createRun(seed, {});
+
+  let elapsed = 0;
+  let roomTimer = 0;
+  let lastRoomKey = roomKey(run);
+  let choices = 0;
+
+  while (!run.over) {
+    // The bot: drifts toward open space and away from the nearest threat. It is not trying
+    // to play well, only to exercise movement, collision and the exit trigger.
+    driveBot(run);
+
+    updateRun(run, STEP);
+    elapsed += STEP;
+    roomTimer += STEP;
+
+    assertFinite(run, seed);
+    assertStatsSane(run, seed);
+
+    // The choice blocks the simulation exactly as it does in the game, and comes from the
+    // same code path the interface reads.
+    if (run.awaitingChoice) {
+      const options = run.pendingChoices;
+      if (options.length > 0) {
+        chooseAbility(run, options[run.rng.int(0, options.length - 1)].id);
+        choices++;
+      } else {
+        run.awaitingChoice = false;
+      }
+    }
+
+    const key = roomKey(run);
+    if (key !== lastRoomKey) {
+      lastRoomKey = key;
+      roomTimer = 0;
+    } else if (roomTimer > MAX_ROOM_SECONDS) {
+      throw new Error(
+        `room ${key} could not be cleared in ${MAX_ROOM_SECONDS}s ` +
+          `(${enemies.count} enemies alive, state "${run.room?.state}")`,
+      );
+    }
+
+    if (elapsed > MAX_RUN_SECONDS) throw new Error("run exceeded the time limit");
+  }
+
+  return {
+    floor: run.floorIndex,
+    room: run.roomIndex + 1,
+    time: run.time,
+    kills: run.kills,
+    won: run.won,
+    choices,
+    abilities: run.acquired.map((entry) => entry.id),
+  };
+}
+
+/**
+ * Steers the bot. It fakes the joystick rather than bypassing it, so the real input path is
+ * exercised too.
+ * @param {ReturnType<typeof createRun>} run
+ */
+function driveBot(run) {
+  const player = run.player;
+
+  // Head for the exit once the room is clear, otherwise keep away from the nearest enemy.
+  if (run.room?.exit.open) {
+    aimAt(player, run.room.exit.x, run.room.exit.y);
+    return;
+  }
+
+  /** @type {any} */
+  let nearest = null;
+  let bestSq = Infinity;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    const dx = e.x - player.x;
+    const dy = e.y - player.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      nearest = e;
+    }
+  }
+
+  if (nearest && bestSq < 130 * 130) {
+    aimAt(player, player.x - (nearest.x - player.x), player.y - (nearest.y - player.y));
+  } else {
+    // Idle drift keeps the player moving so movement-conditional abilities are exercised.
+    aimAt(player, player.x + Math.sin(run.time * 0.7) * 100, player.y + Math.cos(run.time) * 100);
+  }
+}
+
+/** Points the fake joystick from the player toward a target. */
+function aimAt(player, x, y) {
+  const dx = x - player.x;
+  const dy = y - player.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  input.active = true;
+  input.x = dx / distance;
+  input.y = dy / distance;
+  input.magnitude = 1;
+}
+
+function roomKey(run) {
+  return `${run.floorIndex}-${run.roomIndex}`;
+}
+
+/** Fails on any non-finite number in the parts of the state that must stay numeric. */
+function assertFinite(run, seed) {
+  const player = run.player;
+  check(player.x, "player.x");
+  check(player.y, "player.y");
+  check(player.health, "player.health");
+  check(player.shield, "player.shield");
+
+  for (const [key, value] of Object.entries(player.stats)) {
+    if (typeof value === "number") check(value, `stats.${key}`);
+  }
+
+  for (let i = 0; i < enemies.count; i++) {
+    check(enemies.items[i].x, "enemy.x");
+    check(enemies.items[i].y, "enemy.y");
+    check(enemies.items[i].health, "enemy.health");
+  }
+  for (const pool of [playerShots, enemyShots]) {
+    for (let i = 0; i < pool.count; i++) {
+      check(pool.items[i].x, "shot.x");
+      check(pool.items[i].y, "shot.y");
+      check(pool.items[i].damage, "shot.damage");
+    }
+  }
+
+  function check(value, label) {
+    if (!Number.isFinite(value)) {
+      throw new Error(`${label} became ${value} (seed ${seed})`);
+    }
+  }
+}
+
+/** Fails on a stat outside the band the engine promises to keep it in. */
+function assertStatsSane(run, seed) {
+  const s = run.player.stats;
+  if (s.maxHealth <= 0) throw new Error(`maxHealth fell to ${s.maxHealth}`);
+  if (s.damage <= 0) throw new Error(`damage fell to ${s.damage}`);
+  if (s.fireRate <= 0 || s.fireRate > 20) throw new Error(`fireRate is ${s.fireRate}`);
+  if (s.speed <= 0) throw new Error(`speed fell to ${s.speed}`);
+  if (run.player.health > s.maxHealth + 0.001) {
+    throw new Error(`health ${run.player.health} exceeds maxHealth ${s.maxHealth}`);
+  }
+  if (run.player.health < 0) throw new Error(`health went negative: ${run.player.health}`);
+}
+
+function report() {
+  console.log("\n--- Results ---");
+
+  const sorted = [...floorHistogram.entries()].sort((a, b) => a[0] - b[0]);
+  for (const [floor, count] of sorted) {
+    const bar = "#".repeat(Math.round((count / runCount) * 40));
+    console.log(`  floor ${floor}: ${String(count).padStart(4)}  ${bar}`);
+  }
+
+  if (durations.length > 0) {
+    durations.sort((a, b) => a - b);
+    const median = durations[Math.floor(durations.length / 2)];
+    const mean = durations.reduce((a, b) => a + b, 0) / durations.length;
+    console.log(`\n  duration  median ${format(median)}  mean ${format(mean)}`);
+    console.log(`  choices   ${(totalChoices / Math.max(1, durations.length)).toFixed(1)} per run`);
+    console.log(`  coverage  ${abilitiesSeen.size}/${ABILITY_COUNT} abilities drawn`);
+  }
+
+  if (failures.length > 0) {
+    console.log(`\n${failures.length} FAILURES:`);
+    for (const failure of failures.slice(0, 20)) console.log(`  ${failure}`);
+    if (failures.length > 20) console.log(`  ...and ${failures.length - 20} more`);
+    process.exit(1);
+  }
+
+  console.log("\nNo failures.");
+}
+
+function format(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function parseArgs(argv) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const arg of argv) {
+    const match = /^--([^=]+)(?:=(.*))?$/.exec(arg);
+    if (!match) continue;
+    const [, key, value] = match;
+    out[key] = value === undefined ? true : Number.isNaN(Number(value)) ? value : Number(value);
+  }
+  return out;
+}

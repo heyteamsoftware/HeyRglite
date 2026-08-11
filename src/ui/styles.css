@@ -103,3 +103,57 @@ body {
   background: rgba(77, 226, 255, 0.22);
   border-color: var(--ally);
 }
+
+/* ---- Ability choice ---- */
+
+.screen.choice {
+  gap: 0.9rem;
+  background: rgba(5, 6, 10, 0.94);
+}
+
+.choice-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--muted);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: min(21rem, 88vw);
+  min-height: 4.5rem;
+  padding: 0.9rem 1.1rem;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.card:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.card-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.card-desc {
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.build-list {
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ally-dim);
+  max-width: 32ch;
+}
