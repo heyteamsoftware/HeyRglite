@@ -151,6 +151,106 @@ body {
   color: var(--muted);
 }
 
+/* ---- Panels: Lab, Classes, Codex, Settings ---- */
+
+.screen.panel {
+  justify-content: flex-start;
+  gap: 1rem;
+  padding-top: max(1.5rem, env(safe-area-inset-top));
+}
+
+.panel-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--ally);
+}
+
+.panel-body {
+  flex: 1;
+  width: min(26rem, 94vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-right: 0.25rem;
+}
+
+.wallet {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #ffd35c;
+  text-align: left;
+  margin-bottom: 0.4rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 0.45rem;
+}
+
+.row-locked {
+  opacity: 0.45;
+}
+
+.row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.row-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.row-desc {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.row-max {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ally-dim);
+}
+
+.btn-small {
+  min-width: 4.5rem;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.btn-disabled {
+  opacity: 0.4;
+}
+
+.codex-category {
+  margin-top: 0.8rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+  text-align: left;
+}
+
+.menu-status {
+  font-size: 0.8rem;
+  color: #ffd35c;
+}
+
 .build-list {
   font-size: 0.78rem;
   line-height: 1.6;

@@ -82,20 +82,46 @@ export function showLanguageScreen(onPick) {
 }
 
 /**
- * Main menu. Entries without a phase behind them yet are not shown at all — an inert button
- * is worse than a missing one.
- * @param {{ onPlay: () => void }} actions
+ * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
+ * @param {{cores:number, bestFloor:number, wins:number}} progress
+ * @param {{ onPlay: () => void, onLab: () => void, onClasses: () => void,
+ *   onCodex: () => void, onSettings: () => void }} actions
  */
-export function showMenuScreen(actions) {
+export function showMenuScreen(progress, actions) {
   const screen = document.createElement("div");
   screen.className = "screen";
 
   const title = document.createElement("h1");
   title.textContent = t("title");
+
   const tagline = document.createElement("p");
   tagline.textContent = `${t("tutorialMove")}. ${t("tutorialAuto")}.`;
 
-  screen.append(title, tagline, button(t("play"), actions.onPlay));
+  const status = document.createElement("p");
+  status.className = "menu-status";
+  status.textContent =
+    `${t("cores")}: ${progress.cores}` +
+    (progress.bestFloor > 0 ? `   ${t("reached")}: ${progress.bestFloor}` : "") +
+    (progress.wins > 0 ? `   ${t("victory")}: ${progress.wins}` : "");
+
+  screen.append(
+    title,
+    tagline,
+    status,
+    button(t("play"), actions.onPlay),
+    button(t("lab"), actions.onLab),
+    button(t("classes"), actions.onClasses),
+    button(t("codex"), actions.onCodex),
+    button(t("settings"), actions.onSettings),
+  );
+  present(screen);
+}
+
+/**
+ * Mounts a prebuilt screen element from the menus module.
+ * @param {HTMLElement} screen
+ */
+export function showBuiltScreen(screen) {
   present(screen);
 }
 

@@ -17,13 +17,45 @@ import { ABILITIES_BY_ID } from "./data/abilities.js";
 import { renderScene } from "./render/scene.js";
 import { renderHud } from "./render/hud.js";
 import {
+  initAudio,
+  setAudioSettings,
+  suspendAudio,
+  resumeAudio,
+  updateMusic,
+  resetMusic,
+} from "./core/audio.js";
+import {
+  updateEffects,
+  drawEffects,
+  beginShake,
+  endShake,
+  clearEffects,
+  setEffectSettings,
+  drawLowHealthVignette,
+} from "./render/effects.js";
+import {
+  attachFeedback,
+  setHaptics,
+  upgradeFeedback,
+  bossPhaseFeedback,
+  markUserGesture,
+} from "./game/feedback.js";
+import {
   clearScreen,
   showLanguageScreen,
   showMenuScreen,
   showPauseScreen,
   showDeathScreen,
   showChoiceScreen,
+  showBuiltScreen,
 } from "./ui/screens.js";
+import {
+  buildLabScreen,
+  buildClassScreen,
+  buildCodexScreen,
+  buildSettingsScreen,
+} from "./ui/menus.js";
+import { CLASSES } from "./data/meta.js";
 
 /** @type {import('./core/storage.js').SaveData} */
 let save;
@@ -40,6 +72,17 @@ async function boot() {
   bindInput(canvas);
 
   save = await loadSave();
+  applySettings();
+
+  // Browsers and the Android WebView both refuse to start audio before a gesture, so the
+  // context is created on the player's very first touch and never before.
+  const unlockAudio = () => {
+    initAudio();
+    applySettings();
+    markUserGesture();
+  };
+  canvas.addEventListener("pointerdown", unlockAudio, { once: true });
+  document.addEventListener("click", unlockAudio, { once: true });
 
   window.addEventListener("resize", () => {
     updateArena();
@@ -53,6 +96,9 @@ async function boot() {
       release();
       if (mode === "playing") enterPause();
       flushSave();
+      suspendAudio();
+    } else {
+      resumeAudio();
     }
   });
   window.addEventListener("blur", release);
@@ -79,17 +125,56 @@ function enterLanguagePicker() {
 function enterMenu() {
   mode = "menu";
   run = null;
-  showMenuScreen({ onPlay: startRun });
+  showMenuScreen(
+    { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins },
+    {
+      onPlay: startRun,
+      onLab: () => openPanel(buildLabScreen),
+      onClasses: () => openPanel(buildClassScreen),
+      onCodex: () =>
+        showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
+      onSettings: () => openPanel(buildSettingsScreen),
+    },
+  );
+}
+
+/**
+ * Opens one of the persistent-state panels, wiring the shared save-and-apply behaviour so
+ * each panel does not have to repeat it.
+ * @param {(save: any, actions: any) => HTMLElement} builder
+ */
+function openPanel(builder) {
+  showBuiltScreen(
+    builder(save, {
+      onBack: enterMenu,
+      onChange: () => {
+        saveGame(save);
+        applySettings();
+        setLanguage(save.language ?? "es");
+      },
+    }),
+  );
+}
+
+/** Pushes saved settings into every subsystem that cares. */
+function applySettings() {
+  setAudioSettings({ sound: save.settings.sound, music: save.settings.music });
+  setEffectSettings({ screenshake: save.settings.screenshake });
+  setHaptics(save.settings.vibration);
 }
 
 function startRun() {
   clearScreen();
   updateArena();
-  run = createRun(undefined, save.metaLevels);
+  clearEffects();
+  resetMusic();
+  run = createRun(undefined, save.metaLevels, save.selectedClass);
   mode = "playing";
+  lastBossPhase = 0;
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
+  attachFeedback(run);
 
   save.stats.runs++;
   saveGame(save);
@@ -111,6 +196,7 @@ function presentChoice() {
       onPick: (id) => {
         if (!run) return;
         chooseAbility(run, id);
+        upgradeFeedback();
         // Everything the player has ever been offered goes into the Codex.
         rememberDiscovered(run.acquired.map((entry) => entry.id));
         clearScreen();
@@ -123,6 +209,25 @@ function presentChoice() {
       },
     },
   );
+}
+
+/**
+ * Unlocks the classes earned by how far the run got.
+ *
+ * Reaching floor N means the boss of floor N-1 was beaten, so the unlock is derived from
+ * depth rather than tracked separately and risking the two disagreeing.
+ * @param {number} floorReached
+ * @param {boolean} won
+ */
+function unlockClasses(floorReached, won) {
+  const bossesBeaten = won ? 5 : floorReached - 1;
+  for (let i = 0; i < CLASSES.length; i++) {
+    const playerClass = CLASSES[i];
+    // CLASSES is ordered so index i is unlocked by the i-th boss.
+    if (i <= bossesBeaten && !save.unlockedClasses.includes(playerClass.id)) {
+      save.unlockedClasses.push(playerClass.id);
+    }
+  }
 }
 
 /** @param {string[]} ids */
@@ -148,6 +253,7 @@ function onDeath(payload) {
   save.cores += earned;
   save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
   if (payload?.won) save.stats.wins++;
+  unlockClasses(run.floorIndex, Boolean(payload?.won));
   saveGame(save);
 
   const build = run.acquired.map((entry) => {
@@ -183,10 +289,26 @@ function enterPause() {
   });
 }
 
+/** Tracks the boss phase so a change can be announced exactly once. */
+let lastBossPhase = 0;
+
 /** @param {number} dt */
 function update(dt) {
+  updateEffects(dt);
   if (mode !== "playing" || !run) return;
+
   updateRun(run, dt);
+
+  const boss = run.room?.boss;
+  updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
+
+  // A phase change is a moment, and it gets announced once.
+  if (boss && !boss.dead && boss.phase !== lastBossPhase) {
+    if (lastBossPhase > 0) bossPhaseFeedback();
+    lastBossPhase = boss.phase;
+  } else if (!boss) {
+    lastBossPhase = 0;
+  }
 
   // The run raises this itself on a room clear; the interface reacts to it rather than
   // deciding when a reward happens.
@@ -195,16 +317,25 @@ function update(dt) {
 
 /** @param {number} alpha */
 function render(alpha) {
+  const ctx = viewport.ctx;
+
   if (run && mode !== "menu" && mode !== "language") {
     // Frozen states render the settled position rather than an interpolated one.
     const frozen = mode !== "playing";
     const hint = run.time < 6 ? t("tutorialMove") : run.time < 12 ? t("tutorialAuto") : "";
+
+    beginShake(ctx);
     renderScene(run, frozen ? 1 : alpha, hint);
+    drawEffects(ctx);
+    endShake(ctx);
+
+    // The vignette and HUD sit outside the shake, or the interface would wobble too.
+    drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
     renderHud(run);
   } else {
     // Menus own the screen; keep the canvas clean behind them.
-    viewport.ctx.fillStyle = "#05060a";
-    viewport.ctx.fillRect(0, 0, viewport.width, viewport.height);
+    ctx.fillStyle = "#05060a";
+    ctx.fillRect(0, 0, viewport.width, viewport.height);
   }
 }
 

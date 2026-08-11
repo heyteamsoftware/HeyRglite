@@ -77,6 +77,11 @@ export function defaultSave() {
     metaLevels: /** @type {Record<string, number>} */ ({}),
     /** Ability ids the player has seen, for the Codex. */
     discovered: /** @type {string[]} */ ([]),
+    /** Class ids unlocked by defeating bosses. */
+    unlockedClasses: /** @type {string[]} */ (["core"]),
+    selectedClass: "core",
+    /** Highest Abyss tier cleared, 0 until the first victory. */
+    abyss: 0,
     settings: { sound: true, music: true, vibration: true, screenshake: true },
     stats: { runs: 0, wins: 0, bestFloor: 0 },
   };
@@ -98,6 +103,9 @@ function migrate(version, data) {
     ...data,
     metaLevels: { ...base.metaLevels, ...(data?.metaLevels ?? {}) },
     discovered: Array.isArray(data?.discovered) ? data.discovered : base.discovered,
+    unlockedClasses: Array.isArray(data?.unlockedClasses)
+      ? data.unlockedClasses
+      : base.unlockedClasses,
     settings: { ...base.settings, ...(data?.settings ?? {}) },
     stats: { ...base.stats, ...(data?.stats ?? {}) },
   };

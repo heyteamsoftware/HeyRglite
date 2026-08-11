@@ -1,0 +1,269 @@
+/**
+ * The out-of-run screens: Lab, Classes, Codex and Settings.
+ *
+ * These are DOM, not canvas. They are text-heavy and scrollable, and the browser already
+ * does text, scrolling and accessibility better than anything worth writing here.
+ */
+
+import { t } from "../data/texts.js";
+import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
+import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
+
+/**
+ * @param {string} label
+ * @param {() => void} onClick
+ * @param {string} [className]
+ */
+function button(label, onClick, className = "btn") {
+  const el = document.createElement("button");
+  el.className = className;
+  el.textContent = label;
+  el.addEventListener("click", onClick);
+  return el;
+}
+
+/** A screen with a title, a scrollable body and a back button. */
+function shell(title, onBack) {
+  const screen = document.createElement("div");
+  screen.className = "screen panel";
+
+  const heading = document.createElement("h2");
+  heading.className = "panel-title";
+  heading.textContent = title;
+
+  const body = document.createElement("div");
+  body.className = "panel-body";
+
+  screen.append(heading, body, button(t("back"), onBack));
+  return { screen, body };
+}
+
+/**
+ * The Lab: spend cores on permanent upgrades.
+ * @param {import('../core/storage.js').SaveData} save
+ * @param {{ onBack: () => void, onChange: () => void }} actions
+ * @returns {HTMLElement}
+ */
+export function buildLabScreen(save, actions) {
+  const { screen, body } = shell(t("lab"), actions.onBack);
+
+  const wallet = document.createElement("p");
+  wallet.className = "wallet";
+  const refreshWallet = () => {
+    wallet.textContent = `${t("cores")}: ${save.cores}`;
+  };
+  refreshWallet();
+  body.append(wallet);
+
+  for (const upgrade of META_UPGRADES) {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const info = document.createElement("div");
+    info.className = "row-info";
+    const name = document.createElement("span");
+    name.className = "row-name";
+    const desc = document.createElement("span");
+    desc.className = "row-desc";
+    desc.textContent = upgrade.desc;
+    info.append(name, desc);
+
+    const action = document.createElement("div");
+
+    const refresh = () => {
+      const level = save.metaLevels[upgrade.id] ?? 0;
+      name.textContent = `${upgrade.name}  ${level}/${upgrade.levels}`;
+      action.replaceChildren();
+
+      if (level >= upgrade.levels) {
+        const maxed = document.createElement("span");
+        maxed.className = "row-max";
+        maxed.textContent = t("maxLevel");
+        action.append(maxed);
+        return;
+      }
+
+      const cost = upgradeCost(upgrade, level);
+      const buy = button(
+        `${cost}`,
+        () => {
+          if (save.cores < cost) return;
+          save.cores -= cost;
+          save.metaLevels[upgrade.id] = level + 1;
+          actions.onChange();
+          refresh();
+          refreshWallet();
+        },
+        "btn btn-small",
+      );
+      // Unaffordable upgrades stay visible but clearly out of reach: the player should see
+      // what they are saving towards.
+      if (save.cores < cost) buy.classList.add("btn-disabled");
+      action.append(buy);
+    };
+
+    refresh();
+    row.append(info, action);
+    body.append(row);
+  }
+
+  return screen;
+}
+
+/**
+ * Class selection. Locked classes are shown with the boss that unlocks them, because that
+ * is the reason to keep playing.
+ * @param {import('../core/storage.js').SaveData} save
+ * @param {{ onBack: () => void, onChange: () => void }} actions
+ */
+export function buildClassScreen(save, actions) {
+  const { screen, body } = shell(t("classes"), actions.onBack);
+
+  for (const playerClass of CLASSES) {
+    const unlocked = save.unlockedClasses.includes(playerClass.id);
+    const row = document.createElement("div");
+    row.className = unlocked ? "row" : "row row-locked";
+
+    const info = document.createElement("div");
+    info.className = "row-info";
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = playerClass.name;
+    const desc = document.createElement("span");
+    desc.className = "row-desc";
+    desc.textContent = unlocked
+      ? playerClass.desc
+      : `${t("locked")}: ${t("beatBoss")} ${playerClass.unlockedBy}`;
+    info.append(name, desc);
+    row.append(info);
+
+    if (unlocked) {
+      const select = button(
+        save.selectedClass === playerClass.id ? t("selected") : t("select"),
+        () => {
+          save.selectedClass = playerClass.id;
+          actions.onChange();
+          // Rebuilt rather than patched: fewer states to keep in sync.
+          screen.replaceWith(buildClassScreen(save, actions));
+        },
+        "btn btn-small",
+      );
+      row.append(select);
+    }
+    body.append(row);
+  }
+
+  return screen;
+}
+
+/**
+ * The Codex: all 100 abilities, discovered ones revealed and the rest in silhouette.
+ * @param {import('../core/storage.js').SaveData} save
+ * @param {{ onBack: () => void }} actions
+ */
+export function buildCodexScreen(save, actions) {
+  const discovered = new Set(save.discovered);
+  const { screen, body } = shell(
+    `${t("codex")}  ${discovered.size}/${ABILITIES.length}`,
+    actions.onBack,
+  );
+
+  const byCategory = new Map();
+  for (const ability of ABILITIES) {
+    if (!byCategory.has(ability.category)) byCategory.set(ability.category, []);
+    byCategory.get(ability.category).push(ability);
+  }
+
+  for (const [category, list] of byCategory) {
+    const heading = document.createElement("h3");
+    heading.className = "codex-category";
+    heading.textContent = `${t(/** @type {any} */ (`cat_${category}`))}  (${list.length})`;
+    body.append(heading);
+
+    for (const ability of list) {
+      const found = discovered.has(ability.id);
+      const row = document.createElement("div");
+      row.className = found ? "row" : "row row-locked";
+
+      const info = document.createElement("div");
+      info.className = "row-info";
+      const name = document.createElement("span");
+      name.className = "row-name";
+      name.style.color = found ? RARITY_COLORS[ability.rarity] : "#3a4759";
+      // Undiscovered abilities keep their shape but not their identity, which is what makes
+      // the list worth filling in.
+      name.textContent = found ? ability.name : "?".repeat(Math.min(12, ability.name.length));
+      const desc = document.createElement("span");
+      desc.className = "row-desc";
+      desc.textContent = found ? ability.desc : "—";
+      info.append(name, desc);
+      row.append(info);
+      body.append(row);
+    }
+  }
+
+  return screen;
+}
+
+/**
+ * Settings. Everything here is a toggle, and every toggle does something.
+ * @param {import('../core/storage.js').SaveData} save
+ * @param {{ onBack: () => void, onChange: () => void }} actions
+ */
+export function buildSettingsScreen(save, actions) {
+  const { screen, body } = shell(t("settings"), actions.onBack);
+
+  /** @type {[keyof typeof save.settings, string][]} */
+  const toggles = [
+    ["sound", t("sound")],
+    ["music", t("music")],
+    ["vibration", t("vibration")],
+    ["screenshake", t("screenshake")],
+  ];
+
+  for (const [key, label] of toggles) {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = label;
+
+    const toggle = button(
+      save.settings[key] ? t("on") : t("off"),
+      () => {
+        save.settings[key] = !save.settings[key];
+        toggle.textContent = save.settings[key] ? t("on") : t("off");
+        toggle.classList.toggle("btn-disabled", !save.settings[key]);
+        actions.onChange();
+      },
+      "btn btn-small",
+    );
+    if (!save.settings[key]) toggle.classList.add("btn-disabled");
+
+    row.append(name, toggle);
+    body.append(row);
+  }
+
+  // Language can be changed after the first launch, not only at it.
+  const langRow = document.createElement("div");
+  langRow.className = "row";
+  const langName = document.createElement("span");
+  langName.className = "row-name";
+  langName.textContent = t("language");
+  langRow.append(
+    langName,
+    button(
+      save.language === "es" ? "Español" : "English",
+      () => {
+        save.language = save.language === "es" ? "en" : "es";
+        actions.onChange();
+        screen.replaceWith(buildSettingsScreen(save, actions));
+      },
+      "btn btn-small",
+    ),
+  );
+  body.append(langRow);
+
+  return screen;
+}
