@@ -84,7 +84,7 @@ export function showMenuScreen(actions) {
   const title = document.createElement("h1");
   title.textContent = t("title");
   const tagline = document.createElement("p");
-  tagline.textContent = `${t("tutorialMove")}. ${t("tutorialStill")}.`;
+  tagline.textContent = `${t("tutorialMove")}. ${t("tutorialAuto")}.`;
 
   screen.append(title, tagline, button(t("play"), actions.onPlay));
   present(screen);
@@ -104,6 +104,36 @@ export function showPauseScreen(actions) {
     title,
     button(t("resume"), actions.onResume),
     button(t("quitToMenu"), actions.onQuit),
+  );
+  present(screen);
+}
+
+/**
+ * Death screen. Shows what the player achieved before offering the retry: the run has to be
+ * legible as a story, not just a failure.
+ * @param {{ time:number, kills:number }} summary
+ * @param {{ onRetry: () => void, onMenu: () => void }} actions
+ */
+export function showDeathScreen(summary, actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen";
+
+  const title = document.createElement("h1");
+  title.textContent = t("died");
+
+  const minutes = Math.floor(summary.time / 60);
+  const seconds = Math.floor(summary.time % 60);
+  const stats = document.createElement("p");
+  stats.textContent =
+    `${t("survived")}: ${minutes}:${String(seconds).padStart(2, "0")}\n` +
+    `${t("kills")}: ${summary.kills}`;
+  stats.style.whiteSpace = "pre-line";
+
+  screen.append(
+    title,
+    stats,
+    button(t("retry"), actions.onRetry),
+    button(t("quitToMenu"), actions.onMenu),
   );
   present(screen);
 }
