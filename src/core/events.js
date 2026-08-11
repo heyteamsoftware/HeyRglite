@@ -1,0 +1,62 @@
+/**
+ * Game event bus. Abilities, feel systems (particles, screenshake, audio, haptics) and UI
+ * subscribe here, so the engine never needs to know who is listening.
+ *
+ * Listener lists are copied before dispatch, which keeps a handler that unsubscribes itself
+ * from corrupting the iteration.
+ */
+
+/** @type {Map<string, Array<(payload:any)=>void>>} */
+const listeners = new Map();
+
+/**
+ * @param {string} event
+ * @param {(payload:any)=>void} handler
+ * @returns {() => void} unsubscribe
+ */
+export function on(event, handler) {
+  const list = listeners.get(event);
+  if (list) list.push(handler);
+  else listeners.set(event, [handler]);
+  return () => off(event, handler);
+}
+
+/** @param {string} event @param {(payload:any)=>void} handler */
+export function off(event, handler) {
+  const list = listeners.get(event);
+  if (!list) return;
+  const index = list.indexOf(handler);
+  if (index >= 0) list.splice(index, 1);
+}
+
+/** @param {string} event @param {any} [payload] */
+export function emit(event, payload) {
+  const list = listeners.get(event);
+  if (!list || list.length === 0) return;
+  for (const handler of list.slice()) {
+    try {
+      handler(payload);
+    } catch (error) {
+      // A misbehaving listener must not take down the frame.
+      console.error(`Listener for "${event}" threw:`, error);
+    }
+  }
+}
+
+/** Drops every listener. Called when a run ends so nothing leaks into the next one. */
+export function clearListeners() {
+  listeners.clear();
+}
+
+/** Canonical event names, so a typo becomes an import error instead of silence. */
+export const EVENTS = {
+  SHOOT: "onShoot",
+  HIT: "onHit",
+  KILL: "onKill",
+  DAMAGED: "onDamaged",
+  HEAL: "onHeal",
+  ENTER_ROOM: "onEnterRoom",
+  CLEAR_ROOM: "onClearRoom",
+  TICK: "onTick",
+  DEATH: "onDeath",
+};

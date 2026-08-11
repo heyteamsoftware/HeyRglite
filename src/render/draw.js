@@ -1,0 +1,86 @@
+/**
+ * Drawing primitives. Everything in the game is built from these, so the visual identity
+ * stays consistent and there are no external assets to ship.
+ */
+
+import { TAU } from "../core/math.js";
+
+/**
+ * Runs a draw callback with a glow, then restores the context.
+ * Shadow blur is the single most expensive 2D operation, so it is opt-in per call.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} color
+ * @param {number} blur
+ * @param {() => void} body
+ */
+export function withGlow(ctx, color, blur, body) {
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+  body();
+  ctx.restore();
+}
+
+/**
+ * Filled square centred on (x, y). The player and most enemies are drawn from this.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} half
+ * @param {string} color @param {number} [rotation]
+ */
+export function square(ctx, x, y, half, color, rotation = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (rotation !== 0) ctx.rotate(rotation);
+  ctx.fillStyle = color;
+  ctx.fillRect(-half, -half, half * 2, half * 2);
+  ctx.restore();
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} radius @param {string} color
+ */
+export function circle(ctx, x, y, radius, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} radius
+ * @param {string} color @param {number} [width]
+ */
+export function ring(ctx, x, y, radius, color, width = 1) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} w @param {number} h
+ * @param {string} color @param {number} [width]
+ */
+export function strokeRect(ctx, x, y, w, h, color, width = 1) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.strokeRect(x, y, w, h);
+}
+
+/**
+ * Centred text in the game's UI voice: uppercase, wide tracking, no serif.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} value @param {number} x @param {number} y
+ * @param {number} size @param {string} color @param {CanvasTextAlign} [align]
+ */
+export function text(ctx, value, x, y, size, color, align = "center") {
+  ctx.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = color;
+  ctx.fillText(value, x, y);
+}

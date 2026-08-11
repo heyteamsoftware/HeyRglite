@@ -1,0 +1,139 @@
+/**
+ * Persistence with three fallback levels. The game must never crash because it could not
+ * save: Capacitor Preferences on Android, localStorage in the browser, memory as last resort.
+ *
+ * Saves are versioned so a future update can migrate old data instead of wiping a player's run.
+ */
+
+const KEY = "heyrglite.save";
+export const SAVE_VERSION = 1;
+
+/** @type {Map<string, string>} */
+const memoryStore = new Map();
+
+/** @type {{get:(k:string)=>Promise<string|null>, set:(k:string,v:string)=>Promise<void>}|null} */
+let backend = null;
+
+/** Picks the best available backend once, at startup. */
+async function getBackend() {
+  if (backend) return backend;
+
+  // Capacitor Preferences, when running inside the Android shell.
+  try {
+    const capacitor = /** @type {any} */ (globalThis).Capacitor;
+    if (capacitor?.Plugins?.Preferences) {
+      const prefs = capacitor.Plugins.Preferences;
+      backend = {
+        async get(k) {
+          const result = await prefs.get({ key: k });
+          return result?.value ?? null;
+        },
+        async set(k, v) {
+          await prefs.set({ key: k, value: v });
+        },
+      };
+      return backend;
+    }
+  } catch {
+    // Fall through to the next level.
+  }
+
+  // localStorage, when the browser allows it (private mode can throw on write).
+  try {
+    const probe = "__heyrglite_probe__";
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+    backend = {
+      async get(k) {
+        return localStorage.getItem(k);
+      },
+      async set(k, v) {
+        localStorage.setItem(k, v);
+      },
+    };
+    return backend;
+  } catch {
+    // Fall through to memory.
+  }
+
+  backend = {
+    async get(k) {
+      return memoryStore.get(k) ?? null;
+    },
+    async set(k, v) {
+      memoryStore.set(k, v);
+    },
+  };
+  return backend;
+}
+
+/** Everything that survives between runs. */
+export function defaultSave() {
+  return {
+    /** null until the player picks one on first launch. */
+    language: /** @type {string|null} */ (null),
+    cores: 0,
+    settings: { sound: true, music: true, vibration: true, screenshake: true },
+    stats: { runs: 0, wins: 0, bestFloor: 0 },
+  };
+}
+
+/** @typedef {ReturnType<typeof defaultSave>} SaveData */
+
+/**
+ * Migrates a stored payload to the current version.
+ * @param {number} version
+ * @param {any} data
+ * @returns {SaveData}
+ */
+function migrate(version, data) {
+  // Version 1 is the first release: nothing to migrate yet. Future versions chain here.
+  const base = defaultSave();
+  return {
+    ...base,
+    ...data,
+    settings: { ...base.settings, ...(data?.settings ?? {}) },
+    stats: { ...base.stats, ...(data?.stats ?? {}) },
+  };
+}
+
+/** Reads the save, falling back to defaults on any problem. @returns {Promise<SaveData>} */
+export async function loadSave() {
+  try {
+    const store = await getBackend();
+    const raw = await store.get(KEY);
+    if (!raw) return defaultSave();
+    const parsed = JSON.parse(raw);
+    return migrate(parsed?.version ?? 0, parsed?.data ?? {});
+  } catch {
+    // Corrupt or unreadable save: start clean rather than block the player.
+    return defaultSave();
+  }
+}
+
+let writeTimer = 0;
+/** @type {SaveData|null} */
+let pending = null;
+
+/**
+ * Queues a debounced write. Never called per frame; state changes are infrequent.
+ * @param {SaveData} data
+ */
+export function saveGame(data) {
+  pending = data;
+  clearTimeout(writeTimer);
+  writeTimer = window.setTimeout(flushSave, 250);
+}
+
+/** Writes immediately. Used when the app is being backgrounded. */
+export async function flushSave() {
+  if (!pending) return;
+  const payload = JSON.stringify({ version: SAVE_VERSION, data: pending });
+  pending = null;
+  try {
+    const store = await getBackend();
+    await store.set(KEY, payload);
+  } catch {
+    // Saving failed. The run continues; losing meta progress beats crashing.
+  }
+}
