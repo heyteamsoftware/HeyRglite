@@ -14,6 +14,7 @@ import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { square, circle, ring, strokeRect, text, drawShape, polygon } from "./draw.js";
 import { drawPlayerBody } from "./player_render.js";
+import { drawBoss } from "./boss_render.js";
 
 /**
  * @param {import('../game/run.js').Run} run
@@ -42,6 +43,8 @@ export function renderScene(run, alpha, hint) {
 
   if (run.room) drawDoors(ctx, run.room, run.time);
   drawJoystick(ctx);
+  // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
+  if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
   drawProjectiles(ctx, alpha);
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);

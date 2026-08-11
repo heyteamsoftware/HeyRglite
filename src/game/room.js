@@ -12,6 +12,7 @@ import { DOOR_SLOTS } from "../data/floors.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies } from "./enemies.js";
+import { createBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
@@ -77,14 +78,19 @@ export function createRoom(floor, roomIndex, type, rng) {
   const waveCount =
     type === "boss" ? 0 : rng.int(floor.waves[0], floor.waves[1]) + (type === "elite" ? 1 : 0);
 
+  // A boss room has no waves and no doors to fight through: the boss is the room.
+  const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
+
   const room = {
     floor,
     roomIndex,
     type,
     doors,
     exit,
+    boss,
     /** @type {'fighting'|'cleared'} */
-    state: type === "combat" || type === "elite" ? "fighting" : "cleared",
+    state:
+      type === "combat" || type === "elite" || type === "boss" ? "fighting" : "cleared",
     waveCount,
     waveIndex: 0,
     /** Enemies spawned by the current wave, used to decide when the next one starts. */
@@ -115,6 +121,15 @@ export function updateRoom(room, rng, dt) {
   }
 
   if (room.state !== "fighting") return;
+
+  // A boss room is cleared when the boss dies, whatever else is on screen.
+  if (room.boss) {
+    if (room.boss.dead) {
+      enemies.clear();
+      clearRoom(room);
+    }
+    return;
+  }
 
   if (room.startDelay > 0) {
     room.startDelay -= dt;

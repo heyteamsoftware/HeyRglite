@@ -8,7 +8,8 @@
 import { Rng } from "../core/rng.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
-import { updateAutoFire, updateCombat } from "./combat.js";
+import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
+import { updateBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import { clearEnemies, updateEnemies } from "./enemies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
@@ -70,7 +71,15 @@ export function createRun(seed, metaLevels = {}) {
     /** Optional presentation callbacks, injected by main.js. Absent in the simulator. */
     /** @type {any} */
     effects: null,
+    /**
+     * Damage entry point for sources that are not projectiles, such as boss hazards.
+     * Assigned below so bosses do not have to import the combat module.
+     * @type {(amount:number, x:number, y:number) => void}
+     */
+    hurt: () => {},
   };
+
+  run.hurt = (amount, x, y) => hurtPlayer(run, amount, x, y);
 
   // Build the opening stat sheet from the class base plus permanent upgrades.
   recalcStats(run.player, run.acquired, metaLevels);
@@ -153,6 +162,9 @@ export function updateRun(run, dt) {
   run.time += dt;
   updatePlayer(run.player, dt);
 
+  // The boss acts before the room checks whether it is dead, so a killing blow resolves in
+  // the same step it lands.
+  if (run.room?.boss) updateBoss(run.room.boss, run, dt);
   if (run.room) updateRoom(run.room, run.rng, dt);
 
   // Enemies read the player's position after it has moved this step, so they never chase

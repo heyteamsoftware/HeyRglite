@@ -7,6 +7,7 @@ import { viewport } from "../core/viewport.js";
 import { clamp } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { text } from "./draw.js";
+import { drawBossBar } from "./boss_render.js";
 
 /** @param {import('../game/run.js').Run} run */
 export function renderHud(run) {
@@ -38,6 +39,9 @@ export function renderHud(run) {
     COLORS.text,
     "left",
   );
+
+  // A boss owns the top of the screen while it lives.
+  if (run.room?.boss) drawBossBar(ctx, run.room.boss);
 
   // Where the player is, in the fewest characters that still say it.
   const position = `${run.floorIndex}-${run.roomIndex + 1}`;

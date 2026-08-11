@@ -17,6 +17,7 @@ import {
   spreadStatuses,
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
+import { damageBoss, BOSSES } from "./bosses.js";
 
 /**
  * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
@@ -95,10 +96,9 @@ export function updateAutoFire(run, dt) {
   weapon.cooldown -= dt;
   if (weapon.cooldown > 0) return;
 
-  const targetIndex = findNearestEnemy(player.x, player.y, s.range);
-  if (targetIndex < 0) return;
+  const target = findTarget(run, player.x, player.y, s.range);
+  if (!target) return;
 
-  const target = enemies.items[targetIndex];
   const dx = target.x - player.x;
   const dy = target.y - player.y;
   const distance = Math.hypot(dx, dy) || 1;
@@ -108,7 +108,7 @@ export function updateAutoFire(run, dt) {
   weapon.cooldown = 1 / s.fireRate;
 
   const crit = run.rng.next() < s.critChance;
-  const multiplier = damageMultiplier(player, target, distance, enemies.count);
+  const multiplier = damageMultiplier(player, target.entity, distance, enemies.count);
   const damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
 
   fireVolley(player, aimX, aimY, damage, crit);
@@ -123,6 +123,47 @@ export function updateAutoFire(run, dt) {
   }
 
   emit(EVENTS.SHOOT, { run, aimX, aimY, damage });
+}
+
+/**
+ * Picks what the player is shooting at: the nearest enemy, or the boss when one is present.
+ *
+ * The boss lives outside the enemy pool, so targeting has to consider it explicitly.
+ * Forgetting that is what made boss rooms unclearable: the player simply never fired.
+ * @param {import('./run.js').Run} run
+ * @param {number} x @param {number} y @param {number} range
+ * @returns {{x:number, y:number, entity:{health:number, maxHealth:number}|null}|null}
+ */
+function findTarget(run, x, y, range) {
+  const index = findNearestEnemy(x, y, range);
+  let best = index >= 0 ? enemies.items[index] : null;
+  let bestSq = best ? (best.x - x) ** 2 + (best.y - y) ** 2 : Infinity;
+
+  const boss = run.room?.boss;
+  if (boss && !boss.dead) {
+    // Living parts are the real targets while any remain, since the body cannot be hurt.
+    const living = boss.parts.filter((part) => part.alive);
+    if (living.length > 0) {
+      /** @type {{x:number,y:number,entity:any}|null} */
+      let bestPart = null;
+      for (const part of living) {
+        const px = boss.x + part.ox;
+        const py = boss.y + part.oy;
+        const distSq = (px - x) ** 2 + (py - y) ** 2;
+        if (distSq < bestSq) {
+          bestSq = distSq;
+          bestPart = { x: px, y: py, entity: part };
+        }
+      }
+      if (bestPart) return bestPart;
+    } else {
+      const distSq = (boss.x - x) ** 2 + (boss.y - y) ** 2;
+      // A boss is always worth shooting, even beyond nominal range: it is the whole room.
+      if (distSq < bestSq) return { x: boss.x, y: boss.y, entity: boss };
+    }
+  }
+
+  return best ? { x: best.x, y: best.y, entity: best } : null;
 }
 
 /**
@@ -233,9 +274,34 @@ function resolvePlayerShots(run) {
   let kills = 0;
   const shots = playerShots.items;
 
+  const boss = run.room?.boss;
+
   for (let s = 0; s < playerShots.count; ) {
     const shot = shots[s];
     let consumed = false;
+
+    // The boss is checked first: it is the largest target and the one the player is aiming
+    // at, so letting a minion soak the shot in front of it would feel wrong.
+    if (boss && !boss.dead && hitsBoss(boss, shot)) {
+      const exposed = BOSSES[boss.id].isExposed?.(boss, shot.x, shot.y) ?? true;
+      if (exposed) {
+        damageBoss(boss, shot.damage, shot.x, shot.y);
+        if (run.player.stats.lifesteal > 0) {
+          run.player.health = Math.min(
+            run.player.stats.maxHealth,
+            run.player.health + shot.damage * run.player.stats.lifesteal,
+          );
+        }
+      } else {
+        // Blocked by the plates: the shot is spent, and the deflection is the feedback.
+        run.effects?.spark?.(shot.x, shot.y);
+      }
+      if (shot.pierce > 0) shot.pierce--;
+      else {
+        playerShots.release(s);
+        continue;
+      }
+    }
 
     for (let e = 0; e < enemies.count; e++) {
       const enemy = enemies.items[e];
@@ -262,6 +328,29 @@ function resolvePlayerShots(run) {
     else s++;
   }
   return kills;
+}
+
+/**
+ * Whether a shot is touching a boss, counting its destructible parts as part of its body.
+ * @param {import('./bosses.js').Boss} boss
+ * @param {any} shot
+ */
+function hitsBoss(boss, shot) {
+  for (const part of boss.parts) {
+    if (!part.alive) continue;
+    const dx = boss.x + part.ox - shot.x;
+    const dy = boss.y + part.oy - shot.y;
+    const reach = part.radius + shot.radius;
+    if (dx * dx + dy * dy <= reach * reach) return true;
+  }
+  // With parts still standing the body itself cannot be hit, which is what forces the
+  // player to engage with the mechanic rather than ignore it.
+  if (boss.parts.some((part) => part.alive)) return false;
+
+  const dx = boss.x - shot.x;
+  const dy = boss.y - shot.y;
+  const reach = boss.radius + shot.radius;
+  return dx * dx + dy * dy <= reach * reach;
 }
 
 /** Enemy bullets against the player. */

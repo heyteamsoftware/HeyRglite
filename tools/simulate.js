@@ -107,9 +107,14 @@ function simulate(seed) {
       lastRoomKey = key;
       roomTimer = 0;
     } else if (roomTimer > MAX_ROOM_SECONDS) {
+      const boss = run.room?.boss;
+      const bossInfo = boss
+        ? `, boss ${boss.id} at ${Math.round((boss.health / boss.maxHealth) * 100)}% ` +
+          `phase ${boss.phase}, ${boss.parts.filter((p) => p.alive).length} parts alive`
+        : "";
       throw new Error(
         `room ${key} could not be cleared in ${MAX_ROOM_SECONDS}s ` +
-          `(${enemies.count} enemies alive, state "${run.room?.state}")`,
+          `(${enemies.count} enemies alive, state "${run.room?.state}"${bossInfo})`,
       );
     }
 
@@ -155,8 +160,33 @@ function driveBot(run) {
     }
   }
 
-  if (nearest && bestSq < 130 * 130) {
+  // The boss counts as a target too. Without this the bot loiters at the bottom of a boss
+  // room while its shots expire in mid-air, and reports a perfectly winnable fight as
+  // unclearable.
+  const boss = run.room?.boss;
+  if (boss && !boss.dead) {
+    const living = boss.parts.filter((part) => part.alive);
+    const bx = living.length > 0 ? boss.x + living[0].ox : boss.x;
+    const by = living.length > 0 ? boss.y + living[0].oy : boss.y;
+    const distSq = (bx - player.x) ** 2 + (by - player.y) ** 2;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      nearest = { x: bx, y: by };
+    }
+  }
+
+  const range = player.stats.range;
+
+  // Never back away from a boss: it is the only thing in the room worth being near.
+  const facingBoss = Boolean(run.room?.boss && !run.room.boss.dead);
+
+  if (nearest && bestSq < 130 * 130 && !facingBoss) {
+    // Too close: back away, which is what a real player does.
     aimAt(player, player.x - (nearest.x - player.x), player.y - (nearest.y - player.y));
+  } else if (nearest && bestSq > (range * 0.7) ** 2) {
+    // Too far to shoot: close in. Without this the bot stalemates against anything that
+    // flees, such as the healer, and reports a false "unclearable room".
+    aimAt(player, nearest.x, nearest.y);
   } else {
     // Idle drift keeps the player moving so movement-conditional abilities are exercised.
     aimAt(player, player.x + Math.sin(run.time * 0.7) * 100, player.y + Math.cos(run.time) * 100);
