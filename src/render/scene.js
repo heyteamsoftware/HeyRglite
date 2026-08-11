@@ -14,6 +14,7 @@ import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
 import { pedestalAvailable } from "../game/run.js";
+import { RARITY_COLORS } from "../data/abilities.js";
 import {
   square,
   circle,
@@ -169,7 +170,14 @@ function drawPedestals(ctx, run, time) {
     // when it is not, or dead when it is.
     const usable = pedestalAvailable(run, item);
     const style = PEDESTAL_STYLE[item.kind] ?? PEDESTAL_STYLE.ability;
-    const color = usable ? style.color : "#3a4759";
+    const isShop = item.kind === "shop";
+
+    // Shop goods always keep their rarity colour, even when the player cannot afford them.
+    // Greying them out would hide the rarity at exactly the moment it matters most: when
+    // deciding whether this is worth saving up for. Affordability is carried by the price
+    // instead.
+    const baseColor = isShop ? (RARITY_COLORS[item.rarity] ?? style.color) : style.color;
+    const color = usable || isShop ? baseColor : "#3a4759";
     const bob = usable ? Math.sin(time * 2.5 + item.x) * 2 : 0;
     const y = item.y + bob;
 
@@ -187,16 +195,50 @@ function drawPedestals(ctx, run, time) {
     });
     polygon(ctx, item.x, y, 5, style.sides, "#ffffff", style.rotation + time * style.spin);
 
-    // The price, in the currency it is actually charged in.
-    let label = "";
-    if (item.kind === "shop") label = `${item.cost}`;
-    else if (item.kind === "altar") label = `−${item.healthCost} PV`;
-    else if (item.kind === "heal") label = "+40%";
-
-    if (label) {
-      text(ctx, label, item.x, item.y + 40, 12, usable ? color : "#6b7688");
+    // What it is, above the pedestal. Wrapped tight, because three of these sit side by side
+    // on a phone and they must not run into each other.
+    if (item.label) {
+      drawGoodsName(ctx, item.label, item.x, item.y - 30, color);
     }
+
+    // What it costs, below it, in the currency it is actually charged in.
+    let price = "";
+    let priceColor = usable ? color : "#6b7688";
+    if (isShop) {
+      price = `${item.cost}`;
+      // Amber when affordable, red when not. This is the whole "can I buy this?" answer,
+      // without having to glance up at the HUD and compare two numbers.
+      priceColor = run.gold >= item.cost ? "#ffc83d" : "#ff4d6d";
+    } else if (item.kind === "altar") {
+      price = `−${item.healthCost} PV`;
+    } else if (item.kind === "heal") {
+      price = "+40%";
+    }
+
+    if (price) text(ctx, price, item.x, item.y + 40, 13, priceColor);
   }
+}
+
+/**
+ * Draws a goods name over two lines if it does not fit.
+ *
+ * Three shop slots share the width of a phone screen, so a long ability name would either
+ * overlap its neighbours or get clipped. Splitting on a space keeps it readable.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} name @param {number} x @param {number} y @param {string} color
+ */
+function drawGoodsName(ctx, name, x, y, color) {
+  const MAX_WIDTH = 100;
+  ctx.font = `700 11px "Segoe UI", system-ui, sans-serif`;
+
+  if (ctx.measureText(name).width <= MAX_WIDTH || !name.includes(" ")) {
+    text(ctx, name, x, y, 11, color);
+    return;
+  }
+
+  const space = name.lastIndexOf(" ");
+  text(ctx, name.slice(0, space), x, y - 6, 11, color);
+  text(ctx, name.slice(space + 1), x, y + 6, 11, color);
 }
 
 /** Per-kind pedestal looks. Shape and colour together, so each room type is recognisable. */

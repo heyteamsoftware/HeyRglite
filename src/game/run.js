@@ -32,8 +32,11 @@ const TRANSITION_TIME = 0.45;
 /**
  * @param {number} [seed]
  * @param {Record<string, number>} [metaLevels] permanent Lab upgrade levels
+ * @param {string} [classId]
+ * @param {string} [forceRoomType] development only: makes every non-boss room this type,
+ *   so a shop or an altar can be reached immediately instead of played towards for minutes
  */
-export function createRun(seed, metaLevels = {}, classId = "core") {
+export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType = "") {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
   const rng = new Rng(seed);
@@ -65,6 +68,8 @@ export function createRun(seed, metaLevels = {}, classId = "core") {
     roomIndex: 0,
     /** @type {string[]} */
     plan: [],
+    /** Development-only room type override. Empty in a real build. */
+    forceRoomType: "",
     /** @type {import('./room.js').Room|null} */
     room: null,
     time: 0,
@@ -132,9 +137,16 @@ export function createRun(seed, metaLevels = {}, classId = "core") {
     }
   });
 
-  run.plan = generateFloorPlan(rng, 1);
+  run.forceRoomType = forceRoomType;
+  run.plan = applyForcedType(run, generateFloorPlan(rng, 1));
   enterRoom(run);
   return run;
+}
+
+/** Development override. The boss room is left alone so a floor still ends properly. */
+function applyForcedType(run, plan) {
+  if (!run.forceRoomType) return plan;
+  return plan.map((type) => (type === "boss" ? type : run.forceRoomType));
 }
 
 /**
@@ -198,6 +210,9 @@ export function pedestalAvailable(run, item) {
     case "heal":
       return run.player.health < run.player.stats.maxHealth;
     case "shop":
+      // A healing slot is worthless at full health, and a shop the player cannot afford
+      // must not hold up the autopilot.
+      if (!item.abilityId && run.player.health >= run.player.stats.maxHealth) return false;
       return run.gold >= item.cost;
     case "altar":
       // Refused when the sacrifice would leave the player too fragile to survive it.
@@ -243,7 +258,16 @@ function usePedestal(run) {
     }
     case "shop": {
       run.gold -= item.cost;
-      offerChoice(run);
+      if (item.abilityId) {
+        // Bought goods are handed over directly. The player already chose at the shelf, so
+        // asking them to choose again would be asking twice for one decision.
+        grantAbility(run, item.abilityId);
+      } else {
+        run.player.health = Math.min(
+          run.player.stats.maxHealth,
+          run.player.health + run.player.stats.maxHealth * 0.4,
+        );
+      }
       break;
     }
     default:
@@ -281,8 +305,52 @@ function enterRoom(run) {
   run.player.velocityX = 0;
   run.player.velocityY = 0;
 
+  stockShop(run, run.room);
   replantTurrets(run.summons);
   emit(EVENTS.ENTER_ROOM, { run, room: run.room });
+}
+
+/** Gold price of an ability, by rarity, before discounts. */
+const SHOP_PRICES = { common: 26, rare: 48, epic: 82, legendary: 140 };
+
+/**
+ * Fills a shop with named goods.
+ *
+ * A shop has to show what it is selling. Charging for an unnamed choice is not a shop, it is
+ * a slot machine, and the player has no way to decide whether the price is worth paying.
+ *
+ * Three goods, each in its rarity's colour with the price to match, so the player can weigh
+ * cost against value at a glance. Healing appears only as a fallback, when the pool of
+ * abilities the player can still take has run dry.
+ * @param {Run} run
+ * @param {import('./room.js').Room} room
+ */
+function stockShop(run, room) {
+  if (room.type !== "shop") return;
+
+  const slots = room.pedestals;
+  const goods = rollChoices(run, slots.length);
+  const discount = 1 - run.player.stats.shopDiscount;
+  const depth = 1 + (room.floor.index - 1) * 0.3;
+
+  for (let i = 0; i < slots.length; i++) {
+    const item = slots[i];
+    const ability = goods[i];
+
+    if (!ability) {
+      // Nothing left worth selling, so the slot sells healing instead of standing empty.
+      item.abilityId = null;
+      item.label = "CURACIÓN";
+      item.rarity = "common";
+      item.cost = Math.round(30 * depth * discount);
+      continue;
+    }
+
+    item.abilityId = ability.id;
+    item.label = ability.name;
+    item.rarity = ability.rarity;
+    item.cost = Math.round((SHOP_PRICES[ability.rarity] ?? 30) * depth * discount);
+  }
 }
 
 /**
@@ -345,7 +413,7 @@ function advance(run) {
     }
     run.floorIndex++;
     run.roomIndex = 0;
-    run.plan = generateFloorPlan(run.rng, run.floorIndex);
+    run.plan = applyForcedType(run, generateFloorPlan(run.rng, run.floorIndex));
   }
 
   enterRoom(run);
@@ -357,10 +425,20 @@ function advance(run) {
  * @param {string} abilityId
  */
 export function chooseAbility(run, abilityId) {
+  grantAbility(run, abilityId);
+  run.pendingChoices = [];
+  run.awaitingChoice = false;
+}
+
+/**
+ * Grants an ability and resyncs everything derived from the stat sheet. Shared by the reward
+ * screen and the shop, so a bought ability behaves identically to a chosen one.
+ * @param {Run} run
+ * @param {string} abilityId
+ */
+function grantAbility(run, abilityId) {
   acquireAbility(run, abilityId);
   // Summons and revives are derived from the stat sheet, so they resync whenever it changes.
   syncSummons(run.summons, run.player.stats);
   run.player.revivesLeft = Math.max(run.player.revivesLeft, run.player.stats.revives);
-  run.pendingChoices = [];
-  run.awaitingChoice = false;
 }

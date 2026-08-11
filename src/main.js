@@ -185,7 +185,13 @@ function startRun() {
   updateArena();
   clearEffects();
   resetMusic();
-  run = createRun(undefined, save.metaLevels, save.selectedClass);
+  // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
+  // be looked at immediately. Vite strips this branch out of a production build entirely.
+  const forcedRoom = import.meta.env.DEV
+    ? new URLSearchParams(location.search).get("room") ?? ""
+    : "";
+
+  run = createRun(undefined, save.metaLevels, save.selectedClass, forcedRoom);
   mode = "playing";
   lastBossPhase = 0;
 

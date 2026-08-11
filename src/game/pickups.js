@@ -147,8 +147,9 @@ export function nearestPickup(from) {
  * @property {number} x @property {number} y
  * @property {number} cost    gold price, 0 when free
  * @property {number} healthCost  max-health price, used by the altar
- * @property {string} label
- * @property {string|null} abilityId
+ * @property {string} label   what the player is buying, shown above the pedestal
+ * @property {string} rarity  colours the label, so price and value can be judged together
+ * @property {string|null} abilityId  null on a shop slot means it sells healing
  * @property {boolean} taken
  */
 
@@ -182,13 +183,11 @@ export function createPedestals(type, rng, floorIndex) {
   }
 
   if (type === "shop") {
+    // Empty slots. The run stocks them on entry, because deciding what is for sale needs to
+    // know what the player already owns, and that is the run's business, not the room's.
     const slots = 3;
     return Array.from({ length: slots }, (_, i) =>
-      pedestal("shop", spread(i, slots), midY, {
-        label: "",
-        // Prices rise with depth, so gold keeps its meaning on floor 5.
-        cost: Math.round((28 + rng.int(0, 14)) * (1 + (floorIndex - 1) * 0.35)),
-      }),
+      pedestal("shop", spread(i, slots), midY, { label: "" }),
     );
   }
 
@@ -204,7 +203,8 @@ function pedestal(kind, x, y, extra = {}) {
     cost: 0,
     healthCost: 0,
     label: "",
-    abilityId: null,
+    rarity: "common",
+    abilityId: /** @type {string|null} */ (null),
     taken: false,
     ...extra,
   };
