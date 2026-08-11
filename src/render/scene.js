@@ -15,6 +15,7 @@ import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
 import { pedestalAvailable } from "../game/run.js";
 import { RARITY_COLORS } from "../data/abilities.js";
+import { rhythm } from "../core/rhythm.js";
 import {
   square,
   circle,
@@ -43,6 +44,12 @@ export function renderScene(run, alpha, hint) {
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
   drawFloorGrid(ctx);
+  drawBeatRipple(ctx, theme);
+
+  // The walls breathe with the beat. Kept to a brightness change on a line that is already
+  // there: anything that added area or moved would compete with enemy bullets for attention,
+  // and legibility of the fight outranks atmosphere every time.
+  const wallPulse = 1.6 + rhythm.pulse * 2.2;
   strokeRect(
     ctx,
     arena.left,
@@ -50,7 +57,7 @@ export function renderScene(run, alpha, hint) {
     arena.width,
     arena.height,
     theme?.tint ?? COLORS.wall,
-    2,
+    wallPulse,
   );
 
   if (run.room) drawDoors(ctx, run.room, run.time);
@@ -69,6 +76,33 @@ export function renderScene(run, alpha, hint) {
   }
 }
 
+/**
+ * A ring spreading out from the centre of the floor on every downbeat.
+ *
+ * Drawn under everything, in the floor's own tint and at very low opacity, so it is felt
+ * more than seen. It marks the bar without ever being mistaken for something dangerous.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../data/floors.js').FloorData|undefined} theme
+ */
+function drawBeatRipple(ctx, theme) {
+  const barProgress = (rhythm.beatInBar + (1 - Math.pow(rhythm.pulse, 1 / 2.6))) / 4;
+  const radius = barProgress * Math.max(arena.width, arena.height) * 0.9;
+  const fade = (1 - barProgress) * 0.16;
+  if (fade <= 0.005) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(arena.left, arena.top, arena.width, arena.height);
+  ctx.clip();
+  ctx.globalAlpha = fade;
+  ctx.strokeStyle = theme?.tint ?? COLORS.wall;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(arena.left + arena.width / 2, arena.top + arena.height / 2, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Faint grid so motion reads against the background. @param {CanvasRenderingContext2D} ctx */
 function drawFloorGrid(ctx) {
   const spacing = 40;
@@ -76,7 +110,9 @@ function drawFloorGrid(ctx) {
   ctx.beginPath();
   ctx.rect(arena.left, arena.top, arena.width, arena.height);
   ctx.clip();
-  ctx.strokeStyle = "rgba(77, 226, 255, 0.05)";
+  // The grid brightens on the beat. A tiny range on purpose: a strong flash on a full-screen
+  // element would be exhausting over a twenty-minute run.
+  ctx.strokeStyle = `rgba(77, 226, 255, ${(0.045 + rhythm.pulse * 0.05).toFixed(3)})`;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = arena.left; x <= arena.right; x += spacing) {
@@ -106,8 +142,9 @@ function drawDoors(ctx, room, time) {
 
   for (const door of room.doors) {
     const blinking = door.telegraph > 0;
-    // Fast pulse: unmistakable in peripheral vision without being a strobe.
-    const pulse = blinking ? 0.45 + 0.55 * Math.abs(Math.sin(time * 11)) : 0.22;
+    // The warning flashes on the beat, which is also when the enemy will step out. The
+    // player learns the timing from the music, not just from the light.
+    const pulse = blinking ? 0.35 + 0.65 * rhythm.pulse : 0.22;
     ctx.save();
     ctx.globalAlpha = pulse;
     ctx.fillStyle = blinking ? door.color : "#3a4a63";

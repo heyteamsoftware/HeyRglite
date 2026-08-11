@@ -32,6 +32,21 @@ export const ROOM = {
   telegraphTime: 0.6,
 };
 
+/**
+ * The soundtrack, and the tempo the whole game is timed against.
+ *
+ * `bpm` must match the track. It is not measured at runtime: the tempo is a known constant,
+ * so it is declared here and counted, which is both cheaper and exact.
+ */
+export const MUSIC = {
+  bpm: 60,
+  beatsPerBar: 4,
+  /** Served from public/, so it is copied to the Android assets untouched. */
+  trackUrl: "audio/60bpm_1.mp3",
+  /** Playback volume, separate from the synthesised sound effects. */
+  volume: 0.55,
+};
+
 export const COLORS = {
   background: "#05060a",
   floor: "#0a0f18",

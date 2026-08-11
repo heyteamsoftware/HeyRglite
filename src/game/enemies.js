@@ -7,6 +7,7 @@
 import { createPool } from "../core/pool.js";
 import { emit, EVENTS } from "../core/events.js";
 import { clamp, angleDelta } from "../core/math.js";
+import { rhythm, timeToBeat, quantiseToBeats } from "../core/rhythm.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
@@ -59,6 +60,8 @@ function createEnemy() {
     shield: 0,
     /** Orbit phase, so a group of orbiters does not move as one. */
     phase: 0,
+    /** Which beat of the musical cycle this enemy acts on. Splits a group into voices. */
+    beatOffset: 0,
     /** --- Status effects. Damage per second and seconds remaining. --- */
     burnDps: 0,
     burnTime: 0,
@@ -144,6 +147,7 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
   // Derived from the spawn point rather than Math.random(), so a seeded run stays
   // byte-for-byte reproducible while a group of orbiters still fans out.
   e.phase = (x * 0.37 + y * 0.11) % (Math.PI * 2);
+  e.beatOffset = Math.abs(Math.floor(x + y)) % 3;
   return e;
 }
 
@@ -177,32 +181,23 @@ const BEHAVIORS = {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    // First tick: pick a side. Derived from position so a seeded run stays reproducible
-    // and a group of shooters does not all strafe the same way.
-    if (e.state !== "strafe" && e.state !== "advance") {
-      e.state = "strafe";
-      e.stateTime = 1.1;
-      e.aimX = (Math.floor(e.x + e.y) & 1) === 0 ? 1 : -1;
-    }
+    // The cycle is read straight off the musical clock instead of being timed independently,
+    // so every shooter moves on the beat. Three beats: two sliding sideways, one closing in.
+    // Each enemy carries a beat offset, so they split into groups that trade off rather than
+    // marching as one block — in time with the music, but not a chorus line.
+    const CYCLE = 3;
+    const step = rhythm.beatIndex + e.beatOffset;
+    const phase = ((step % CYCLE) + CYCLE) % CYCLE;
+    const cycleIndex = Math.floor(step / CYCLE);
 
-    e.stateTime -= dt;
-    if (e.stateTime <= 0) {
-      if (e.state === "strafe") {
-        // A short push inward between strafes, so they close the gap over time instead of
-        // circling forever out of reach.
-        e.state = "advance";
-        e.stateTime = 0.45;
-      } else {
-        e.state = "strafe";
-        e.stateTime = 1.1;
-        e.aimX *= -1;
-      }
-    }
+    e.state = phase < 2 ? "strafe" : "advance";
+    // The side flips every cycle, so they sweep back and forth rather than drifting away.
+    const side = (cycleIndex % 2 === 0 ? 1 : -1) * (e.beatOffset % 2 === 0 ? 1 : -1);
 
     if (e.state === "strafe") {
       // Perpendicular to the line of sight, so the distance barely changes while it slides.
-      e.vx = (-dy / distance) * e.speed * e.aimX;
-      e.vy = (dx / distance) * e.speed * e.aimX;
+      e.vx = (-dy / distance) * e.speed * side;
+      e.vy = (dx / distance) * e.speed * side;
     } else {
       // Advance, unless already too close, in which case this beat is used to back off.
       const sign = distance < e.range * 0.7 ? -1 : 1;
@@ -214,9 +209,11 @@ const BEHAVIORS = {
     e.y += e.vy * dt;
     e.facing = Math.atan2(dy, dx);
 
+    // Shots land on the beat too: the cadence is rounded to whole beats, so a volley is a
+    // note rather than something that happens to overlap one.
     e.cooldown -= dt;
     if (e.cooldown <= 0 && e.fireRate > 0) {
-      e.cooldown = 1 / e.fireRate;
+      e.cooldown = quantiseToBeats(1 / e.fireRate);
       fire(
         enemyShots,
         e.x,
@@ -248,7 +245,9 @@ const BEHAVIORS = {
       e.y += e.vy * dt;
       if (distance < e.range) {
         e.state = "winding";
-        e.stateTime = e.telegraph;
+        // The wind-up ends on a beat, so the charge fires like a downbeat. Never shorter
+        // than the archetype's own telegraph, which is the fairness floor.
+        e.stateTime = Math.max(e.telegraph, timeToBeat(1));
         // Lock the aim now: dashing at a live target would be unfair to dodge.
         e.aimX = dx / distance;
         e.aimY = dy / distance;
@@ -329,7 +328,7 @@ const BEHAVIORS = {
 
     e.cooldown -= dt;
     if (e.cooldown > 0) return;
-    e.cooldown = 1 / e.fireRate;
+    e.cooldown = quantiseToBeats(1 / e.fireRate);
 
     const SPREAD = 0.34;
     for (let i = -1; i <= 1; i++) {

@@ -7,6 +7,8 @@
  * safely callable before that happens and simply do nothing.
  */
 
+import { MUSIC } from "../data/balance.js";
+
 /** @type {AudioContext|null} */
 let ctx = null;
 /** @type {GainNode|null} */
@@ -51,14 +53,23 @@ export function setAudioSettings(settings) {
   enabled = { ...enabled, ...settings };
   if (musicBus) musicBus.gain.value = enabled.music ? 0.35 : 0;
   if (sfxBus) sfxBus.gain.value = enabled.sound ? 0.9 : 0;
+
+  // The soundtrack is a media element, outside the mixer, so it is muted separately.
+  if (trackEl) {
+    trackEl.volume = enabled.music ? MUSIC.volume : 0;
+    if (!enabled.music) pauseTrack();
+    else playTrack();
+  }
 }
 
 /** Suspends and resumes with the app lifecycle. */
 export function suspendAudio() {
   ctx?.suspend().catch(() => {});
+  pauseTrack();
 }
 export function resumeAudio() {
   ctx?.resume().catch(() => {});
+  playTrack();
 }
 
 /**
@@ -173,7 +184,81 @@ export const sfx = {
 };
 
 /* ------------------------------------------------------------------ *
- * Procedural music
+ * The soundtrack
+ * ------------------------------------------------------------------ */
+
+/** @type {HTMLAudioElement|null} */
+let trackEl = null;
+let trackReady = false;
+let trackFailed = false;
+
+/**
+ * Loads the soundtrack.
+ *
+ * Streamed through a media element rather than decoded into an AudioBuffer. An eight
+ * megabyte MP3 decodes to tens of megabytes of raw PCM, which is a lot of memory to hold on
+ * a phone for something that is played start to finish anyway.
+ */
+export function loadTrack() {
+  if (trackEl || trackFailed) return;
+  try {
+    const el = new Audio();
+    el.src = MUSIC.trackUrl;
+    el.loop = true;
+    el.preload = "auto";
+    el.volume = MUSIC.volume;
+    el.addEventListener("canplaythrough", () => {
+      trackReady = true;
+    });
+    el.addEventListener("error", () => {
+      // Missing or unplayable file. The procedural music takes over, so the game still has
+      // a soundtrack and nothing downstream has to care.
+      trackFailed = true;
+      trackReady = false;
+    });
+    trackEl = el;
+  } catch {
+    trackFailed = true;
+  }
+}
+
+/** Starts the soundtrack. Safe to call repeatedly. */
+export function playTrack() {
+  if (!trackEl || trackFailed || !enabled.music) return;
+  try {
+    // play() rejects until the page has seen a gesture; that is expected, not an error.
+    trackEl.play().catch(() => {});
+  } catch {
+    trackFailed = true;
+  }
+}
+
+export function pauseTrack() {
+  try {
+    trackEl?.pause();
+  } catch {
+    // Ignored.
+  }
+}
+
+/**
+ * Current playback position in seconds, or undefined when the track is not actually
+ * playing. The rhythm clock uses this to stay in phase, and falls back to counting on its
+ * own when it is absent.
+ */
+export function trackPosition() {
+  if (!trackEl || trackFailed || trackEl.paused) return undefined;
+  const position = trackEl.currentTime;
+  return Number.isFinite(position) && position > 0 ? position : undefined;
+}
+
+/** Whether the real soundtrack is carrying the music, as opposed to the procedural fallback. */
+export function hasTrack() {
+  return Boolean(trackEl) && !trackFailed && trackReady;
+}
+
+/* ------------------------------------------------------------------ *
+ * Procedural music, used when no soundtrack file is available
  * ------------------------------------------------------------------ */
 
 /** Scales per floor, so each one has its own colour without any authored audio. */
@@ -197,6 +282,9 @@ let musicStep = 0;
  * @param {() => number} random
  */
 export function updateMusic(dt, floorIndex, bossFight, random) {
+  // The soundtrack wins when it exists. Layering the procedural arpeggio on top of an
+  // authored track would just be noise.
+  if (hasTrack()) return;
   if (!ctx || !musicBus || !enabled.music) return;
 
   musicTimer -= dt;

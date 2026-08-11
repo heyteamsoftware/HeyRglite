@@ -25,6 +25,7 @@ import {
   nearestPickup,
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
+import { updateRhythm, resetRhythm } from "../core/rhythm.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
 const TRANSITION_TIME = 0.45;
@@ -45,6 +46,8 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
   clearEnemies();
   clearProjectiles();
   clearPickups();
+  // Start every run on a downbeat, so the first wave arrives on beat one of bar one.
+  resetRhythm();
 
   const run = {
     seed: rng.seed,
@@ -96,6 +99,13 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
      * @type {(amount:number, x:number, y:number) => void}
      */
     hurt: () => {},
+    /**
+     * Supplies the soundtrack's playback position, so the beat clock can stay in phase with
+     * the music. Left null by the headless simulator, which then counts beats on its own and
+     * stays perfectly deterministic.
+     * @type {(() => number|undefined)|null}
+     */
+    audioPosition: null,
   };
 
   run.hurt = (amount, x, y) => hurtPlayer(run, amount, x, y);
@@ -367,6 +377,11 @@ export function updateRun(run, dt) {
     if (run.transition <= 0) advance(run);
     return;
   }
+
+  // The musical clock advances with the simulation, before anything reads it. The audio
+  // position is supplied by the presentation layer and is absent in the QA simulator, which
+  // is exactly why the clock can drive gameplay without breaking determinism.
+  updateRhythm(dt, run.audioPosition?.());
 
   run.time += dt;
   updatePlayer(run.player, dt, autoTarget(run));

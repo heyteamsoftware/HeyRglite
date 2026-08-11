@@ -13,6 +13,7 @@ import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies } from "./enemies.js";
 import { createBoss } from "./bosses.js";
+import { timeToBeat } from "../core/rhythm.js";
 import { clearProjectiles } from "./projectiles.js";
 import { createPedestals, clearPickups } from "./pickups.js";
 
@@ -178,13 +179,21 @@ function startWave(room, rng) {
   const count = Math.min(14, base + (room.type === "elite" ? 2 : 0));
   room.waveSize = count;
 
+  // Enemies step out *on the beat*. Each one is scheduled onto an upcoming half-beat, and
+  // its door blinks for exactly the time until then, so the telegraph is the anacrusis and
+  // the enemy lands on the downbeat. This is what makes a wave read as part of the music
+  // instead of merely happening while music plays.
+  const HALF_BEATS_APART = 1;
+
   for (let i = 0; i < count; i++) {
     const enemyId = rng.pick(floor.enemies);
     const doorIndex = rng.int(0, room.doors.length - 1);
     const door = room.doors[doorIndex];
 
-    // Stagger so a wave trickles out of its doors instead of appearing as a block.
-    const delay = ROOM.telegraphTime + i * 0.18;
+    // One beat of warning for the first arrival, then one every half beat after it. The
+    // minimum telegraph from the balance table is still respected as a floor.
+    const beatsAhead = 1 + i * 0.5 * HALF_BEATS_APART;
+    const delay = Math.max(ROOM.telegraphTime, timeToBeat(beatsAhead));
     room.pending.push({ enemyId, doorIndex, delay });
 
     // The door blinks from now until the last enemy assigned to it has emerged.

@@ -23,6 +23,9 @@ import {
   resumeAudio,
   updateMusic,
   resetMusic,
+  loadTrack,
+  playTrack,
+  trackPosition,
 } from "./core/audio.js";
 import {
   updateEffects,
@@ -77,10 +80,15 @@ async function boot() {
 
   // Browsers and the Android WebView both refuse to start audio before a gesture, so the
   // context is created on the player's very first touch and never before.
+  // The soundtrack starts loading immediately, but can only begin playing after a gesture.
+  loadTrack();
+
   const unlockAudio = () => {
     initAudio();
     applySettings();
     markUserGesture();
+    // From the very first touch on the title screen, and it keeps running into the run.
+    playTrack();
   };
   canvas.addEventListener("pointerdown", unlockAudio, { once: true });
   document.addEventListener("click", unlockAudio, { once: true });
@@ -198,6 +206,8 @@ function startRun() {
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
   attachFeedback(run);
+  // Lets the beat clock phase-lock to the real music. Absent in the simulator by design.
+  run.audioPosition = trackPosition;
 
   save.stats.runs++;
   saveGame(save);
