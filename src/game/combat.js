@@ -94,7 +94,9 @@ function resolvePlayerShots() {
       const dy = enemy.y - shot.y;
       if (dx * dx + dy * dy > reach * reach) continue;
 
-      if (damageEnemy(e, shot.damage, shot.crit)) kills++;
+      // The shot's own position is where the hit came from, which is what the armour arc
+      // needs to decide whether it landed on the protected side.
+      if (damageEnemy(e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
 
       if (shot.pierce > 0) {
         // Piercing shots survive but cannot hit the same enemy twice in one step.

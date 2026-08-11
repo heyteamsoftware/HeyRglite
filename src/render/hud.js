@@ -39,8 +39,23 @@ export function renderHud(run) {
     "left",
   );
 
+  // Where the player is, in the fewest characters that still say it.
+  const position = `${run.floorIndex}-${run.roomIndex + 1}`;
+  text(ctx, position, right, top + barHeight / 2, 13, COLORS.text, "right");
+
   const minutes = Math.floor(run.time / 60);
   const seconds = Math.floor(run.time % 60);
   const clock = `${minutes}:${String(seconds).padStart(2, "0")}`;
-  text(ctx, `${clock}   ${run.kills}`, right, top + barHeight / 2, 13, COLORS.muted, "right");
+  text(ctx, `${clock}   ${run.kills}`, right, top + barHeight + 14, 11, COLORS.muted, "right");
+
+  // Room name only while it matters: the first seconds after walking in.
+  if (run.room && run.time > 0) {
+    const label =
+      run.room.type === "elite"
+        ? "ÉLITE"
+        : run.room.type === "boss"
+          ? "JEFE"
+          : run.room.floor.name;
+    text(ctx, label, left, top + barHeight + 14, 11, COLORS.muted, "left");
+  }
 }

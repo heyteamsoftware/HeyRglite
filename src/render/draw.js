@@ -37,6 +37,57 @@ export function square(ctx, x, y, half, color, rotation = 0) {
 }
 
 /**
+ * Regular polygon, centred and rotated. Enemy silhouettes are built from this so each
+ * archetype is recognisable at a glance on a small screen.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} radius @param {number} sides
+ * @param {string} color @param {number} [rotation]
+ */
+export function polygon(ctx, x, y, radius, sides, color, rotation = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const angle = rotation + (i / sides) * TAU;
+    const px = x + Math.cos(angle) * radius;
+    const py = y + Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+/**
+ * Dispatches to the right silhouette for an enemy shape key.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} shape
+ * @param {number} x @param {number} y @param {number} size
+ * @param {string} color @param {number} [rotation]
+ */
+export function drawShape(ctx, shape, x, y, size, color, rotation = 0) {
+  switch (shape) {
+    case "triangle":
+      polygon(ctx, x, y, size * 1.25, 3, color, rotation);
+      break;
+    case "diamond":
+      polygon(ctx, x, y, size * 1.3, 4, color, rotation + Math.PI / 4);
+      break;
+    case "hexagon":
+      polygon(ctx, x, y, size * 1.15, 6, color, rotation);
+      break;
+    case "cross": {
+      const arm = size * 0.42;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - size, y - arm, size * 2, arm * 2);
+      ctx.fillRect(x - arm, y - size, arm * 2, size * 2);
+      break;
+    }
+    default:
+      square(ctx, x, y, size, color, rotation);
+  }
+}
+
+/**
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x @param {number} y @param {number} radius @param {string} color
  */

@@ -12,7 +12,7 @@ import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
-import { square, circle, ring, strokeRect, withGlow, text } from "./draw.js";
+import { square, circle, ring, strokeRect, withGlow, text, drawShape } from "./draw.js";
 
 /**
  * @param {import('../game/run.js').Run} run
@@ -22,13 +22,24 @@ import { square, circle, ring, strokeRect, withGlow, text } from "./draw.js";
 export function renderScene(run, alpha, hint) {
   const ctx = viewport.ctx;
 
+  // Each floor tints its walls and ground, so progress is visible without a single word.
+  const theme = run.room?.floor;
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
-  ctx.fillStyle = COLORS.floor;
+  ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
   drawFloorGrid(ctx);
-  strokeRect(ctx, arena.left, arena.top, arena.width, arena.height, COLORS.wall, 2);
+  strokeRect(
+    ctx,
+    arena.left,
+    arena.top,
+    arena.width,
+    arena.height,
+    theme?.tint ?? COLORS.wall,
+    2,
+  );
 
+  if (run.room) drawDoors(ctx, run.room, run.time);
   drawJoystick(ctx);
   drawProjectiles(ctx, alpha);
   drawEnemies(ctx, alpha);
@@ -59,6 +70,54 @@ function drawFloorGrid(ctx) {
   }
   ctx.stroke();
   ctx.restore();
+}
+
+/**
+ * Doors, and the blink that promises what is about to come out of them.
+ *
+ * The blink is the game's contract with the player, so it is drawn brightly and on top of
+ * the wall rather than as a subtle tint.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/room.js').Room} room
+ * @param {number} time
+ */
+function drawDoors(ctx, room, time) {
+  const WIDTH = 34;
+  const THICKNESS = 7;
+
+  for (const door of room.doors) {
+    const blinking = door.telegraph > 0;
+    // Fast pulse: unmistakable in peripheral vision without being a strobe.
+    const pulse = blinking ? 0.45 + 0.55 * Math.abs(Math.sin(time * 11)) : 0.22;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = blinking ? door.color : "#3a4a63";
+    drawDoorPlate(ctx, door, WIDTH, THICKNESS);
+    ctx.restore();
+  }
+
+  // The exit reads differently from every other door: green, wider, and it breathes.
+  const exit = room.exit;
+  if (exit.open) {
+    const breathe = 0.7 + 0.3 * Math.sin(time * 4);
+    ctx.save();
+    ctx.globalAlpha = breathe;
+    ctx.fillStyle = exit.color;
+    ctx.shadowColor = exit.color;
+    ctx.shadowBlur = 18;
+    drawDoorPlate(ctx, exit, 46, THICKNESS);
+    ctx.restore();
+    ring(ctx, exit.x, exit.y + 14, 20, "rgba(93, 255, 160, 0.35)", 1.5);
+  }
+}
+
+/** Draws one door plate flush against the wall it belongs to. */
+function drawDoorPlate(ctx, door, width, thickness) {
+  if (door.side === "top") {
+    ctx.fillRect(door.x - width / 2, door.y - thickness / 2, width, thickness);
+  } else {
+    ctx.fillRect(door.x - thickness / 2, door.y - width / 2, thickness, width);
+  }
 }
 
 /** The floating joystick, drawn only while a finger is down. */
@@ -109,8 +168,28 @@ function drawEnemies(ctx, alpha) {
       drawChargeTelegraph(ctx, e, x, y);
     }
 
+    // The bomber's fuse is as much a contract as the charger's line.
+    if (e.state === "priming") {
+      const swell = 1 + (1 - e.stateTime / Math.max(e.telegraph, 0.001)) * 0.6;
+      ring(ctx, x, y, e.size * 2.2 * swell, "rgba(255, 176, 61, 0.45)", 2);
+    }
+
     const hit = e.flash > 0;
-    square(ctx, x, y, e.size, hit ? "#ffffff" : e.color);
+    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, e.facing);
+
+    // A granted shield has to be visible, or killing the shielder first makes no sense.
+    if (e.shield > 0) {
+      ring(ctx, x, y, e.size + 4, "rgba(126, 166, 255, 0.7)", 2);
+    }
+
+    // Frontal armour is drawn as a thick arc on the protected side.
+    if (e.armorArc > 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, e.size + 3, e.facing - e.armorArc, e.facing + e.armorArc);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
 
     // Health pips only once damaged, so a full room is not covered in bars.
     if (e.health < e.maxHealth) {

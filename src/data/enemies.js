@@ -4,8 +4,8 @@
  * DATA ONLY: no imports from src/game/. Behaviour is named by a `behavior` key that the
  * enemy system resolves; the data never reaches into the engine.
  *
- * Phase 2 ships four archetypes. The remaining eight of the twelve planned arrive in phase 6:
- * bomber, tank, splitter, turret, healer, swarm, orbiter and shielder.
+ * Twelve archetypes, each with a recognisable silhouette and a behaviour that asks the
+ * player for something different. None of them is another enemy with more health.
  */
 
 /**
@@ -22,6 +22,11 @@
  * @property {number} [bulletSpeed]
  * @property {number} [bulletDamage]
  * @property {number} [telegraph]    seconds of wind-up before a dangerous move
+ * @property {string} [shape]        'square' | 'triangle' | 'diamond' | 'hexagon' | 'cross'
+ * @property {number} [armorArc]     frontal armour half-angle in radians; hits inside it are reduced
+ * @property {string} [spawns]       enemy id produced on death or over time
+ * @property {number} [spawnCount]
+ * @property {number} [auraRadius]   healing or shielding reach
  */
 
 /** @type {EnemyData[]} */
@@ -67,6 +72,114 @@ export const ENEMIES = [
     color: "#ff4d6d",
     range: 260,
     telegraph: 0.75,
+    shape: "triangle",
+  },
+  {
+    id: "bomber",
+    behavior: "bomb",
+    health: 22,
+    speed: 74,
+    contactDamage: 0,
+    size: 9,
+    color: "#ffb03d",
+    range: 46,
+    telegraph: 0.7,
+    bulletDamage: 26,
+    shape: "diamond",
+  },
+  {
+    id: "tank",
+    behavior: "chase",
+    health: 130,
+    speed: 30,
+    contactDamage: 16,
+    size: 14,
+    color: "#c05a3e",
+    // Frontal armour: shots landing within this arc of its facing are heavily reduced,
+    // so the player has to go around it instead of standing still and holding a line.
+    armorArc: Math.PI / 2.2,
+    shape: "hexagon",
+  },
+  {
+    id: "splitter",
+    behavior: "chase",
+    health: 40,
+    speed: 52,
+    contactDamage: 9,
+    size: 12,
+    color: "#d764c0",
+    spawns: "splitterling",
+    spawnCount: 2,
+    shape: "diamond",
+  },
+  {
+    id: "splitterling",
+    behavior: "chase",
+    health: 14,
+    speed: 84,
+    contactDamage: 5,
+    size: 6,
+    color: "#e58fd6",
+    shape: "diamond",
+  },
+  {
+    id: "turret",
+    behavior: "turret",
+    health: 54,
+    speed: 0,
+    contactDamage: 6,
+    size: 11,
+    color: "#8f6bd6",
+    fireRate: 0.5,
+    bulletSpeed: 150,
+    bulletDamage: 6,
+    shape: "cross",
+  },
+  {
+    id: "healer",
+    behavior: "heal",
+    health: 34,
+    speed: 66,
+    contactDamage: 4,
+    size: 9,
+    color: "#5dffa0",
+    auraRadius: 105,
+    shape: "hexagon",
+  },
+  {
+    id: "swarmling",
+    behavior: "chase",
+    health: 6,
+    speed: 128,
+    contactDamage: 4,
+    size: 4,
+    color: "#ffd35c",
+    shape: "square",
+  },
+  {
+    id: "orbiter",
+    behavior: "orbit",
+    health: 28,
+    speed: 96,
+    contactDamage: 7,
+    size: 7,
+    color: "#4dd6ff",
+    range: 130,
+    fireRate: 0.55,
+    bulletSpeed: 165,
+    bulletDamage: 6,
+    shape: "triangle",
+  },
+  {
+    id: "shielder",
+    behavior: "shield",
+    health: 38,
+    speed: 58,
+    contactDamage: 5,
+    size: 9,
+    color: "#7ea6ff",
+    auraRadius: 95,
+    shape: "cross",
   },
 ];
 

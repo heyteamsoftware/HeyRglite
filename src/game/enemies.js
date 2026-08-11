@@ -44,6 +44,21 @@ function createEnemy() {
     /** Locked dash direction, set during the wind-up. */
     aimX: 0,
     aimY: 0,
+    /** Facing angle, used by the tank's frontal armour and by shaped rendering. */
+    facing: 0,
+    /** Silhouette key. Behaviour and shape are independent on purpose. */
+    shape: "square",
+    /** Half-angle of frontal armour, 0 when unarmoured. */
+    armorArc: 0,
+    /** Enemy id spawned on death, and how many. */
+    spawns: "",
+    spawnCount: 0,
+    /** Healing or shielding reach. */
+    auraRadius: 0,
+    /** Absorbs damage before health does. Granted by shielders. */
+    shield: 0,
+    /** Orbit phase, so a group of orbiters does not move as one. */
+    phase: 0,
   };
 }
 
@@ -57,6 +72,9 @@ function resetEnemy(e) {
   e.flash = 0;
   e.aimX = 0;
   e.aimY = 0;
+  e.facing = 0;
+  e.shield = 0;
+  e.phase = 0;
 }
 
 export const enemies = createPool(createEnemy, resetEnemy, 128);
@@ -95,7 +113,15 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
   e.bulletSpeed = data.bulletSpeed ?? 0;
   e.bulletDamage = data.bulletDamage ?? 0;
   e.telegraph = data.telegraph ?? 0;
+  e.shape = data.shape ?? "square";
+  e.armorArc = data.armorArc ?? 0;
+  e.spawns = data.spawns ?? "";
+  e.spawnCount = data.spawnCount ?? 0;
+  e.auraRadius = data.auraRadius ?? 0;
   e.state = "approach";
+  // Derived from the spawn point rather than Math.random(), so a seeded run stays
+  // byte-for-byte reproducible while a group of orbiters still fans out.
+  e.phase = (x * 0.37 + y * 0.11) % (Math.PI * 2);
   return e;
 }
 
@@ -113,6 +139,8 @@ const BEHAVIORS = {
     e.vy = (dy / distance) * e.speed;
     e.x += e.vx * dt;
     e.y += e.vy * dt;
+    // Facing matters for armoured chasers: it decides which side is protected.
+    e.facing = Math.atan2(dy, dx);
   },
 
   /** Holds its preferred range and shoots. Backs off when crowded. */
@@ -192,6 +220,174 @@ const BEHAVIORS = {
       }
     }
   },
+
+  /**
+   * Closes to point-blank, telegraphs, then detonates. It deals no contact damage: the
+   * explosion is the whole threat, and it is always announced.
+   */
+  bomb(e, target, dt) {
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+
+    if (e.state === "approach") {
+      e.vx = (dx / distance) * e.speed;
+      e.vy = (dy / distance) * e.speed;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      if (distance < e.range) {
+        e.state = "priming";
+        e.stateTime = e.telegraph;
+      }
+    } else if (e.state === "priming") {
+      e.vx = 0;
+      e.vy = 0;
+      e.stateTime -= dt;
+      if (e.stateTime <= 0) {
+        // Detonation is modelled as a ring of short-lived bullets, so it goes through the
+        // same collision path as everything else instead of being a special case.
+        const BLAST_RADIUS = 62;
+        const shards = 14;
+        for (let i = 0; i < shards; i++) {
+          const angle = (i / shards) * Math.PI * 2;
+          const speed = BLAST_RADIUS / 0.28;
+          fire(
+            enemyShots,
+            e.x,
+            e.y,
+            Math.cos(angle) * speed,
+            Math.sin(angle) * speed,
+            e.bulletDamage,
+            0.28,
+            COLORS.enemyBullet,
+            5,
+          );
+        }
+        e.health = 0;
+        e.state = "spent";
+      }
+    }
+  },
+
+  /** Fixed emplacement firing a slow fan. Forces the player to move rather than duel it. */
+  turret(e, target, dt) {
+    e.vx = 0;
+    e.vy = 0;
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    e.facing = Math.atan2(dy, dx);
+
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = 1 / e.fireRate;
+
+    const SPREAD = 0.34;
+    for (let i = -1; i <= 1; i++) {
+      const angle = e.facing + i * SPREAD;
+      fire(
+        enemyShots,
+        e.x,
+        e.y,
+        Math.cos(angle) * e.bulletSpeed,
+        Math.sin(angle) * e.bulletSpeed,
+        e.bulletDamage,
+        6,
+        COLORS.enemyBullet,
+        4,
+      );
+    }
+  },
+
+  /** Heals nearby allies and runs from the player. Kill it first or fight forever. */
+  heal(e, target, dt) {
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+
+    // Always retreating, which is what makes it a positioning problem.
+    e.vx = (-dx / distance) * e.speed;
+    e.vy = (-dy / distance) * e.speed;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = 1;
+
+    const HEAL_PER_PULSE = 6;
+    const items = enemies.items;
+    for (let i = 0; i < enemies.count; i++) {
+      const ally = items[i];
+      if (ally === e || ally.health >= ally.maxHealth) continue;
+      const ax = ally.x - e.x;
+      const ay = ally.y - e.y;
+      if (ax * ax + ay * ay > e.auraRadius * e.auraRadius) continue;
+      ally.health = Math.min(ally.maxHealth, ally.health + HEAL_PER_PULSE);
+    }
+  },
+
+  /** Circles the player at a fixed radius, shooting inward. Punishes standing still. */
+  orbit(e, target, dt) {
+    e.phase += dt * 1.1;
+    const desiredX = target.x + Math.cos(e.phase) * e.range;
+    const desiredY = target.y + Math.sin(e.phase) * e.range;
+
+    const dx = desiredX - e.x;
+    const dy = desiredY - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const step = Math.min(distance, e.speed * dt);
+    e.x += (dx / distance) * step;
+    e.y += (dy / distance) * step;
+
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = 1 / e.fireRate;
+
+    const tx = target.x - e.x;
+    const ty = target.y - e.y;
+    const toTarget = Math.hypot(tx, ty) || 1;
+    fire(
+      enemyShots,
+      e.x,
+      e.y,
+      (tx / toTarget) * e.bulletSpeed,
+      (ty / toTarget) * e.bulletSpeed,
+      e.bulletDamage,
+      6,
+      COLORS.enemyBullet,
+      4,
+    );
+  },
+
+  /**
+   * Projects a shield onto another enemy and hides behind it. The shielded target has to be
+   * reached, or the shielder killed first.
+   */
+  shield(e, target, dt) {
+    // Keeps its distance behind the pack rather than leading it.
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const move = distance < e.auraRadius ? -1 : 0.35;
+    e.x += (dx / distance) * e.speed * move * dt;
+    e.y += (dy / distance) * e.speed * move * dt;
+
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = 1.5;
+
+    const SHIELD_AMOUNT = 18;
+    const items = enemies.items;
+    for (let i = 0; i < enemies.count; i++) {
+      const ally = items[i];
+      if (ally === e || ally.shield > 0) continue;
+      const ax = ally.x - e.x;
+      const ay = ally.y - e.y;
+      if (ax * ax + ay * ay > e.auraRadius * e.auraRadius) continue;
+      ally.shield = SHIELD_AMOUNT;
+      break;
+    }
+  },
 };
 
 /**
@@ -201,7 +397,7 @@ const BEHAVIORS = {
  */
 export function updateEnemies(target, dt) {
   const items = enemies.items;
-  for (let i = 0; i < enemies.count; i++) {
+  for (let i = 0; i < enemies.count; ) {
     const e = items[i];
     e.prevX = e.x;
     e.prevY = e.y;
@@ -209,9 +405,18 @@ export function updateEnemies(target, dt) {
     const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
     behavior(e, target, dt);
 
+    // A behaviour can end its own life, as the bomber does when it detonates. Reaping here
+    // means self-destruction still runs the normal death path, splits included.
+    if (e.health <= 0) {
+      onEnemyDeath(e);
+      enemies.release(i);
+      continue;
+    }
+
     // Nothing may leave the arena, whatever its behaviour did.
     confine(e, e.size);
     if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
+    i++;
   }
   separate();
 }
@@ -253,17 +458,61 @@ function separate() {
  * @param {boolean} [crit]
  * @returns {boolean} whether the enemy died
  */
-export function damageEnemy(index, amount, crit = false) {
+export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
   const e = enemies.items[index];
-  e.health -= amount;
+
+  // Frontal armour: a hit arriving inside the armoured arc is mostly absorbed, which is
+  // what turns the tank into a positioning problem rather than a health sponge.
+  let incoming = amount;
+  if (e.armorArc > 0) {
+    const incomingAngle = Math.atan2(e.y - fromY, e.x - fromX);
+    let delta = Math.abs(normalizeAngle(incomingAngle - e.facing));
+    if (delta < e.armorArc) incoming *= 0.15;
+  }
+
+  // Shields granted by a shielder soak damage before health does.
+  if (e.shield > 0) {
+    const absorbed = Math.min(e.shield, incoming);
+    e.shield -= absorbed;
+    incoming -= absorbed;
+  }
+
+  e.health -= incoming;
   e.flash = 0.06;
-  emit(EVENTS.HIT, { enemy: e, amount, crit });
+  emit(EVENTS.HIT, { enemy: e, amount: incoming, crit });
+
   if (e.health <= 0) {
-    emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size });
+    onEnemyDeath(e);
     enemies.release(index);
     return true;
   }
   return false;
+}
+
+/** Death effects that belong to the enemy itself, such as splitting. @param {Enemy} e */
+function onEnemyDeath(e) {
+  emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size, id: e.id });
+
+  if (!e.spawns || e.spawnCount <= 0) return;
+  // Children inherit the parent's health scale so a splitter on floor 5 stays dangerous.
+  const scale = e.maxHealth / Math.max(1, ENEMIES_BY_ID.get(e.id)?.health ?? 1);
+  for (let i = 0; i < e.spawnCount; i++) {
+    const angle = (i / e.spawnCount) * Math.PI * 2;
+    const offset = e.size + 6;
+    spawnEnemy(
+      e.spawns,
+      e.x + Math.cos(angle) * offset,
+      e.y + Math.sin(angle) * offset,
+      scale,
+    );
+  }
+}
+
+/** Wraps an angle to [-PI, PI]. @param {number} angle */
+function normalizeAngle(angle) {
+  while (angle > Math.PI) angle -= Math.PI * 2;
+  while (angle < -Math.PI) angle += Math.PI * 2;
+  return angle;
 }
 
 /**
