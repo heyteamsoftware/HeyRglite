@@ -17,7 +17,13 @@ import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arenaCenter } from "./arena.js";
 import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
 import { createSummons, updateSummons, syncSummons, replantTurrets } from "./summons.js";
-import { updatePickups, pedestalUnder, clearPickups, dropPickup } from "./pickups.js";
+import {
+  updatePickups,
+  pedestalUnder,
+  clearPickups,
+  dropPickup,
+  nearestPickup,
+} from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
@@ -146,6 +152,31 @@ function offerChoice(run, minRarity = "") {
 }
 
 /**
+ * Where the character walks by itself once a room is done.
+ *
+ * The fight is over, so making the player drag themselves to the door is busywork. It sweeps
+ * up whatever loot is still lying around first — otherwise walking out automatically would
+ * quietly cost the player the gold they just earned — and only then heads for the exit.
+ *
+ * Returns null while a room is still being fought, which leaves the finger in sole control.
+ * @param {Run} run
+ * @returns {{x:number, y:number}|null}
+ */
+function autoTarget(run) {
+  const room = run.room;
+  if (!room || room.state !== "cleared") return null;
+
+  // Untaken pedestals are a decision, not loot: never walk onto one automatically, or the
+  // altar would charge the player health they never agreed to spend.
+  const loot = nearestPickup(run.player);
+  if (loot) return loot;
+
+  // A little below the door, so the character walks into the exit trigger rather than
+  // pressing itself against the wall beside it.
+  return { x: room.exit.x, y: room.exit.y + 16 };
+}
+
+/**
  * Resolves the pedestal the player is standing on, if any. Contact is the only interface:
  * there is no button to press, which is what keeps the game one-fingered.
  * @param {Run} run
@@ -243,7 +274,7 @@ export function updateRun(run, dt) {
   }
 
   run.time += dt;
-  updatePlayer(run.player, dt);
+  updatePlayer(run.player, dt, autoTarget(run));
 
   // The boss acts before the room checks whether it is dead, so a killing blow resolves in
   // the same step it lands.

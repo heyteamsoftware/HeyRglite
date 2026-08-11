@@ -177,9 +177,12 @@ function simulate(seed) {
 function driveBot(run) {
   const player = run.player;
 
-  // Head for the exit once the room is clear, otherwise keep away from the nearest enemy.
-  if (run.room?.exit.open) {
-    aimAt(player, run.room.exit.x, run.room.exit.y);
+  // Once the room is clear the bot lets go of the screen, exactly as a player would, and the
+  // character's own auto-walk takes it through the loot and out of the door. That means this
+  // simulation exercises the real autopilot rather than steering around it.
+  if (run.room?.state === "cleared") {
+    input.active = false;
+    input.magnitude = 0;
     return;
   }
 

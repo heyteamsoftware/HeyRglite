@@ -47,10 +47,13 @@ export function renderHud(run) {
   const position = `${run.floorIndex}-${run.roomIndex + 1}`;
   text(ctx, position, right, top + barHeight / 2, 13, COLORS.text, "right");
 
+  // Gold, in the same amber the coins use, so the connection is obvious without a label.
+  text(ctx, `${run.gold}`, right, top + barHeight + 14, 12, "#ffc83d", "right");
+
   const minutes = Math.floor(run.time / 60);
   const seconds = Math.floor(run.time % 60);
   const clock = `${minutes}:${String(seconds).padStart(2, "0")}`;
-  text(ctx, `${clock}   ${run.kills}`, right, top + barHeight + 14, 11, COLORS.muted, "right");
+  text(ctx, `${clock}   ${run.kills}`, right, top + barHeight + 30, 11, COLORS.muted, "right");
 
   // Room name only while it matters: the first seconds after walking in.
   if (run.room && run.time > 0) {

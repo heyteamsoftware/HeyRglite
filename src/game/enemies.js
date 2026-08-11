@@ -165,26 +165,54 @@ const BEHAVIORS = {
     e.facing = Math.atan2(dy, dx);
   },
 
-  /** Holds its preferred range and shoots. Backs off when crowded. */
+  /**
+   * Ranged enemies never walk straight at the player. They strafe sideways, close a little,
+   * then strafe the other way, which makes them read as something that is aiming at you
+   * rather than something that is chasing you, and keeps them hard to line up against.
+   *
+   * `aimX` holds the strafe direction (+1 or -1) and flips on every cycle.
+   */
   keepDistance(e, target, dt) {
     const dx = target.x - e.x;
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
-    // Inside 80% of range it retreats, beyond range it closes, in between it strafes.
-    const nearBand = e.range * 0.8;
-    let move = 0;
-    if (distance < nearBand) move = -1;
-    else if (distance > e.range) move = 1;
 
-    e.vx = (dx / distance) * e.speed * move;
-    e.vy = (dy / distance) * e.speed * move;
-    if (move === 0) {
-      // Perpendicular drift keeps it from becoming a stationary target.
-      e.vx = (-dy / distance) * e.speed * 0.5;
-      e.vy = (dx / distance) * e.speed * 0.5;
+    // First tick: pick a side. Derived from position so a seeded run stays reproducible
+    // and a group of shooters does not all strafe the same way.
+    if (e.state !== "strafe" && e.state !== "advance") {
+      e.state = "strafe";
+      e.stateTime = 1.1;
+      e.aimX = (Math.floor(e.x + e.y) & 1) === 0 ? 1 : -1;
     }
+
+    e.stateTime -= dt;
+    if (e.stateTime <= 0) {
+      if (e.state === "strafe") {
+        // A short push inward between strafes, so they close the gap over time instead of
+        // circling forever out of reach.
+        e.state = "advance";
+        e.stateTime = 0.45;
+      } else {
+        e.state = "strafe";
+        e.stateTime = 1.1;
+        e.aimX *= -1;
+      }
+    }
+
+    if (e.state === "strafe") {
+      // Perpendicular to the line of sight, so the distance barely changes while it slides.
+      e.vx = (-dy / distance) * e.speed * e.aimX;
+      e.vy = (dx / distance) * e.speed * e.aimX;
+    } else {
+      // Advance, unless already too close, in which case this beat is used to back off.
+      const sign = distance < e.range * 0.7 ? -1 : 1;
+      e.vx = (dx / distance) * e.speed * sign;
+      e.vy = (dy / distance) * e.speed * sign;
+    }
+
     e.x += e.vx * dt;
     e.y += e.vy * dt;
+    e.facing = Math.atan2(dy, dx);
 
     e.cooldown -= dt;
     if (e.cooldown <= 0 && e.fireRate > 0) {

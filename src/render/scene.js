@@ -12,7 +12,17 @@ import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
-import { square, circle, ring, strokeRect, text, drawShape, polygon } from "./draw.js";
+import { pickups } from "../game/pickups.js";
+import {
+  square,
+  circle,
+  ring,
+  strokeRect,
+  text,
+  drawShape,
+  polygon,
+  withGlow,
+} from "./draw.js";
 import { drawPlayerBody } from "./player_render.js";
 import { drawBoss } from "./boss_render.js";
 
@@ -45,6 +55,7 @@ export function renderScene(run, alpha, hint) {
   drawJoystick(ctx);
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
+  drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha);
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
@@ -132,6 +143,49 @@ function drawJoystick(ctx) {
   const knobX = input.originX + input.x * input.radius * input.magnitude;
   const knobY = input.originY + input.y * input.radius * input.magnitude;
   ring(ctx, knobX, knobY, input.radius * 0.28, "rgba(77, 226, 255, 0.36)", 2);
+}
+
+/**
+ * Loot on the floor.
+ *
+ * These have to be told apart from enemy bullets at a glance, and enemy bullets are yellow
+ * circles. So loot is deliberately a different *shape*: a spinning diamond with a white core,
+ * which reads as an object rather than a projectile even in peripheral vision. Colour alone
+ * would not be enough, and enemy bullets keep their colour no matter what — a player must
+ * never mistake a bullet for a coin.
+ * @param {CanvasRenderingContext2D} ctx @param {number} alpha @param {number} time
+ */
+function drawPickups(ctx, alpha, time) {
+  const items = pickups.items;
+  for (let i = 0; i < pickups.count; i++) {
+    const p = items[i];
+    const x = lerp(p.prevX, p.x, alpha);
+    const y = lerp(p.prevY, p.y, alpha);
+
+    // A slow spin plus a gentle bob: unmistakably an item waiting to be picked up.
+    const spin = time * 2.2 + i;
+    const bob = Math.sin(time * 4 + i) * 1.2;
+
+    if (p.kind === "heal") {
+      const color = "#5dffa0";
+      withGlow(ctx, "rgba(93, 255, 160, 0.6)", 10, () => {
+        // A cross, which is the one shape nothing else in the game uses for the player's benefit.
+        ctx.fillStyle = color;
+        ctx.fillRect(x - 5, y + bob - 1.6, 10, 3.2);
+        ctx.fillRect(x - 1.6, y + bob - 5, 3.2, 10);
+      });
+      continue;
+    }
+
+    // Three cues at once, because a first pass with only the diamond still read too much
+    // like a bullet in motion: a body that is nearly white where bullets are saturated, an
+    // amber halo ring that no projectile has, and the spin.
+    ring(ctx, x, y + bob, 8, "rgba(255, 200, 61, 0.55)", 1.5);
+    withGlow(ctx, "rgba(255, 200, 61, 0.7)", 12, () => {
+      polygon(ctx, x, y + bob, 6, 4, "#fff3c4", spin);
+    });
+    polygon(ctx, x, y + bob, 2.6, 4, "#ffffff", spin);
+  }
 }
 
 /**

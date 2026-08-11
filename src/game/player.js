@@ -45,19 +45,43 @@ export function createPlayer() {
 
 /**
  * Advances the player by one fixed step.
+ *
+ * The finger always wins. An auto-target only steers while no one is touching the screen,
+ * so taking control back is simply a matter of touching it.
  * @param {Player} player
  * @param {number} dt
+ * @param {{x:number, y:number}|null} [autoTarget] where to walk when unattended
  */
-export function updatePlayer(player, dt) {
+export function updatePlayer(player, dt, autoTarget = null) {
   player.prevX = player.x;
   player.prevY = player.y;
 
-  const magnitude = input.active ? input.magnitude : 0;
+  let dirX = 0;
+  let dirY = 0;
+  let magnitude = 0;
+
+  if (input.active) {
+    dirX = input.x;
+    dirY = input.y;
+    magnitude = input.magnitude;
+  } else if (autoTarget) {
+    const dx = autoTarget.x - player.x;
+    const dy = autoTarget.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 2) {
+      dirX = dx / distance;
+      dirY = dy / distance;
+      // Ease down over the last stretch so it settles on the spot instead of overshooting
+      // and jittering back and forth around it.
+      magnitude = Math.min(1, distance / 40);
+    }
+  }
+
   // Below the dead zone the player counts as standing still, which is what enables firing.
   player.isStill = magnitude < DEAD_ZONE;
 
-  const targetVX = player.isStill ? 0 : input.x * player.stats.speed * magnitude;
-  const targetVY = player.isStill ? 0 : input.y * player.stats.speed * magnitude;
+  const targetVX = player.isStill ? 0 : dirX * player.stats.speed * magnitude;
+  const targetVY = player.isStill ? 0 : dirY * player.stats.speed * magnitude;
 
   // Exponential approach gives weight without the mushiness of a fixed acceleration.
   player.velocityX = damp(player.velocityX, targetVX, PLAYER_BASE.moveSmoothing, dt);

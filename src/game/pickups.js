@@ -117,6 +117,26 @@ export function clearPickups() {
   pickups.clear();
 }
 
+/**
+ * The closest uncollected pickup, or null when the room is swept clean.
+ * @param {{x:number, y:number}} from
+ * @returns {{x:number, y:number}|null}
+ */
+export function nearestPickup(from) {
+  /** @type {any} */
+  let best = null;
+  let bestSq = Infinity;
+  for (let i = 0; i < pickups.count; i++) {
+    const p = pickups.items[i];
+    const distSq = (p.x - from.x) ** 2 + (p.y - from.y) ** 2;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      best = p;
+    }
+  }
+  return best ? { x: best.x, y: best.y } : null;
+}
+
 /* ------------------------------------------------------------------ *
  * Pedestals: what makes a non-combat room a room
  * ------------------------------------------------------------------ */
