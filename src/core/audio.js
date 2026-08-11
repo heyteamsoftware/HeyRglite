@@ -54,12 +54,12 @@ export function setAudioSettings(settings) {
   if (musicBus) musicBus.gain.value = enabled.music ? 0.35 : 0;
   if (sfxBus) sfxBus.gain.value = enabled.sound ? 0.9 : 0;
 
-  // The soundtrack is a media element, outside the mixer, so it is muted separately.
-  if (trackEl) {
-    trackEl.volume = enabled.music ? MUSIC.volume : 0;
-    if (!enabled.music) pauseTrack();
-    else playTrack();
+  // The soundtracks are media elements, outside the mixer, so they are muted separately.
+  for (const entry of tracks.values()) {
+    if (entry.el) entry.el.volume = enabled.music ? MUSIC.volume : 0;
   }
+  if (!enabled.music) pauseTrack();
+  else playTrack();
 }
 
 /** Suspends and resumes with the app lifecycle. */
@@ -187,55 +187,90 @@ export const sfx = {
  * The soundtrack
  * ------------------------------------------------------------------ */
 
-/** @type {HTMLAudioElement|null} */
-let trackEl = null;
-let trackReady = false;
-let trackFailed = false;
-
 /**
- * Loads the soundtrack.
+ * One entry per soundtrack file.
  *
- * Streamed through a media element rather than decoded into an AudioBuffer. An eight
- * megabyte MP3 decodes to tens of megabytes of raw PCM, which is a lot of memory to hold on
- * a phone for something that is played start to finish anyway.
+ * Tracks are streamed through media elements rather than decoded into AudioBuffers. A single
+ * eight megabyte MP3 decodes to tens of megabytes of raw PCM, and there are five of them —
+ * holding all that in memory on a phone would be indefensible for something played start to
+ * finish anyway.
+ * @type {Map<string, {el: HTMLAudioElement, failed: boolean, ready: boolean}>}
  */
-export function loadTrack() {
-  if (trackEl || trackFailed) return;
+const tracks = new Map();
+let currentUrl = "";
+
+/** Creates, or returns, the element for a track. Returns null if it is known to be broken. */
+function getTrack(url) {
+  const existing = tracks.get(url);
+  if (existing) return existing.failed ? null : existing;
+
   try {
     const el = new Audio();
-    el.src = MUSIC.trackUrl;
+    el.src = url;
     el.loop = true;
     el.preload = "auto";
     el.volume = MUSIC.volume;
+
+    const entry = { el, failed: false, ready: false };
     el.addEventListener("canplaythrough", () => {
-      trackReady = true;
+      entry.ready = true;
     });
     el.addEventListener("error", () => {
-      // Missing or unplayable file. The procedural music takes over, so the game still has
-      // a soundtrack and nothing downstream has to care.
-      trackFailed = true;
-      trackReady = false;
+      // A missing file must not silence the game. It is marked failed, and the caller falls
+      // back to the next best track.
+      entry.failed = true;
+      entry.ready = false;
     });
-    trackEl = el;
+
+    tracks.set(url, entry);
+    return entry;
   } catch {
-    trackFailed = true;
+    tracks.set(url, { el: /** @type {any} */ (null), failed: true, ready: false });
+    return null;
   }
 }
 
-/** Starts the soundtrack. Safe to call repeatedly. */
-export function playTrack() {
-  if (!trackEl || trackFailed || !enabled.music) return;
-  try {
-    // play() rejects until the page has seen a gesture; that is expected, not an error.
-    trackEl.play().catch(() => {});
-  } catch {
-    trackFailed = true;
+/** Starts preloading a track without playing it. */
+export function preloadTrack(url) {
+  getTrack(url);
+}
+
+/**
+ * Switches to a track, pausing whatever was playing.
+ * @param {string} url
+ * @returns {boolean} whether this track is usable
+ */
+export function playTrackUrl(url) {
+  const entry = getTrack(url);
+  if (!entry || entry.failed) return false;
+
+  if (currentUrl === url) {
+    // Already the current track: just make sure it is running, since a gesture or a resume
+    // may have been needed.
+    if (enabled.music && entry.el.paused) entry.el.play().catch(() => {});
+    return true;
   }
+
+  const previous = currentUrl ? tracks.get(currentUrl) : null;
+  try {
+    previous?.el?.pause();
+  } catch {
+    // Ignored.
+  }
+
+  currentUrl = url;
+  if (enabled.music) entry.el.play().catch(() => {});
+  return true;
+}
+
+/** Resumes whatever track is current. */
+export function playTrack() {
+  if (currentUrl) playTrackUrl(currentUrl);
 }
 
 export function pauseTrack() {
   try {
-    trackEl?.pause();
+    if (currentUrl) tracks.get(currentUrl)?.el?.pause();
   } catch {
     // Ignored.
   }
@@ -247,14 +282,16 @@ export function pauseTrack() {
  * own when it is absent.
  */
 export function trackPosition() {
-  if (!trackEl || trackFailed || trackEl.paused) return undefined;
-  const position = trackEl.currentTime;
+  const entry = currentUrl ? tracks.get(currentUrl) : null;
+  if (!entry || entry.failed || entry.el.paused) return undefined;
+  const position = entry.el.currentTime;
   return Number.isFinite(position) && position > 0 ? position : undefined;
 }
 
-/** Whether the real soundtrack is carrying the music, as opposed to the procedural fallback. */
+/** Whether a real soundtrack is carrying the music, as opposed to the procedural fallback. */
 export function hasTrack() {
-  return Boolean(trackEl) && !trackFailed && trackReady;
+  const entry = currentUrl ? tracks.get(currentUrl) : null;
+  return Boolean(entry) && !entry?.failed;
 }
 
 /* ------------------------------------------------------------------ *

@@ -23,10 +23,12 @@ import {
   resumeAudio,
   updateMusic,
   resetMusic,
-  loadTrack,
-  playTrack,
+  preloadTrack,
+  playTrackUrl,
   trackPosition,
 } from "./core/audio.js";
+import { MUSIC, trackForRoom } from "./data/balance.js";
+import { setBpm } from "./core/rhythm.js";
 import {
   updateEffects,
   drawEffects,
@@ -80,15 +82,15 @@ async function boot() {
 
   // Browsers and the Android WebView both refuse to start audio before a gesture, so the
   // context is created on the player's very first touch and never before.
-  // The soundtrack starts loading immediately, but can only begin playing after a gesture.
-  loadTrack();
+  // The menu's track starts loading immediately, but can only begin playing after a gesture.
+  preloadTrack(MUSIC.floorTracks[0].url);
 
   const unlockAudio = () => {
     initAudio();
     applySettings();
     markUserGesture();
     // From the very first touch on the title screen, and it keeps running into the run.
-    playTrack();
+    applyTrack(MUSIC.floorTracks[0]);
   };
   canvas.addEventListener("pointerdown", unlockAudio, { once: true });
   document.addEventListener("click", unlockAudio, { once: true });
@@ -326,6 +328,42 @@ function enterPause() {
 /** Tracks the boss phase so a change can be announced exactly once. */
 let lastBossPhase = 0;
 
+/**
+ * Switches to a track and tells the beat clock its tempo.
+ *
+ * The run already set the tempo from data. This only overrides it when a file is missing and
+ * a different one has to stand in, because the clock must always count the beat the player
+ * can actually hear, not the one that was asked for.
+ * @param {{bpm:number, url:string}} wanted
+ */
+function applyTrack(wanted) {
+  const candidates = [
+    wanted,
+    // Everything else, nearest tempo first.
+    ...[...MUSIC.floorTracks, MUSIC.bossTrack]
+      .filter((entry) => entry.url !== wanted.url)
+      .sort((a, b) => Math.abs(a.bpm - wanted.bpm) - Math.abs(b.bpm - wanted.bpm)),
+  ];
+
+  for (const entry of candidates) {
+    if (playTrackUrl(entry.url)) {
+      // Only a stand-in needs to correct the clock; the wanted tempo is already set.
+      if (entry.url !== wanted.url) setBpm(entry.bpm);
+      return;
+    }
+  }
+}
+
+/**
+ * Picks the track the current room calls for: the floor's, or the boss theme while a boss
+ * is alive.
+ * @param {import('./game/run.js').Run} run
+ */
+function syncMusicToRoom(run) {
+  const boss = run.room?.boss;
+  applyTrack(trackForRoom(run.floorIndex, Boolean(boss && !boss.dead)));
+}
+
 /** @param {number} dt */
 function update(dt) {
   updateEffects(dt);
@@ -334,6 +372,8 @@ function update(dt) {
   updateRun(run, dt);
 
   const boss = run.room?.boss;
+  // Cheap to call every step: it only does work when the wanted track actually changes.
+  syncMusicToRoom(run);
   updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
 
   // A phase change is a moment, and it gets announced once.

@@ -11,6 +11,9 @@ import { PLAYER_BASE } from "../data/balance.js";
 import { confine, arenaCenter } from "./arena.js";
 import { createStats } from "./abilities.js";
 
+/** Speed multiplier while the autopilot is sweeping a cleared room toward the exit. */
+const AUTOPILOT_SPEED_MULTIPLIER = 3;
+
 export function createPlayer() {
   const center = arenaCenter();
   return {
@@ -59,6 +62,10 @@ export function updatePlayer(player, dt, autoTarget = null) {
   let dirX = 0;
   let dirY = 0;
   let magnitude = 0;
+  // The autopilot sweep after a room is cleared has nothing left to fight and nothing left
+  // to dodge, so lingering at combat speed to mop up a coin in the far corner is just dead
+  // time. It moves at a sprint instead; the finger overrides it instantly regardless.
+  let speedMultiplier = 1;
 
   if (input.active) {
     dirX = input.x;
@@ -74,14 +81,15 @@ export function updatePlayer(player, dt, autoTarget = null) {
       // Ease down over the last stretch so it settles on the spot instead of overshooting
       // and jittering back and forth around it.
       magnitude = Math.min(1, distance / 40);
+      speedMultiplier = AUTOPILOT_SPEED_MULTIPLIER;
     }
   }
 
   // Below the dead zone the player counts as standing still, which is what enables firing.
   player.isStill = magnitude < DEAD_ZONE;
 
-  const targetVX = player.isStill ? 0 : dirX * player.stats.speed * magnitude;
-  const targetVY = player.isStill ? 0 : dirY * player.stats.speed * magnitude;
+  const targetVX = player.isStill ? 0 : dirX * player.stats.speed * speedMultiplier * magnitude;
+  const targetVY = player.isStill ? 0 : dirY * player.stats.speed * speedMultiplier * magnitude;
 
   // Exponential approach gives weight without the mushiness of a fixed acceleration.
   player.velocityX = damp(player.velocityX, targetVX, PLAYER_BASE.moveSmoothing, dt);

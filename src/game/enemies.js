@@ -7,7 +7,13 @@
 import { createPool } from "../core/pool.js";
 import { emit, EVENTS } from "../core/events.js";
 import { clamp, angleDelta } from "../core/math.js";
-import { rhythm, timeToBeat, quantiseToBeats } from "../core/rhythm.js";
+import {
+  rhythm,
+  timeToBeat,
+  quantiseToBeats,
+  beatsForDuration,
+  stepIndex,
+} from "../core/rhythm.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
@@ -181,18 +187,17 @@ const BEHAVIORS = {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    // The cycle is read straight off the musical clock instead of being timed independently,
-    // so every shooter moves on the beat. Three beats: two sliding sideways, one closing in.
-    // Each enemy carries a beat offset, so they split into groups that trade off rather than
-    // marching as one block — in time with the music, but not a chorus line.
-    const CYCLE = 3;
-    const step = rhythm.beatIndex + e.beatOffset;
-    const phase = ((step % CYCLE) + CYCLE) % CYCLE;
-    const cycleIndex = Math.floor(step / CYCLE);
+    // The strafe runs on a *subdivision* of the beat, not on the beat itself. Snapping the
+    // whole cycle to whole beats would make it three times faster on the 200 BPM boss track
+    // than on the 60 BPM opening floor; asking for "about this fast, snapped to the grid"
+    // keeps the movement feeling the same at every tempo while always landing in time.
+    const step = stepIndex(beatsForDuration(0.42)) + e.beatOffset;
+    const phase = ((step % 4) + 4) % 4;
 
-    e.state = phase < 2 ? "strafe" : "advance";
-    // The side flips every cycle, so they sweep back and forth rather than drifting away.
-    const side = (cycleIndex % 2 === 0 ? 1 : -1) * (e.beatOffset % 2 === 0 ? 1 : -1);
+    // Three quick slides and then a push inward: a shimmy that closes distance, rather than
+    // a march. Direction alternates every step, which is what makes it read as dancing.
+    e.state = phase === 3 ? "advance" : "strafe";
+    const side = (step % 2 === 0 ? 1 : -1) * (e.beatOffset % 2 === 0 ? 1 : -1);
 
     if (e.state === "strafe") {
       // Perpendicular to the line of sight, so the distance barely changes while it slides.
@@ -461,9 +466,18 @@ export function updateEnemies(target, dt) {
     // A frozen enemy skips its behaviour entirely, which is what makes freeze feel strong.
     if (e.frozenTime <= 0) {
       const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
+
+      // Everything surges slightly on the beat and eases off between them, so the whole
+      // room moves with the music rather than only the enemies that were written to.
+      // Only speed is scaled, never dt: scaling dt would drag the attack cooldowns along
+      // with it and pull the shots back off the grid they were just quantised onto.
+      const baseSpeed = e.speed;
+      e.speed = baseSpeed * (0.86 + 0.42 * rhythm.pulse);
+
       // Chill scales the step, so a slowed enemy covers less ground without its logic
       // needing to know anything about status effects.
       behavior(e, target, dt * e.slow);
+      e.speed = baseSpeed;
     }
 
     // A behaviour can end its own life, as the bomber does when it detonates. Reaping here

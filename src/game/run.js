@@ -25,7 +25,8 @@ import {
   nearestPickup,
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
-import { updateRhythm, resetRhythm } from "../core/rhythm.js";
+import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
+import { trackForRoom } from "../data/balance.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
 const TRANSITION_TIME = 0.45;
@@ -314,6 +315,11 @@ function enterRoom(run) {
   run.player.prevY = run.player.y;
   run.player.velocityX = 0;
   run.player.velocityY = 0;
+
+  // Tempo is part of the simulation, not decoration: enemy movement and firing are timed
+  // against it. Setting it here from data means the QA simulator runs floor five at its real
+  // 170 BPM and a boss at 200, instead of testing the whole game at the opening tempo.
+  setBpm(trackForRoom(run.floorIndex, Boolean(run.room.boss)).bpm);
 
   stockShop(run, run.room);
   replantTurrets(run.summons);

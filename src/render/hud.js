@@ -81,5 +81,11 @@ export function renderHud(run) {
     const label = ROOM_LABELS[run.room.type] ?? run.room.floor.name;
     const color = ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
     text(ctx, label, left, top + barHeight + 14, 11, color, "left");
+
+    // The rhythm pattern currently arriving, while it is still arriving. Naming it teaches
+    // the player to recognise the phrase by ear on the next room.
+    if (run.room.state === "fighting" && run.room.patternName) {
+      text(ctx, run.room.patternName, left, top + barHeight + 30, 10, COLORS.muted, "left");
+    }
   }
 }

@@ -7,13 +7,14 @@
  */
 
 import { emit, EVENTS } from "../core/events.js";
-import { ROOM } from "../data/balance.js";
+import { ROOM, MUSIC } from "../data/balance.js";
+import { pickWavePattern } from "../data/waves.js";
 import { DOOR_SLOTS } from "../data/floors.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies } from "./enemies.js";
 import { createBoss } from "./bosses.js";
-import { timeToBeat } from "../core/rhythm.js";
+import { timeToBeat, beatsForDuration } from "../core/rhythm.js";
 import { clearProjectiles } from "./projectiles.js";
 import { createPedestals, clearPickups } from "./pickups.js";
 
@@ -105,6 +106,8 @@ export function createRoom(floor, roomIndex, type, rng) {
     pending: [],
     /** Seconds before the first wave, so the player can read the room. */
     startDelay: 0.8,
+    /** Name of the rhythm pattern the current wave is playing. Shown in the HUD. */
+    patternName: "",
   };
 
   // Non-combat rooms open immediately; they have nothing to clear.
@@ -169,6 +172,29 @@ export function updateRoom(room, rng, dt) {
   if (remaining === 0) clearRoom(room);
 }
 
+/**
+ * Guarantees a wave actually uses more than one door when the room has more than one.
+ *
+ * A rhythm pattern picks doors somewhat freely — the Triplet pattern in particular repeats
+ * the same door for a group of three — so on a small wave it can collapse to a single door
+ * by chance. From the room's second door onward that reads as broken telegraphy: a door that
+ * exists and never opens. This does not special-case a floor number; a floor-1 room simply
+ * only ever has one door to begin with, so the guarantee is a no-op there and applies to
+ * every floor from the point doors start coming in twos.
+ * @param {{beats:number, door:number}[]} slots
+ * @param {number} doorCount
+ */
+function ensureDoorVariety(slots, doorCount) {
+  if (doorCount < 2 || slots.length < 2) return slots;
+
+  const used = new Set(slots.map((slot) => slot.door));
+  if (used.size >= Math.min(2, doorCount)) return slots;
+
+  // Send every other arrival to the next door around, which keeps the pattern's internal
+  // spacing untouched and only changes where enemies come from.
+  return slots.map((slot, i) => (i % 2 === 1 ? { ...slot, door: (slot.door + 1) % doorCount } : slot));
+}
+
 /** Queues one wave's worth of telegraphed spawns. */
 function startWave(room, rng) {
   room.waveIndex++;
@@ -179,21 +205,24 @@ function startWave(room, rng) {
   const count = Math.min(14, base + (room.type === "elite" ? 2 : 0));
   room.waveSize = count;
 
-  // Enemies step out *on the beat*. Each one is scheduled onto an upcoming half-beat, and
-  // its door blinks for exactly the time until then, so the telegraph is the anacrusis and
-  // the enemy lands on the downbeat. This is what makes a wave read as part of the music
-  // instead of merely happening while music plays.
-  const HALF_BEATS_APART = 1;
+  // A wave is a musical phrase, not a trickle. The pattern decides which beat each enemy
+  // arrives on and which door it comes from, so the doors flash in rhythm and the shape of
+  // the wave can be heard before it is seen.
+  const pattern = pickWavePattern(room.doors.length, rng);
+  room.patternName = pattern.name;
+  const slots = ensureDoorVariety(pattern.schedule(count, room.doors.length, rng), room.doors.length);
+
+  // One bar of lead-in, so the first arrival of a wave is never a surprise.
+  const lead = MUSIC.beatsPerBar;
 
   for (let i = 0; i < count; i++) {
+    const slot = slots[i] ?? { beats: i * 2, door: i % room.doors.length };
     const enemyId = rng.pick(floor.enemies);
-    const doorIndex = rng.int(0, room.doors.length - 1);
+    const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
     const door = room.doors[doorIndex];
 
-    // One beat of warning for the first arrival, then one every half beat after it. The
-    // minimum telegraph from the balance table is still respected as a floor.
-    const beatsAhead = 1 + i * 0.5 * HALF_BEATS_APART;
-    const delay = Math.max(ROOM.telegraphTime, timeToBeat(beatsAhead));
+    // The archetype's own telegraph time remains the floor, whatever the tempo does.
+    const delay = Math.max(ROOM.telegraphTime, timeToBeat(lead + slot.beats));
     room.pending.push({ enemyId, doorIndex, delay });
 
     // The door blinks from now until the last enemy assigned to it has emerged.
