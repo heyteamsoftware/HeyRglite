@@ -13,6 +13,7 @@ import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
+import { pedestalAvailable } from "../game/run.js";
 import {
   square,
   circle,
@@ -55,6 +56,7 @@ export function renderScene(run, alpha, hint) {
   drawJoystick(ctx);
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
+  if (run.room) drawPedestals(ctx, run, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha);
   drawEnemies(ctx, alpha);
@@ -144,6 +146,69 @@ function drawJoystick(ctx) {
   const knobY = input.originY + input.y * input.radius * input.magnitude;
   ring(ctx, knobX, knobY, input.radius * 0.28, "rgba(77, 226, 255, 0.36)", 2);
 }
+
+/**
+ * Pedestals: what makes a treasure, shop, altar or rest room a room at all.
+ *
+ * Without these drawn, those rooms read as completely empty, because contact is the only
+ * interface — there is nothing else on screen to tell the player anything is there.
+ *
+ * Each kind gets its own colour and its price written underneath, so the cost of stepping on
+ * it is known *before* stepping on it. That matters most for the altar, which charges
+ * maximum health.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {number} time
+ */
+function drawPedestals(ctx, run, time) {
+  const room = run.room;
+  if (!room) return;
+
+  for (const item of room.pedestals) {
+    // The same availability rule the game itself uses, so a pedestal never looks usable
+    // when it is not, or dead when it is.
+    const usable = pedestalAvailable(run, item);
+    const style = PEDESTAL_STYLE[item.kind] ?? PEDESTAL_STYLE.ability;
+    const color = usable ? style.color : "#3a4759";
+    const bob = usable ? Math.sin(time * 2.5 + item.x) * 2 : 0;
+    const y = item.y + bob;
+
+    // A ring on the floor marks the footprint the player has to step into.
+    ring(ctx, item.x, item.y + 14, 20, `${color}55`, 1.5);
+
+    if (item.taken) {
+      // Spent pedestals stay visible but obviously used, so the room still reads as a room.
+      ring(ctx, item.x, y, 11, "#2a3444", 2);
+      continue;
+    }
+
+    withGlow(ctx, `${color}99`, 14, () => {
+      polygon(ctx, item.x, y, 13, style.sides, color, style.rotation + time * style.spin);
+    });
+    polygon(ctx, item.x, y, 5, style.sides, "#ffffff", style.rotation + time * style.spin);
+
+    // The price, in the currency it is actually charged in.
+    let label = "";
+    if (item.kind === "shop") label = `${item.cost}`;
+    else if (item.kind === "altar") label = `−${item.healthCost} PV`;
+    else if (item.kind === "heal") label = "+40%";
+
+    if (label) {
+      text(ctx, label, item.x, item.y + 40, 12, usable ? color : "#6b7688");
+    }
+  }
+}
+
+/** Per-kind pedestal looks. Shape and colour together, so each room type is recognisable. */
+const PEDESTAL_STYLE = {
+  /** Free ability: the treasure room. */
+  ability: { color: "#c77dff", sides: 6, rotation: 0, spin: 0.6 },
+  heal: { color: "#5dffa0", sides: 4, rotation: Math.PI / 4, spin: 0.3 },
+  gold: { color: "#ffc83d", sides: 4, rotation: Math.PI / 4, spin: 0.8 },
+  /** Paid in maximum health, so it is the one hostile colour among them. */
+  altar: { color: "#ff4d6d", sides: 3, rotation: Math.PI, spin: 0.4 },
+  shop: { color: "#ffc83d", sides: 5, rotation: 0, spin: 0.5 },
+};
 
 /**
  * Loot on the floor.

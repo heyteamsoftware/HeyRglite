@@ -13,7 +13,7 @@
  */
 
 import { setArena } from "../src/game/arena.js";
-import { createRun, updateRun, chooseAbility } from "../src/game/run.js";
+import { createRun, updateRun, chooseAbility, pedestalAvailable } from "../src/game/run.js";
 import { enemies } from "../src/game/enemies.js";
 import { playerShots, enemyShots } from "../src/game/projectiles.js";
 import { input } from "../src/core/input.js";
@@ -181,6 +181,14 @@ function driveBot(run) {
   // character's own auto-walk takes it through the loot and out of the door. That means this
   // simulation exercises the real autopilot rather than steering around it.
   if (run.room?.state === "cleared") {
+    // The autopilot deliberately stands down while a pedestal is untaken, because stepping
+    // on one is a decision. So the bot makes that decision: it goes and takes it, which is
+    // also what puts the treasure, shop and altar paths under test.
+    const pending = run.room.pedestals.find((item) => pedestalAvailable(run, item));
+    if (pending) {
+      aimAt(player, pending.x, pending.y);
+      return;
+    }
     input.active = false;
     input.magnitude = 0;
     return;

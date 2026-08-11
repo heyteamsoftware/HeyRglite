@@ -166,14 +166,45 @@ function autoTarget(run) {
   const room = run.room;
   if (!room || room.state !== "cleared") return null;
 
-  // Untaken pedestals are a decision, not loot: never walk onto one automatically, or the
-  // altar would charge the player health they never agreed to spend.
+  // A room with a usable pedestal is a room with a decision left in it. Walking out on its
+  // own would skip a treasure entirely, and stepping on the altar by itself would spend the
+  // player's maximum health without them ever agreeing to it. So the autopilot stands down
+  // and hands control back until the player has dealt with it, or walks past it themselves.
+  //
+  // Only *usable* ones count. A shop you cannot afford or a rest stop you do not need is
+  // scenery, and waiting on it would strand the player in the room forever.
+  if (room.pedestals.some((item) => pedestalAvailable(run, item))) return null;
+
   const loot = nearestPickup(run.player);
   if (loot) return loot;
 
   // A little below the door, so the character walks into the exit trigger rather than
   // pressing itself against the wall beside it.
   return { x: room.exit.x, y: room.exit.y + 16 };
+}
+
+/**
+ * Whether a pedestal can actually be used right now.
+ *
+ * One definition, used by the interaction, by the autopilot and by the renderer. Keeping
+ * three separate opinions about this is what let a shop the player could not afford stall
+ * the autopilot indefinitely.
+ * @param {Run} run
+ * @param {import('./pickups.js').Pedestal} item
+ */
+export function pedestalAvailable(run, item) {
+  if (item.taken) return false;
+  switch (item.kind) {
+    case "heal":
+      return run.player.health < run.player.stats.maxHealth;
+    case "shop":
+      return run.gold >= item.cost;
+    case "altar":
+      // Refused when the sacrifice would leave the player too fragile to survive it.
+      return run.player.stats.maxHealth - item.healthCost >= 20;
+    default:
+      return true;
+  }
 }
 
 /**
@@ -186,7 +217,7 @@ function usePedestal(run) {
   if (!room || room.pedestals.length === 0) return;
 
   const item = pedestalUnder(room.pedestals, run.player);
-  if (!item) return;
+  if (!item || !pedestalAvailable(run, item)) return;
 
   switch (item.kind) {
     case "heal": {
@@ -194,7 +225,6 @@ function usePedestal(run) {
         run.player.stats.maxHealth * 0.4,
         run.player.stats.maxHealth - run.player.health,
       );
-      if (healed <= 0) return; // At full health, leave it for later.
       run.player.health += healed;
       break;
     }
@@ -205,8 +235,6 @@ function usePedestal(run) {
       offerChoice(run);
       break;
     case "altar": {
-      // Paid for in maximum health, and refused when it would be lethal.
-      if (run.player.stats.maxHealth - item.healthCost < 20) return;
       run.altarDebt += item.healthCost;
       recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt);
       run.player.health = Math.min(run.player.health, run.player.stats.maxHealth);
@@ -214,7 +242,6 @@ function usePedestal(run) {
       break;
     }
     case "shop": {
-      if (run.gold < item.cost) return; // Cannot afford it; walking over it does nothing.
       run.gold -= item.cost;
       offerChoice(run);
       break;

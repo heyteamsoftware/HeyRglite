@@ -9,6 +9,25 @@ import { COLORS } from "../data/balance.js";
 import { text } from "./draw.js";
 import { drawBossBar } from "./boss_render.js";
 
+/** Room names as the player sees them. Combat rooms show the floor's name instead. */
+const ROOM_LABELS = {
+  elite: "ÉLITE",
+  boss: "JEFE",
+  treasure: "TESORO",
+  shop: "TIENDA",
+  altar: "ALTAR",
+  rest: "DESCANSO",
+};
+
+const ROOM_LABEL_COLORS = {
+  elite: "#ff9a5c",
+  boss: "#ff4d6d",
+  treasure: "#c77dff",
+  shop: "#ffc83d",
+  altar: "#ff4d6d",
+  rest: "#5dffa0",
+};
+
 /** @param {import('../game/run.js').Run} run */
 export function renderHud(run) {
   const ctx = viewport.ctx;
@@ -55,14 +74,12 @@ export function renderHud(run) {
   const clock = `${minutes}:${String(seconds).padStart(2, "0")}`;
   text(ctx, `${clock}   ${run.kills}`, right, top + barHeight + 30, 11, COLORS.muted, "right");
 
-  // Room name only while it matters: the first seconds after walking in.
-  if (run.room && run.time > 0) {
-    const label =
-      run.room.type === "elite"
-        ? "ÉLITE"
-        : run.room.type === "boss"
-          ? "JEFE"
-          : run.room.floor.name;
-    text(ctx, label, left, top + barHeight + 14, 11, COLORS.muted, "left");
+  // What kind of room this is. A shop and a treasure room look nothing alike once the
+  // pedestals are drawn, but naming it removes any doubt about what the thing in the middle
+  // is going to do.
+  if (run.room) {
+    const label = ROOM_LABELS[run.room.type] ?? run.room.floor.name;
+    const color = ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
+    text(ctx, label, left, top + barHeight + 14, 11, color, "left");
   }
 }
