@@ -136,9 +136,70 @@ Cada fase deja el juego ejecutable y jugable, y termina en un commit.
 
 ---
 
-## 5. Estado actual
+## 5. Sinergias
 
-**Fase 1 completada.** Lienzo escalado con safe areas, bucle de timestep fijo con
-interpolación, joystick flotante con Pointer Events, jugador con inercia acotado al área
-jugable, selector de idioma en el primer arranque y persistencia con tres niveles de
-respaldo.
+Las sinergias no son un sistema aparte. Salen de que las habilidades escriben en el mismo
+pliego de estadísticas, así que combinar dos produce un resultado mayor que la suma sin que el
+motor tenga que saber nada. Estas son las que están diseñadas a propósito:
+
+| Combinación | Por qué es más que la suma |
+|---|---|
+| Veneno + Plaga | El veneno se propaga al morir el portador; en una oleada densa se encadena |
+| Quemadura + Incendio | Igual que la anterior, pero premia agrupar enemigos con el agujero negro |
+| Rebote + salas pequeñas | Un proyectil que rebota recorre la sala entera y multiplica sus impactos |
+| Perforación + Abanico | Cada proyectil del abanico atraviesa varios enemigos alineados |
+| Escudo + Descarga | Romper el escudo pasa de ser una pérdida a ser un ataque en área |
+| Esquiva + Estela | Cada esquiva se convierte en daño; la evasión se vuelve ofensiva |
+| Crítico + Verdugo | Los críticos ejecutan por debajo del 12%, saltándose la vida restante |
+| Ácido + cualquier fuente de daño | El ácido amplifica todo lo que llega después, incluidas cadenas y auras |
+| Cadena + Conductivo | La cadena pasa de ser un extra a ser la fuente principal de daño |
+| Aura + Agujero Negro | El pozo gravitatorio mete a todos dentro del aura a la vez |
+| Nova + Corona | Dos fuentes de onda expansiva que se solapan y limpian la sala |
+| Adrenalina + Pacto de Sangre | Menos vida máxima significa estar siempre en el tramo de bonificación |
+| Robo de Vida + Cadencia | El robo escala con impactos por segundo, no con daño por impacto |
+| Escarcha + Congelación | La ralentización mantiene a los enemigos dentro del radio de congelación |
+| Imán + Codicia | Recoger más oro y que valga más se compone en la economía de la tienda |
+| Francotirador + Tirador | Bonificación a larga distancia sobre un arma diseñada para esa distancia |
+
+**Costes reales.** Diez habilidades cobran algo a cambio, para que elegir duela: Núcleo Denso,
+Sobrecarga, Cañón Recortado, Cañón de Cristal, Titán, Diminuto, Baluarte, Pacto de Sangre,
+Jugador y Sombra.
+
+---
+
+## 6. Estado actual
+
+**Las doce fases completadas.** El juego se recorre de principio a fin: menú → 5 pisos →
+5 jefes → victoria, y al morir se conservan los núcleos con los que comprar mejoras
+permanentes.
+
+Verificación automática, encadenada en `npm test`:
+
+- Type-check con JSDoc sobre todo `src/` y `tools/`, sin errores.
+- 867 pliegos de estadísticas validados: cada habilidad sola hasta su tope, en parejas
+  aleatorias, y una build absurda con las 100 al máximo a la vez.
+- Los 5 jefes instanciados y llevados por todas sus fases, comprobando que ninguna deja
+  ataques huérfanos y que se respetan la telegrafía mínima y el respiro entre fases.
+- 150 partidas completas simuladas sin un solo fallo, con las **100 habilidades** apareciendo
+  al menos una vez y algo más de la mitad de las partidas llegando al piso 5.
+
+### Bugs que encontró el simulador y no se veían jugando
+
+Merece la pena dejarlos anotados, porque justifican el coste de haber construido el simulador
+antes que el contenido:
+
+1. **Envoltura de ángulos con el operador resto.** En JavaScript `%` conserva el signo del
+   dividendo, así que el truco habitual `((a + PI) % TAU) - PI` devuelve basura con entradas
+   negativas. Como los ángulos acumulados crecen sin límite, la comprobación de exposición del
+   Relojero era casi siempre falsa y el jefe resultaba prácticamente invulnerable.
+2. **Proyectiles rápidos que atravesaban enemigos.** Comprobar solo la posición final del paso
+   deja pasar cualquier proyectil que recorra más que el tamaño del objetivo: a 60 Hz, un
+   disparo de 900 u/s avanza 15 unidades por paso. Ahora la colisión es barrida.
+3. **Abanico con número par de proyectiles.** Dejaba vacía la línea central, así que un blanco
+   pequeño a media distancia se colaba entre los disparos y no recibía nada. La volea converge
+   sobre el objetivo.
+4. **Sanadores curándose entre sí** indefinidamente en una esquina, impidiendo limpiar la sala.
+5. **Enemigos exactamente superpuestos** que nunca se separaban, porque el caso de distancia
+   cero estaba excluido del código de separación.
+6. **El disparo automático no consideraba al jefe** como objetivo, lo que hacía las salas de
+   jefe literalmente imposibles de limpiar.

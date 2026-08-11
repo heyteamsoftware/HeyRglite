@@ -10,7 +10,9 @@
     "noEmit": true,
     "strict": true,
     "noImplicitAny": false,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0
   },
-  "include": ["src/**/*.js", "tools/**/*.js"]
+  "include": ["src/**/*.js", "tools/**/*.js"],
+  "exclude": ["node_modules", "dist", "android"]
 }

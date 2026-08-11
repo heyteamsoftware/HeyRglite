@@ -1,5 +1,13 @@
 node_modules/
 dist/
-android/
 .DS_Store
 *.log
+
+# Android build output and machine-specific paths. The project itself is tracked so the
+# manifest changes (portrait lock) are not lost on a fresh checkout.
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/keystore.properties
+*.keystore

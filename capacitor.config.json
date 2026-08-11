@@ -1,0 +1,19 @@
+{
+  "appId": "com.heyteamsoftware.heyrglite",
+  "appName": "HeyRglite",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#05060aff"
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#05060aff"
+    }
+  }
+}

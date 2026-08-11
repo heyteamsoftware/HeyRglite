@@ -56,6 +56,7 @@ import {
   buildSettingsScreen,
 } from "./ui/menus.js";
 import { CLASSES } from "./data/meta.js";
+import { bindBackButton, acquireWakeLock, releaseWakeLock } from "./core/platform.js";
 
 /** @type {import('./core/storage.js').SaveData} */
 let save;
@@ -103,6 +104,21 @@ async function boot() {
   });
   window.addEventListener("blur", release);
 
+  // Android's back button pauses a run rather than leaving it, and needs two presses to
+  // exit from the menu.
+  bindBackButton({
+    isInRun: () => mode === "playing",
+    onPause: enterPause,
+    onBack: () => {
+      // Any screen that is not the main menu treats back as "return to the menu".
+      if (mode !== "menu" && mode !== "language") {
+        enterMenu();
+        return true;
+      }
+      return false;
+    },
+  });
+
   loop.start();
 
   if (save.language) {
@@ -125,6 +141,7 @@ function enterLanguagePicker() {
 function enterMenu() {
   mode = "menu";
   run = null;
+  releaseWakeLock();
   showMenuScreen(
     { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins },
     {
@@ -178,6 +195,7 @@ function startRun() {
 
   save.stats.runs++;
   saveGame(save);
+  acquireWakeLock();
   loop.reset();
 }
 
