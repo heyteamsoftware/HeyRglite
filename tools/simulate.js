@@ -102,6 +102,21 @@ function simulate(seed) {
       }
     }
 
+    // Last-resort trace: in the final seconds before a stall is declared, log every live
+    // shot and how close it is to the survivor.
+    if (verbose && roomTimer > MAX_ROOM_SECONDS - 2 && enemies.count === 1) {
+      const target = enemies.items[0];
+      for (let i = 0; i < playerShots.count; i++) {
+        const shot = playerShots.items[i];
+        console.log(
+          `    t=${roomTimer.toFixed(2)} shot@${shot.x.toFixed(0)},${shot.y.toFixed(0)}` +
+            ` v=${Math.hypot(shot.vx, shot.vy).toFixed(0)} r=${shot.radius}` +
+            ` dmg=${shot.damage.toFixed(0)} life=${shot.life.toFixed(2)}` +
+            ` gap=${(Math.hypot(target.x - shot.x, target.y - shot.y) - target.size - shot.radius).toFixed(1)}`,
+        );
+      }
+    }
+
     const key = roomKey(run);
     if (key !== lastRoomKey) {
       lastRoomKey = key;
@@ -112,9 +127,31 @@ function simulate(seed) {
         ? `, boss ${boss.id} at ${Math.round((boss.health / boss.maxHealth) * 100)}% ` +
           `phase ${boss.phase}, ${boss.parts.filter((p) => p.alive).length} parts alive`
         : "";
+      const stuck = [];
+      for (let i = 0; i < enemies.count; i++) {
+        const e = enemies.items[i];
+        // Whether the player could target it at all, which separates "cannot hit it" from
+        // "cannot kill it".
+        const dist = Math.hypot(e.x - run.player.x, e.y - run.player.y);
+        const targetable = dist <= run.player.stats.range;
+        stuck.push(
+          `${e.id}@${Math.round(e.x)},${Math.round(e.y)} hp ${e.health.toFixed(0)}/${e.maxHealth.toFixed(0)}` +
+            ` dist ${Math.round(dist)} ${targetable ? "targetable" : "OUT OF RANGE"}` +
+            ` slow ${e.slow.toFixed(2)} shield ${e.shield.toFixed(0)}`,
+        );
+      }
       throw new Error(
         `room ${key} could not be cleared in ${MAX_ROOM_SECONDS}s ` +
-          `(${enemies.count} enemies alive, state "${run.room?.state}"${bossInfo})`,
+          `(${enemies.count} enemies alive, state "${run.room?.state}"${bossInfo})` +
+          (stuck.length > 0 ? ` [${stuck.join("; ")}]` : "") +
+          ` player@${Math.round(run.player.x)},${Math.round(run.player.y)}` +
+          ` dmg ${run.player.stats.damage.toFixed(1)} rate ${run.player.stats.fireRate.toFixed(1)}` +
+          ` range ${Math.round(run.player.stats.range)} speed ${Math.round(run.player.stats.projectileSpeed)}` +
+          ` weapon "${run.player.stats.weapon}" shots ${playerShots.count}` +
+          ` cooldown ${run.weapon.cooldown.toFixed(2)} echoes ${run.weapon.echoes.length}` +
+          ` pierce ${run.player.stats.pierce} homing ${run.player.stats.homing.toFixed(2)}` +
+          ` boomerang ${run.player.stats.boomerang} bounce ${run.player.stats.bounce}` +
+          ` | run damage ${Math.round(run.damageDealt)} over ${run.shotsLanded} landed hits`,
       );
     }
 

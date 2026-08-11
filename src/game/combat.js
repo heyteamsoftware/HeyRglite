@@ -7,6 +7,7 @@
  */
 
 import { emit, EVENTS } from "../core/events.js";
+import { pointSegmentDistanceSq } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { playerShots, enemyShots, fire, updateProjectiles } from "./projectiles.js";
 import {
@@ -22,24 +23,37 @@ import { damageBoss, BOSSES } from "./bosses.js";
 /**
  * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
  * diagonal shots the build has bought.
+ *
+ * The forward fan **converges on the target** rather than spraying outward from it. Shots
+ * leave from points spread across the body and all aim at the same place. A purely angular
+ * fan looks the same but behaves very differently: with an even number of projectiles the
+ * centre line is empty, so a small target at range slips between the shots and takes nothing
+ * at all. That bug silently deleted the damage of every even multishot build.
+ *
  * @param {import('./player.js').Player} player
  * @param {number} aimX @param {number} aimY unit vector toward the target
  * @param {number} damage
  * @param {boolean} crit
+ * @param {number} [targetDistance] how far the aimed target is, for convergence
  */
-function fireVolley(player, aimX, aimY, damage, crit) {
+function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0) {
   const s = player.stats;
   const baseAngle = Math.atan2(aimY, aimX);
   const life = s.range / s.projectileSpeed;
   const color = crit ? "#ffffff" : COLORS.ally;
   const radius = crit ? s.projectileSize * 1.5 : s.projectileSize;
 
-  /** @param {number} angle */
-  const shoot = (angle) => {
+  /**
+   * @param {number} angle direction of travel
+   * @param {number} [offset] lateral displacement of the muzzle, perpendicular to `angle`
+   */
+  const shoot = (angle, offset = 0) => {
+    const px = player.x + Math.cos(angle + Math.PI / 2) * offset;
+    const py = player.y + Math.sin(angle + Math.PI / 2) * offset;
     const shot = fire(
       playerShots,
-      player.x,
-      player.y,
+      px,
+      py,
       Math.cos(angle) * s.projectileSpeed,
       Math.sin(angle) * s.projectileSpeed,
       damage,
@@ -52,15 +66,24 @@ function fireVolley(player, aimX, aimY, damage, crit) {
     shot.bounce = s.bounce;
     shot.homing = s.homing;
     shot.boomerang = Boolean(s.boomerang);
-    shot.originX = player.x;
-    shot.originY = player.y;
+    shot.originX = px;
+    shot.originY = py;
   };
 
-  // Forward fan, centred on the aim.
+  // Forward fan. Each shot starts off to one side and is angled back in so the whole volley
+  // meets at the target. Spread controls how wide the muzzles sit, not how far apart the
+  // shots end up.
   const count = s.projectiles;
+  // Beyond this distance the convergence correction is negligible and clamping it keeps
+  // the volley from crossing over itself at point-blank range.
+  const convergeAt = Math.max(140, targetDistance);
+  const halfWidth = s.spread * 55;
+
   for (let i = 0; i < count; i++) {
-    const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * s.spread;
-    shoot(baseAngle + offset);
+    const lateral = count === 1 ? 0 : (i / (count - 1) - 0.5) * 2 * halfWidth;
+    // Angle the shot inward by exactly enough to meet the target line.
+    const correction = Math.atan2(-lateral, convergeAt);
+    shoot(baseAngle + correction, lateral);
   }
 
   for (let i = 0; i < s.backShots; i++) shoot(baseAngle + Math.PI);
@@ -89,7 +112,7 @@ export function updateAutoFire(run, dt) {
     const echo = weapon.echoes[i];
     echo.delay -= dt;
     if (echo.delay > 0) continue;
-    fireVolley(player, echo.aimX, echo.aimY, echo.damage, false);
+    fireVolley(player, echo.aimX, echo.aimY, echo.damage, false, echo.distance);
     weapon.echoes.splice(i, 1);
   }
 
@@ -111,15 +134,15 @@ export function updateAutoFire(run, dt) {
   const multiplier = damageMultiplier(player, target.entity, distance, enemies.count);
   const damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
 
-  fireVolley(player, aimX, aimY, damage, crit);
+  fireVolley(player, aimX, aimY, damage, crit, distance);
 
   // Burst: extra volleys queued as very short echoes at full damage.
   for (let i = 0; i < s.burst; i++) {
-    weapon.echoes.push({ delay: 0.08 * (i + 1), aimX, aimY, damage });
+    weapon.echoes.push({ delay: 0.08 * (i + 1), aimX, aimY, damage, distance });
   }
   // Echo: a delayed repeat at reduced damage.
   for (let i = 0; i < s.echo; i++) {
-    weapon.echoes.push({ delay: 0.22 * (i + 1), aimX, aimY, damage: damage * 0.5 });
+    weapon.echoes.push({ delay: 0.22 * (i + 1), aimX, aimY, damage: damage * 0.5, distance });
   }
 
   emit(EVENTS.SHOOT, { run, aimX, aimY, damage });
@@ -207,6 +230,12 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
 
   const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY);
 
+  // Run telemetry, shown on the death screen and used by the QA simulator to tell
+  // "never hit it" apart from "could not kill it".
+  run.damageDealt += damage;
+  run.shotsLanded++;
+  if (damage > run.biggestHit) run.biggestHit = damage;
+
   if (s.lifesteal > 0) {
     const healed = damage * s.lifesteal;
     run.player.health = Math.min(s.maxHealth, run.player.health + healed);
@@ -283,18 +312,17 @@ function resolvePlayerShots(run) {
     // The boss is checked first: it is the largest target and the one the player is aiming
     // at, so letting a minion soak the shot in front of it would feel wrong.
     if (boss && !boss.dead && hitsBoss(boss, shot)) {
-      const exposed = BOSSES[boss.id].isExposed?.(boss, shot.x, shot.y) ?? true;
-      if (exposed) {
-        damageBoss(boss, shot.damage, shot.x, shot.y);
-        if (run.player.stats.lifesteal > 0) {
-          run.player.health = Math.min(
-            run.player.stats.maxHealth,
-            run.player.health + shot.damage * run.player.stats.lifesteal,
-          );
-        }
-      } else {
-        // Blocked by the plates: the shot is spent, and the deflection is the feedback.
-        run.effects?.spark?.(shot.x, shot.y);
+      // A boss may reduce incoming damage by direction, which is how the Clockmaker's
+      // rotating plates work. The default is to take it in full.
+      const factor = BOSSES[boss.id].hitFactor?.(boss, shot.x, shot.y) ?? 1;
+      damageBoss(boss, shot.damage * factor, shot.x, shot.y);
+      if (factor < 1) run.effects?.spark?.(shot.x, shot.y);
+
+      if (run.player.stats.lifesteal > 0) {
+        run.player.health = Math.min(
+          run.player.stats.maxHealth,
+          run.player.health + shot.damage * factor * run.player.stats.lifesteal,
+        );
       }
       if (shot.pierce > 0) shot.pierce--;
       else {
@@ -306,9 +334,16 @@ function resolvePlayerShots(run) {
     for (let e = 0; e < enemies.count; e++) {
       const enemy = enemies.items[e];
       const reach = enemy.size + shot.radius;
-      const dx = enemy.x - shot.x;
-      const dy = enemy.y - shot.y;
-      if (dx * dx + dy * dy > reach * reach) continue;
+      // Swept against the whole step, not just where the shot ended up.
+      const distSq = pointSegmentDistanceSq(
+        enemy.x,
+        enemy.y,
+        shot.prevX,
+        shot.prevY,
+        shot.x,
+        shot.y,
+      );
+      if (distSq > reach * reach) continue;
 
       // A piercing shot must not hit the same enemy twice as it passes through.
       if (shot.hitList.includes(enemy)) continue;
@@ -338,19 +373,31 @@ function resolvePlayerShots(run) {
 function hitsBoss(boss, shot) {
   for (const part of boss.parts) {
     if (!part.alive) continue;
-    const dx = boss.x + part.ox - shot.x;
-    const dy = boss.y + part.oy - shot.y;
     const reach = part.radius + shot.radius;
-    if (dx * dx + dy * dy <= reach * reach) return true;
+    const distSq = pointSegmentDistanceSq(
+      boss.x + part.ox,
+      boss.y + part.oy,
+      shot.prevX,
+      shot.prevY,
+      shot.x,
+      shot.y,
+    );
+    if (distSq <= reach * reach) return true;
   }
   // With parts still standing the body itself cannot be hit, which is what forces the
   // player to engage with the mechanic rather than ignore it.
   if (boss.parts.some((part) => part.alive)) return false;
 
-  const dx = boss.x - shot.x;
-  const dy = boss.y - shot.y;
   const reach = boss.radius + shot.radius;
-  return dx * dx + dy * dy <= reach * reach;
+  const distSq = pointSegmentDistanceSq(
+    boss.x,
+    boss.y,
+    shot.prevX,
+    shot.prevY,
+    shot.x,
+    shot.y,
+  );
+  return distSq <= reach * reach;
 }
 
 /** Enemy bullets against the player. */
@@ -360,10 +407,18 @@ function resolveEnemyShots(run) {
   for (let s = 0; s < enemyShots.count; ) {
     const shot = shots[s];
     const reach = player.stats.size + shot.radius;
-    const dx = player.x - shot.x;
-    const dy = player.y - shot.y;
+    // Enemy bullets are swept too: a fast boss projectile must never pass through the
+    // player without being noticed.
+    const distSq = pointSegmentDistanceSq(
+      player.x,
+      player.y,
+      shot.prevX,
+      shot.prevY,
+      shot.x,
+      shot.y,
+    );
 
-    if (dx * dx + dy * dy <= reach * reach) {
+    if (distSq <= reach * reach) {
       hurtPlayer(run, shot.damage, shot.x, shot.y);
       enemyShots.release(s);
     } else {

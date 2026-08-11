@@ -6,7 +6,7 @@
 
 import { createPool } from "../core/pool.js";
 import { emit, EVENTS } from "../core/events.js";
-import { clamp } from "../core/math.js";
+import { clamp, angleDelta } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
@@ -341,6 +341,11 @@ const BEHAVIORS = {
     for (let i = 0; i < enemies.count; i++) {
       const ally = items[i];
       if (ally === e || ally.health >= ally.maxHealth) continue;
+      // Healers never heal each other. A pair of them in a corner otherwise sustains each
+      // other indefinitely and the room can never be cleared, which is a stalemate rather
+      // than a fight. Making them fragile to each other's absence is the whole point:
+      // kill the healer first.
+      if (ally.behavior === "heal") continue;
       const ax = ally.x - e.x;
       const ay = ally.y - e.y;
       if (ax * ax + ay * ay > e.auraRadius * e.auraRadius) continue;
@@ -461,11 +466,20 @@ function separate() {
     const a = items[i];
     for (let j = i + 1; j < count; j++) {
       const b = items[j];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
+      let dx = b.x - a.x;
+      let dy = b.y - a.y;
       const minDistance = a.size + b.size;
-      const distanceSq = dx * dx + dy * dy;
-      if (distanceSq >= minDistance * minDistance || distanceSq === 0) continue;
+      let distanceSq = dx * dx + dy * dy;
+      if (distanceSq >= minDistance * minDistance) continue;
+
+      // Exactly coincident entities used to be skipped, which let two stationary enemies
+      // stack into one and stay there forever. Nudge them apart deterministically instead.
+      if (distanceSq === 0) {
+        dx = (i % 2 === 0 ? 1 : -1) * 0.5;
+        dy = (j % 2 === 0 ? 1 : -1) * 0.5;
+        distanceSq = dx * dx + dy * dy;
+      }
+
       const distance = Math.sqrt(distanceSq);
       const push = (minDistance - distance) * 0.5;
       const nx = dx / distance;
@@ -494,9 +508,9 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
   // what turns the tank into a positioning problem rather than a health sponge.
   let incoming = amount;
   if (e.armorArc > 0) {
+    // The shot's own direction of travel, compared against where the enemy is facing.
     const incomingAngle = Math.atan2(e.y - fromY, e.x - fromX);
-    let delta = Math.abs(normalizeAngle(incomingAngle - e.facing));
-    if (delta < e.armorArc) incoming *= 0.15;
+    if (angleDelta(incomingAngle, e.facing) < e.armorArc) incoming *= 0.15;
   }
 
   // Acid makes the target take more from every source, applied after armour so it is a
@@ -622,12 +636,6 @@ function onEnemyDeath(e) {
   }
 }
 
-/** Wraps an angle to [-PI, PI]. @param {number} angle */
-function normalizeAngle(angle) {
-  while (angle > Math.PI) angle -= Math.PI * 2;
-  while (angle < -Math.PI) angle += Math.PI * 2;
-  return angle;
-}
 
 /**
  * Finds the closest enemy within range. Returns -1 when there is nothing to shoot.

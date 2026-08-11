@@ -22,7 +22,11 @@ setArena(480, 900);
 const failures = [];
 let phaseTransitions = 0;
 
-/** A stand-in run, enough for a boss to act against. */
+/**
+ * A stand-in run, enough for a boss to act against. Bosses only ever touch `player`, `rng`,
+ * `time`, `room`, `hurt` and `effects`, so a full run is not needed here.
+ * @returns {any}
+ */
 function makeRun() {
   const player = {
     x: 240,

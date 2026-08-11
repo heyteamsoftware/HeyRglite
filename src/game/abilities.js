@@ -16,6 +16,7 @@
 import { on, clearListeners } from "../core/events.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
+import { CLASSES_BY_ID } from "../data/meta.js";
 
 /**
  * The complete stat sheet. Every field exists from the start with a neutral value, so an
@@ -101,6 +102,12 @@ export function createStats() {
     scavenge: 0,
     /** How many upcoming rooms are revealed. */
     scout: 0,
+    /** Gold the run opens with, from the Lab's Pocket upgrade. */
+    startingGold: 0,
+    /** Chance of opening a run with a free random ability. */
+    startingGiftChance: 0,
+    /** Self-damage per volley, paid by the Unstable class. */
+    selfDamage: 0,
 
     // --- Conditional damage. Each is a multiplier added under its own condition. ---
     /** Grows as health drops. */
@@ -159,9 +166,12 @@ export function createStats() {
  * @param {Array<{id:string, stacks:number}>} acquired in acquisition order
  * @param {Record<string, number>} [metaLevels] permanent upgrade levels
  */
-export function recalcStats(player, acquired, metaLevels = {}) {
+export function recalcStats(player, acquired, metaLevels = {}, classId = "core", altarDebt = 0) {
   const stats = createStats();
 
+  // Order is the contract: class base, then permanent upgrades, then abilities in the order
+  // they were acquired, then the permanent costs the player chose to pay.
+  CLASSES_BY_ID.get(classId)?.apply(stats);
   applyMetaUpgrades(stats, metaLevels);
 
   for (const entry of acquired) {
@@ -174,6 +184,10 @@ export function recalcStats(player, acquired, metaLevels = {}) {
       console.error(`Ability "${entry.id}" failed to apply:`, error);
     }
   }
+
+  // Altar sacrifices are permanent for the run, so they are replayed here rather than
+  // subtracted from the live value.
+  stats.maxHealth -= altarDebt;
 
   clampStats(stats);
 
@@ -231,6 +245,8 @@ function applyMetaUpgrades(stats, levels) {
   stats.shieldMax += 8 * (levels.shield ?? 0);
   stats.rerolls += levels.rerolls ?? 0;
   stats.revives += levels.returnCore ?? 0;
+  stats.startingGold += 15 * (levels.pocket ?? 0);
+  stats.startingGiftChance = 0.15 * (levels.startingGift ?? 0);
 }
 
 /** Visual layer keys contributed by the acquired abilities, in acquisition order. */
@@ -278,12 +294,17 @@ export function acquireAbility(run, id) {
  * met, then draws by rarity weight biased by luck and floor depth.
  * @param {import('./run.js').Run} run
  * @param {number} [count]
+ * @param {string} [minRarity] '' for any, otherwise the lowest rarity allowed
  * @returns {import('../data/abilities.js').Ability[]}
  */
-export function rollChoices(run, count = run.player.stats.choiceCount) {
+export function rollChoices(run, count = run.player.stats.choiceCount, minRarity = "") {
   const owned = new Map(run.acquired.map((entry) => [entry.id, entry.stacks]));
+  const RARITY_ORDER = ["common", "rare", "epic", "legendary"];
+  const floorRarity = minRarity ? RARITY_ORDER.indexOf(minRarity) : -1;
 
   const pool = ABILITIES.filter((ability) => {
+    // The altar guarantees a rarity floor, which is what the player paid health for.
+    if (floorRarity >= 0 && RARITY_ORDER.indexOf(ability.rarity) < floorRarity) return false;
     const stacks = owned.get(ability.id) ?? 0;
     if (stacks >= ability.maxStacks) return false;
     if (ability.requires.some((id) => !owned.has(id))) return false;

@@ -17,6 +17,8 @@ import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arenaCenter } from "./arena.js";
 import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
 import { createSummons, updateSummons, syncSummons, replantTurrets } from "./summons.js";
+import { updatePickups, pedestalUnder, clearPickups, dropPickup } from "./pickups.js";
+import { CLASSES_BY_ID } from "../data/meta.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
 const TRANSITION_TIME = 0.45;
@@ -25,7 +27,7 @@ const TRANSITION_TIME = 0.45;
  * @param {number} [seed]
  * @param {Record<string, number>} [metaLevels] permanent Lab upgrade levels
  */
-export function createRun(seed, metaLevels = {}) {
+export function createRun(seed, metaLevels = {}, classId = "core") {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
   const rng = new Rng(seed);
@@ -33,12 +35,16 @@ export function createRun(seed, metaLevels = {}) {
   clearListeners();
   clearEnemies();
   clearProjectiles();
+  clearPickups();
 
   const run = {
     seed: rng.seed,
     rng,
     player: createPlayer(),
     metaLevels,
+    classId,
+    /** Maximum health permanently sacrificed at altars this run. */
+    altarDebt: 0,
     /** Acquired abilities in acquisition order. The order matters to recalcStats(). */
     /** @type {{id:string, stacks:number}[]} */
     acquired: [],
@@ -46,7 +52,8 @@ export function createRun(seed, metaLevels = {}) {
     weapon: {
       cooldown: 0,
       /** Queued repeat volleys from Burst and Echo. */
-      echoes: /** @type {{delay:number, aimX:number, aimY:number, damage:number}[]} */ ([]),
+      echoes:
+        /** @type {{delay:number, aimX:number, aimY:number, damage:number, distance:number}[]} */ ([]),
     },
     floorIndex: 1,
     roomIndex: 0,
@@ -59,6 +66,7 @@ export function createRun(seed, metaLevels = {}) {
     gold: 0,
     damageDealt: 0,
     biggestHit: 0,
+    shotsLanded: 0,
     rerollsLeft: 0,
     transition: 0,
     /** True while a choice is pending; the simulation is frozen meanwhile. */
@@ -81,8 +89,22 @@ export function createRun(seed, metaLevels = {}) {
 
   run.hurt = (amount, x, y) => hurtPlayer(run, amount, x, y);
 
-  // Build the opening stat sheet from the class base plus permanent upgrades.
-  recalcStats(run.player, run.acquired, metaLevels);
+  // The class's opening abilities are granted before the first recalc, so they are part of
+  // the starting sheet rather than a bonus layered on top of it.
+  const playerClass = CLASSES_BY_ID.get(classId);
+  for (const id of playerClass?.startingAbilities ?? []) {
+    run.acquired.push({ id, stacks: 1 });
+  }
+
+  recalcStats(run.player, run.acquired, metaLevels, classId, 0);
+
+  // The Lab's Legacy upgrade can open the run with one extra random ability.
+  if (run.player.stats.startingGiftChance > 0 && rng.chance(run.player.stats.startingGiftChance)) {
+    const gift = rollChoices(run, 1);
+    if (gift.length > 0) acquireAbility(run, gift[0].id);
+  }
+
+  run.gold = run.player.stats.startingGold;
   run.player.health = run.player.stats.maxHealth;
   run.player.shield = run.player.stats.shieldMax;
   run.player.revivesLeft = run.player.stats.revives;
@@ -93,6 +115,17 @@ export function createRun(seed, metaLevels = {}) {
   // run has already decided, which is what lets the headless simulator exercise the same path.
   on(EVENTS.CLEAR_ROOM, () => offerChoice(run));
 
+  // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
+  // than free rewards.
+  on(EVENTS.KILL, (payload) => {
+    const value = 1 + Math.floor(run.floorIndex * 0.6);
+    dropPickup("gold", payload.x, payload.y, value, rng.next);
+    // Scavenger turns some of that payout into healing instead.
+    if (run.player.stats.scavenge > 0 && rng.chance(run.player.stats.scavenge)) {
+      dropPickup("heal", payload.x, payload.y, 6, rng.next);
+    }
+  });
+
   run.plan = generateFloorPlan(rng, 1);
   enterRoom(run);
   return run;
@@ -102,14 +135,64 @@ export function createRun(seed, metaLevels = {}) {
  * Rolls the reward for clearing a room and freezes the run until it is taken.
  * @param {Run} run
  */
-function offerChoice(run) {
+function offerChoice(run, minRarity = "") {
   if (run.over) return;
-  const options = rollChoices(run);
+  const options = rollChoices(run, undefined, minRarity);
   // An empty roll means everything that could still appear is already owned. Skipping is
   // correct; freezing the run on an empty screen would strand the player.
   if (options.length === 0) return;
   run.pendingChoices = options;
   run.awaitingChoice = true;
+}
+
+/**
+ * Resolves the pedestal the player is standing on, if any. Contact is the only interface:
+ * there is no button to press, which is what keeps the game one-fingered.
+ * @param {Run} run
+ */
+function usePedestal(run) {
+  const room = run.room;
+  if (!room || room.pedestals.length === 0) return;
+
+  const item = pedestalUnder(room.pedestals, run.player);
+  if (!item) return;
+
+  switch (item.kind) {
+    case "heal": {
+      const healed = Math.min(
+        run.player.stats.maxHealth * 0.4,
+        run.player.stats.maxHealth - run.player.health,
+      );
+      if (healed <= 0) return; // At full health, leave it for later.
+      run.player.health += healed;
+      break;
+    }
+    case "gold":
+      run.gold += item.cost;
+      break;
+    case "ability":
+      offerChoice(run);
+      break;
+    case "altar": {
+      // Paid for in maximum health, and refused when it would be lethal.
+      if (run.player.stats.maxHealth - item.healthCost < 20) return;
+      run.altarDebt += item.healthCost;
+      recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt);
+      run.player.health = Math.min(run.player.health, run.player.stats.maxHealth);
+      offerChoice(run, "rare");
+      break;
+    }
+    case "shop": {
+      if (run.gold < item.cost) return; // Cannot afford it; walking over it does nothing.
+      run.gold -= item.cost;
+      offerChoice(run);
+      break;
+    }
+    default:
+      return;
+  }
+
+  item.taken = true;
 }
 
 /**
@@ -173,6 +256,8 @@ export function updateRun(run, dt) {
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   run.kills += updateCombat(run, dt);
+  updatePickups(run, dt);
+  usePedestal(run);
 
   emit(EVENTS.TICK, { run, dt });
 

@@ -163,17 +163,22 @@ const BODY = {
       ctx.restore();
     }
 
-    // Four rotating plates with one gap. The gap is the firing window, so it is drawn as an
-    // actual opening rather than implied.
+    // Rotating plates with one opening. The opening must be drawn exactly where the damage
+    // check puts it — a telegraph that disagrees with the rule is worse than none.
+    const GAP = 0.75;
     ctx.save();
     ctx.strokeStyle = "#c9a05c";
     ctx.lineWidth = 9;
-    for (let i = 0; i < 4; i++) {
-      const start = boss.plateAngle + Math.PI + (i / 4) * TAU * 0.75;
-      ctx.beginPath();
-      ctx.arc(boss.x, boss.y, boss.radius + 14, start, start + 0.85);
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius + 14, boss.plateAngle + GAP, boss.plateAngle - GAP + TAU);
+    ctx.stroke();
+
+    // The opening itself, highlighted so the firing window is unmistakable.
+    ctx.strokeStyle = "rgba(255, 240, 190, 0.85)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, boss.radius + 14, boss.plateAngle - GAP, boss.plateAngle + GAP);
+    ctx.stroke();
     ctx.restore();
 
     polygon(ctx, boss.x, boss.y, boss.radius, 6, boss.flash > 0 ? "#ffffff" : boss.color, boss.plateAngle);

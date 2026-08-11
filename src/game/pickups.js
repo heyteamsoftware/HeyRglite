@@ -1,0 +1,207 @@
+/**
+ * Pickups and pedestals: everything in a room the player interacts with by walking into it.
+ *
+ * There is no interact button. Contact is the whole interface, which is what keeps the game
+ * playable with one finger.
+ */
+
+import { createPool } from "../core/pool.js";
+import { emit, EVENTS } from "../core/events.js";
+import { arena } from "./arena.js";
+
+/* ------------------------------------------------------------------ *
+ * Pickups: gold and healing dropped by enemies
+ * ------------------------------------------------------------------ */
+
+function createPickup() {
+  return { x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, kind: "gold", value: 0, life: 0 };
+}
+
+function resetPickup(p) {
+  p.vx = 0;
+  p.vy = 0;
+  p.kind = "gold";
+  p.value = 0;
+  p.life = 0;
+}
+
+export const pickups = createPool(createPickup, resetPickup, 128);
+
+/**
+ * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
+ * one indistinguishable pile.
+ * @param {string} kind 'gold' | 'heal'
+ * @param {number} x @param {number} y @param {number} value
+ * @param {() => number} random
+ */
+export function dropPickup(kind, x, y, value, random) {
+  const p = pickups.spawn();
+  p.x = x;
+  p.y = y;
+  p.prevX = x;
+  p.prevY = y;
+  const angle = random() * Math.PI * 2;
+  const speed = 40 + random() * 50;
+  p.vx = Math.cos(angle) * speed;
+  p.vy = Math.sin(angle) * speed;
+  p.kind = kind;
+  p.value = value;
+  // Long enough that a player fighting across the room still gets there.
+  p.life = 30;
+  return p;
+}
+
+/**
+ * Moves pickups, pulls them in with the magnet stat and collects them on contact.
+ * @param {import('./run.js').Run} run
+ * @param {number} dt
+ */
+export function updatePickups(run, dt) {
+  const player = run.player;
+  const magnet = player.stats.magnet;
+  const items = pickups.items;
+
+  for (let i = 0; i < pickups.count; ) {
+    const p = items[i];
+    p.prevX = p.x;
+    p.prevY = p.y;
+
+    const dx = player.x - p.x;
+    const dy = player.y - p.y;
+    const distance = Math.hypot(dx, dy) || 1;
+
+    if (distance < magnet) {
+      // Pull accelerates as it closes, so collection feels decisive rather than gradual.
+      const pull = 90 + (1 - distance / magnet) * 420;
+      p.vx += (dx / distance) * pull * dt;
+      p.vy += (dy / distance) * pull * dt;
+    }
+
+    // Drag, so the scatter settles instead of drifting forever.
+    const drag = Math.pow(0.02, dt);
+    p.vx *= drag;
+    p.vy *= drag;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    p.x = Math.min(arena.right - 4, Math.max(arena.left + 4, p.x));
+    p.y = Math.min(arena.bottom - 4, Math.max(arena.top + 4, p.y));
+    p.life -= dt;
+
+    if (distance < player.stats.size + 8) {
+      collect(run, p);
+      pickups.release(i);
+      continue;
+    }
+    if (p.life <= 0) {
+      pickups.release(i);
+      continue;
+    }
+    i++;
+  }
+}
+
+/** @param {import('./run.js').Run} run @param {any} p */
+function collect(run, p) {
+  if (p.kind === "gold") {
+    run.gold += Math.round(p.value * run.player.stats.goldMultiplier);
+  } else {
+    const healed = Math.min(p.value, run.player.stats.maxHealth - run.player.health);
+    run.player.health += healed;
+    emit(EVENTS.HEAL, { amount: healed });
+  }
+  emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });
+}
+
+export function clearPickups() {
+  pickups.clear();
+}
+
+/* ------------------------------------------------------------------ *
+ * Pedestals: what makes a non-combat room a room
+ * ------------------------------------------------------------------ */
+
+/**
+ * @typedef {object} Pedestal
+ * @property {string} kind    'ability' | 'heal' | 'gold' | 'altar' | 'shop'
+ * @property {number} x @property {number} y
+ * @property {number} cost    gold price, 0 when free
+ * @property {number} healthCost  max-health price, used by the altar
+ * @property {string} label
+ * @property {string|null} abilityId
+ * @property {boolean} taken
+ */
+
+/**
+ * Builds the pedestals for a room type. Returns an empty list for combat rooms.
+ * @param {string} type
+ * @param {import('../core/rng.js').Rng} rng
+ * @param {number} floorIndex
+ * @returns {Pedestal[]}
+ */
+export function createPedestals(type, rng, floorIndex) {
+  const midY = arena.top + arena.height * 0.42;
+  /** @param {number} slot @param {number} of */
+  const spread = (slot, of) => arena.left + arena.width * ((slot + 1) / (of + 1));
+
+  if (type === "treasure") {
+    return [
+      pedestal("ability", spread(0, 1), midY, { label: "TESORO" }),
+    ];
+  }
+
+  if (type === "rest") {
+    return [pedestal("heal", spread(0, 1), midY, { label: "DESCANSO" })];
+  }
+
+  if (type === "altar") {
+    return [
+      // A guaranteed rare-or-better, paid for in maximum health. It should hurt to take.
+      pedestal("altar", spread(0, 1), midY, { label: "ALTAR", healthCost: 15 }),
+    ];
+  }
+
+  if (type === "shop") {
+    const slots = 3;
+    return Array.from({ length: slots }, (_, i) =>
+      pedestal("shop", spread(i, slots), midY, {
+        label: "",
+        // Prices rise with depth, so gold keeps its meaning on floor 5.
+        cost: Math.round((28 + rng.int(0, 14)) * (1 + (floorIndex - 1) * 0.35)),
+      }),
+    );
+  }
+
+  return [];
+}
+
+/** @returns {Pedestal} */
+function pedestal(kind, x, y, extra = {}) {
+  return {
+    kind,
+    x,
+    y,
+    cost: 0,
+    healthCost: 0,
+    label: "",
+    abilityId: null,
+    taken: false,
+    ...extra,
+  };
+}
+
+/**
+ * Checks whether the player is standing on an untaken pedestal.
+ * @param {Pedestal[]} pedestals
+ * @param {{x:number, y:number}} player
+ * @returns {Pedestal|null}
+ */
+export function pedestalUnder(pedestals, player) {
+  for (const item of pedestals) {
+    if (item.taken) continue;
+    const dx = player.x - item.x;
+    const dy = player.y - item.y;
+    if (dx * dx + dy * dy <= 24 * 24) return item;
+  }
+  return null;
+}

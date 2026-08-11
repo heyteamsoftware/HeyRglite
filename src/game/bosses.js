@@ -11,7 +11,7 @@
  * Adding a sixth boss means adding one entry to BOSSES and one floor to src/data/floors.js.
  */
 
-import { TAU } from "../core/math.js";
+import { TAU, angleDelta } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { enemyShots, fire } from "./projectiles.js";
@@ -221,10 +221,8 @@ function shoot(boss, x, y, angle, speed, damage, radius = 5) {
 function ring(boss, count, speed, damage, offset = 0, gapAt = -1, gapWidth = 0) {
   for (let i = 0; i < count; i++) {
     const angle = offset + (i / count) * TAU;
-    if (gapAt >= 0) {
-      let delta = Math.abs(((angle - gapAt + Math.PI) % TAU) - Math.PI);
-      if (delta < gapWidth) continue;
-    }
+    // The gap is the player's way through the ring, so it must be computed correctly.
+    if (gapAt >= 0 && angleDelta(angle, gapAt) < gapWidth) continue;
     shoot(boss, boss.x, boss.y, angle, speed, damage);
   }
 }
@@ -532,7 +530,7 @@ export const BOSSES = {
    */
   clockmaker: {
     name: "EL RELOJERO",
-    health: 1900,
+    health: 1500,
     radius: 36,
     color: "#ffb03d",
     phases: 3,
@@ -549,7 +547,9 @@ export const BOSSES = {
       const direction = boss.phase >= 2 ? -1 : 1;
       boss.handA += dt * 0.75 * direction;
       boss.handB -= dt * 1.15 * direction;
-      boss.plateAngle += dt * 1.4;
+      // Fast enough that the firing window comes around every few seconds: this is meant to
+      // be a rhythm to play into, not a wait.
+      boss.plateAngle += dt * 2.2;
 
       // The hands are lethal along their length; being under one is the hazard.
       for (const [angle, length] of [
@@ -561,9 +561,10 @@ export const BOSSES = {
         const distance = Math.hypot(dx, dy);
         if (distance > length || distance < 20) continue;
         const playerAngle = Math.atan2(dy, dx);
-        let delta = Math.abs(((playerAngle - angle + Math.PI) % TAU) - Math.PI);
-        // A generous angular width, because the hand's approach is fully visible.
-        if (delta < 0.13) run.hurt?.(14 * boss.damageScale, boss.x, boss.y);
+        // A narrow angular width, because the hand's approach is fully visible.
+        if (angleDelta(playerAngle, angle) < 0.13) {
+          run.hurt?.(14 * boss.damageScale, boss.x, boss.y);
+        }
       }
 
       // Frozen bombs that detonate when their hour completes.
@@ -620,11 +621,16 @@ export const BOSSES = {
         }
       }
     },
-    /** The core is only vulnerable while the plate gap faces the player. */
-    isExposed(boss, fromX, fromY) {
+    /**
+     * Damage multiplier for a shot arriving from a given direction.
+     *
+     * The plates deflect rather than nullify. Blocking outright quadrupled its effective
+     * health and turned the fight into a stalemate, which the simulator caught: hitting the
+     * window should be rewarded, but missing it must not stop the fight dead.
+     */
+    hitFactor(boss, fromX, fromY) {
       const angleToShot = Math.atan2(fromY - boss.y, fromX - boss.x);
-      let delta = Math.abs(((angleToShot - boss.plateAngle + Math.PI) % TAU) - Math.PI);
-      return delta < 0.6;
+      return angleDelta(angleToShot, boss.plateAngle) < 0.9 ? 1 : 0.25;
     },
   },
 

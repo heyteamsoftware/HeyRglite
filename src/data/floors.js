@@ -108,7 +108,9 @@ export const ROOM_SEQUENCE = [
   "treasure",
   "combat",
   "shop",
+  "altar",
   "combat",
+  "rest",
   "elite",
   "boss",
 ];

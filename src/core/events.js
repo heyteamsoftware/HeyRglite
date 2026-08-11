@@ -59,4 +59,5 @@ export const EVENTS = {
   CLEAR_ROOM: "onClearRoom",
   TICK: "onTick",
   DEATH: "onDeath",
+  PICKUP: "onPickup",
 };

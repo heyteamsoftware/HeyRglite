@@ -14,6 +14,7 @@ import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies } from "./enemies.js";
 import { createBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
+import { createPedestals, clearPickups } from "./pickups.js";
 
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
@@ -46,6 +47,9 @@ const NEXT_WAVE_THRESHOLD = 0.3;
 export function createRoom(floor, roomIndex, type, rng) {
   clearEnemies();
   clearProjectiles();
+  // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
+  // arena before leaving.
+  clearPickups();
 
   const doorCount = Math.min(3, floor.doors + (type === "elite" ? 1 : 0));
   const slots = rng.shuffle(DOOR_SLOTS.slice()).slice(0, doorCount);
@@ -88,6 +92,7 @@ export function createRoom(floor, roomIndex, type, rng) {
     doors,
     exit,
     boss,
+    pedestals: createPedestals(type, rng, floor.index),
     /** @type {'fighting'|'cleared'} */
     state:
       type === "combat" || type === "elite" || type === "boss" ? "fighting" : "cleared",
