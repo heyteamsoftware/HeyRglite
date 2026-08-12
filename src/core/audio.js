@@ -103,7 +103,7 @@ export function resumeAudio() {
 /**
  * One shaped tone. Everything in the game is built from this.
  * @param {{type?:string, freq?:number, freqTo?:number, duration?:number, attack?:number,
- *   gain?:number, detune?:number, bus?:GainNode|null}} spec
+ *   gain?:number, detune?:number, bus?:GainNode|null, reverbAmount?:number}} spec
  */
 function tone({
   type = "sine",
@@ -114,6 +114,7 @@ function tone({
   gain = 0.3,
   detune = 0,
   bus = sfxBus,
+  reverbAmount = 0,
 }) {
   if (!ctx || !bus) return;
   try {
@@ -133,6 +134,14 @@ function tone({
 
     osc.connect(env);
     env.connect(bus);
+
+    if (reverbAmount > 0 && reverb) {
+      const wet = ctx.createGain();
+      wet.gain.value = reverbAmount;
+      env.connect(wet);
+      wet.connect(reverb);
+    }
+
     osc.start(now);
     osc.stop(now + duration + 0.02);
   } catch {
@@ -223,6 +232,30 @@ export const sfx = {
   finisherBoom: () => {
     noise({ duration: 0.16, gain: 0.22, cutoff: 2200, sweepTo: 200, reverbAmount: 0.85 });
     noise({ duration: 0.5, gain: 0.14, cutoff: 700, sweepTo: 90, reverbAmount: 0.7 });
+  },
+  // The room-clear gong: a low fundamental plus two slightly detuned, inharmonic partials —
+  // real gongs and bells never ring in a clean harmonic series, which is what stops this
+  // from just sounding like a long sine wave. A slow attack and a multi-second reverb tail
+  // give the "ommmmm" the player asked for, distinct from every short, punchy sound in the
+  // rest of the game.
+  gong: () => {
+    tone({ type: "sine", freq: 110, duration: 2.6, attack: 0.06, gain: 0.16, reverbAmount: 0.9 });
+    tone({
+      type: "triangle",
+      freq: 110 * 1.506,
+      duration: 2.2,
+      attack: 0.08,
+      gain: 0.09,
+      reverbAmount: 0.9,
+    });
+    tone({
+      type: "sine",
+      freq: 110 * 2.87,
+      duration: 1.8,
+      attack: 0.1,
+      gain: 0.05,
+      reverbAmount: 0.9,
+    });
   },
   pickup: () => tone({ type: "sine", freq: 880, freqTo: 1320, duration: 0.06, gain: 0.06 }),
   // A softer, lower cousin of pickup — gold is the single most frequent collectible in the

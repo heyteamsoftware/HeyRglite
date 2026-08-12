@@ -106,6 +106,9 @@ export function attachFeedback(run) {
       burst(x, y, 26, "#fff3c4", { speed: 220, size: 3.4, life: 0.55 });
       shockwave(x, y, 70, color ?? COLORS.hostile);
       sfx.finisherBoom();
+      // The gong is what actually reads as "room done" once the music cuts a beat later —
+      // the explosion is fast, this is the sound that lingers into the silence.
+      sfx.gong();
       addShake(5);
       vibrate([25, 40, 70]);
       return;
