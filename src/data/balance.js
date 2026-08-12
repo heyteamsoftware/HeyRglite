@@ -89,8 +89,12 @@ export const COLORS = {
   allyGlow: "rgba(77, 226, 255, 0.35)",
   hostile: "#ff6b3d",
   hostileGlow: "rgba(255, 107, 61, 0.35)",
-  /** Enemy bullets always use this exact colour, no matter the floor. Legibility first. */
-  enemyBullet: "#ffcf4d",
+  /**
+   * Enemy bullets always use this exact colour, no matter the floor. Legibility first.
+   * Red rather than amber on purpose: amber was too close to gold pickups and the finisher's
+   * bright flash, so a fast read of "is this a coin or a bullet" cost a beat it shouldn't.
+   */
+  enemyBullet: "#ff2d3d",
   text: "#e8eef5",
   muted: "#8b97a8",
 };

@@ -12,6 +12,7 @@ import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
 import { updateBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import { clearEnemies, updateEnemies, updateDashers, resetDashers } from "./enemies.js";
+import { updateMissiles } from "./missiles.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arenaCenter } from "./arena.js";
@@ -429,6 +430,7 @@ export function updateRun(run, dt) {
   // behaviour or its dash burst this step.
   updateDashers(run.player, run.floorIndex, run.rng, dt);
   updateEnemies(run.player, dt);
+  updateMissiles(run, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   run.kills += updateCombat(run, dt);

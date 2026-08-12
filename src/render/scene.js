@@ -7,7 +7,7 @@
 
 import { viewport } from "../core/viewport.js";
 import { input, joystickHome, joystickRadius } from "../core/input.js";
-import { lerp, clamp } from "../core/math.js";
+import { lerp, clamp, TAU } from "../core/math.js";
 
 /** How far the dasher's wind-up preview line reaches. Matches its actual travel distance. */
 const DASH_PREVIEW_LENGTH = 230;
@@ -16,6 +16,7 @@ import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
+import { missiles } from "../game/missiles.js";
 import { pedestalAvailable } from "../game/run.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm } from "../core/rhythm.js";
@@ -71,7 +72,8 @@ export function renderScene(run, alpha, hint) {
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
   if (run.room) drawPedestals(ctx, run, run.time);
   drawPickups(ctx, alpha, run.time);
-  drawProjectiles(ctx, alpha);
+  drawProjectiles(ctx, alpha, run.time);
+  drawMissiles(ctx, alpha);
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
   drawPlayer(ctx, run.player, alpha, run.time);
@@ -362,7 +364,7 @@ function drawPickups(ctx, alpha, time) {
  * so they stay readable no matter how many effects the player has stacked.
  * @param {CanvasRenderingContext2D} ctx @param {number} alpha
  */
-function drawProjectiles(ctx, alpha) {
+function drawProjectiles(ctx, alpha, time) {
   const ally = playerShots.items;
   for (let i = 0; i < playerShots.count; i++) {
     const p = ally[i];
@@ -371,6 +373,8 @@ function drawProjectiles(ctx, alpha) {
     circle(ctx, x, y, p.radius, p.color);
   }
 
+  // A slight flicker, out of phase per bullet so a whole volley doesn't blink in unison and
+  // read as one flat strobe — each one pulses on its own beat.
   const hostile = enemyShots.items;
   for (let i = 0; i < enemyShots.count; i++) {
     const p = hostile[i];
@@ -378,8 +382,44 @@ function drawProjectiles(ctx, alpha) {
     const y = lerp(p.prevY, p.y, alpha);
     // Legibility floor: an enemy bullet is never smaller than this, whatever the source.
     const radius = Math.max(3.5, p.radius);
-    circle(ctx, x, y, radius + 1.5, "rgba(255, 207, 77, 0.25)");
-    circle(ctx, x, y, radius, COLORS.enemyBullet);
+    const flicker = 0.75 + 0.25 * Math.sin(time * 9 + i * 1.7);
+    circle(ctx, x, y, radius + 1.5, `rgba(255, 60, 70, ${(0.28 * flicker).toFixed(3)})`);
+    circle(ctx, x, y, radius * flicker, COLORS.enemyBullet);
+  }
+}
+
+/**
+ * The homing missile's own body — distinct from a regular bullet, since it is a much bigger
+ * threat with a much longer life. An elongated diamond, oriented along its direction of
+ * travel, with a hot core so it never gets mistaken for scenery mid-flight.
+ * @param {CanvasRenderingContext2D} ctx @param {number} alpha
+ */
+function drawMissiles(ctx, alpha) {
+  const items = missiles.items;
+  for (let i = 0; i < missiles.count; i++) {
+    const m = items[i];
+    const x = lerp(m.prevX, m.x, alpha);
+    const y = lerp(m.prevY, m.y, alpha);
+    const angle = Math.atan2(m.vy, m.vx);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    withGlow(ctx, "rgba(255, 45, 61, 0.8)", 14, () => {
+      ctx.fillStyle = "#ff2d3d";
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-5, 4);
+      ctx.lineTo(-2, 0);
+      ctx.lineTo(-5, -4);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.fillStyle = "#ffe3e3";
+    ctx.beginPath();
+    ctx.arc(2, 0, 2, 0, TAU);
+    ctx.fill();
+    ctx.restore();
   }
 }
 

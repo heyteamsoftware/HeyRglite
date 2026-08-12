@@ -13,6 +13,7 @@ import { DOOR_SLOTS } from "../data/floors.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
+import { resetMissiles } from "./missiles.js";
 import { createBoss } from "./bosses.js";
 import { timeToBeat } from "../core/rhythm.js";
 import { clearProjectiles, clearEnemyShots } from "./projectiles.js";
@@ -51,6 +52,7 @@ export function createRoom(floor, roomIndex, type, rng) {
   clearEnemies();
   clearProjectiles();
   resetDashers();
+  resetMissiles();
   // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
   // arena before leaving.
   clearPickups();

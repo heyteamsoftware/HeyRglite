@@ -197,6 +197,10 @@ export function attachFeedback(run) {
     spark(x, y) {
       burst(x, y, 3, "#ffe9a8", { speed: 110, size: 1.6, life: 0.2 });
     },
+    /** One puff left behind a homing missile, called at a steady rate as it flies. */
+    missileTrail(x, y) {
+      burst(x, y, 1, "#ff5a5a", { speed: 6, size: 2, life: 0.32 });
+    },
   };
 }
 
