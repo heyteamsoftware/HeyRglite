@@ -97,7 +97,7 @@ export function attachFeedback(run) {
     }
   });
 
-  on(EVENTS.KILL, ({ x, y, color, size, finisher }) => {
+  on(EVENTS.KILL, ({ x, y, color, size, id, finisher }) => {
     if (finisher) {
       // The kill that clears the room is its punctuation mark, not just one more death in
       // the middle of a wave: a bigger burst, a bright flash ring, a real reverb tail on the
@@ -114,7 +114,7 @@ export function attachFeedback(run) {
       return;
     }
     fragment(x, y, color ?? COLORS.hostile, size ?? 8);
-    sfx.kill();
+    sfx.killFor(id);
     addShake(1.2);
   });
 
@@ -159,6 +159,22 @@ export function attachFeedback(run) {
 
   on(EVENTS.CLEAR_ROOM, () => {
     sfx.door();
+  });
+
+  on(EVENTS.BOSS_DEATH, ({ x, y, color, radius }) => {
+    // The single biggest payoff in the game: a boss actually going down. Three staggered
+    // shockwave rings and a wide fragment/burst scaled off the boss's own radius, so a bigger
+    // boss reads as a bigger explosion rather than every boss detonating identically.
+    const r = radius ?? 40;
+    fragment(x, y, color ?? COLORS.hostile, r * 2.4);
+    burst(x, y, 48, "#fff3c4", { speed: 320, size: 4.2, life: 0.75 });
+    shockwave(x, y, r * 2.2, color ?? COLORS.hostile);
+    setTimeout(() => shockwave(x, y, r * 3.2, "#fff3c4"), 120);
+    setTimeout(() => shockwave(x, y, r * 4.2, color ?? COLORS.hostile), 260);
+    sfx.bossDeath();
+    addShake(18);
+    addHitstop(0.1);
+    vibrate([40, 60, 40, 60, 200]);
   });
 
   on(EVENTS.DEATH, ({ won }) => {

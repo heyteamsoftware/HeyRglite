@@ -10,15 +10,19 @@ import { FLOORS, ROOM_SEQUENCE } from "../data/floors.js";
 
 /**
  * Builds the room type sequence for a floor. The sequence is fixed and identical on every
- * floor, so this is just a copy — kept as a function (rather than exporting ROOM_SEQUENCE
- * directly to callers) so a future floor could still diverge from the shared plan without
- * changing every call site.
+ * floor.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} floorIndex 1-based
  * @returns {string[]}
  */
 export function generateFloorPlan(rng, floorIndex) {
-  return ROOM_SEQUENCE.slice();
+  const plan = ROOM_SEQUENCE.slice();
+  // Floor 1 drops the shop: a player with no gold yet would find an empty room confusing.
+  if (floorIndex === 1) {
+    const shopAt = plan.indexOf("shop");
+    if (shopAt > 0) plan[shopAt] = "combat";
+  }
+  return plan;
 }
 
 /**

@@ -19,7 +19,7 @@ import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
 import { pedestalAvailable } from "../game/run.js";
 import { RARITY_COLORS } from "../data/abilities.js";
-import { rhythm } from "../core/rhythm.js";
+import { rhythm, currentBpm } from "../core/rhythm.js";
 import { drawHitRipples } from "./effects.js";
 import {
   square,
@@ -46,9 +46,10 @@ export function renderScene(run, alpha, hint) {
   const theme = run.room?.floor;
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
+  drawStarfield(ctx, run.time);
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-  drawFloorGrid(ctx);
+  drawFloorGrid(ctx, run.time);
   drawBeatRipple(ctx, theme);
   drawHitRipples(ctx);
 
@@ -111,8 +112,17 @@ function drawBeatRipple(ctx, theme) {
   ctx.restore();
 }
 
-/** Faint grid so motion reads against the background. @param {CanvasRenderingContext2D} ctx */
-function drawFloorGrid(ctx) {
+/** Baseline forward-flight speed at 120 BPM, in grid units per second. */
+const GRID_FLIGHT_SPEED = 70;
+
+/**
+ * Faint grid so motion reads against the background. The horizontal lines scroll toward the
+ * player at a speed tied to the current track's tempo, so the floor reads as flying forward
+ * beneath the ship rather than sitting still — faster music, faster flight. The vertical
+ * lines stay put, which is what keeps it reading as a floor and not a sideways scroller.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawFloorGrid(ctx, time) {
   const spacing = 40;
   ctx.save();
   ctx.beginPath();
@@ -127,11 +137,59 @@ function drawFloorGrid(ctx) {
     ctx.moveTo(x, arena.top);
     ctx.lineTo(x, arena.bottom);
   }
-  for (let y = arena.top; y <= arena.bottom; y += spacing) {
+  const speed = ((currentBpm() || 120) / 120) * GRID_FLIGHT_SPEED;
+  const scroll = (time * speed) % spacing;
+  for (let y = arena.top - spacing + scroll; y <= arena.bottom; y += spacing) {
     ctx.moveTo(arena.left, y);
     ctx.lineTo(arena.right, y);
   }
   ctx.stroke();
+  ctx.restore();
+}
+
+/** Lazily-built starfield, positions fixed so stars don't jump between frames. */
+/** @type {{x:number, y:number, size:number, speed:number, twinkle:number}[]|null} */
+let stars = null;
+
+/** Deterministic pseudo-random generator, seeded once — this is presentation only, never fed into the simulation, so it does not need the run's own seeded Rng. */
+function buildStars() {
+  const list = [];
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed % 1000) / 1000;
+  };
+  const COUNT = 70;
+  for (let i = 0; i < COUNT; i++) {
+    list.push({
+      x: rand(),
+      y: rand(),
+      size: 0.6 + rand() * 1.3,
+      speed: 6 + rand() * 16,
+      twinkle: rand() * TAU,
+    });
+  }
+  return list;
+}
+
+/**
+ * A very faint field of drifting stars behind the play area — the "flying through space"
+ * backdrop the floor grid's forward motion implies. Kept subtle: low, twinkling opacity and
+ * no colour beyond a cool white, since this is atmosphere, not something to read mid-fight.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawStarfield(ctx, time) {
+  if (!stars) stars = buildStars();
+  ctx.save();
+  ctx.fillStyle = "#dfe9ff";
+  for (const star of stars) {
+    const y = (((star.y * viewport.height + time * star.speed) % viewport.height) + viewport.height) % viewport.height;
+    const x = star.x * viewport.width;
+    ctx.globalAlpha = 0.08 + 0.05 * Math.sin(time * 0.8 + star.twinkle);
+    ctx.beginPath();
+    ctx.arc(x, y, star.size, 0, TAU);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -461,6 +519,24 @@ function drawEnemies(ctx, alpha) {
     const e = items[i];
     const x = lerp(e.prevX, e.x, alpha);
     const y = lerp(e.prevY, e.y, alpha);
+
+    // A faint link back to the squad leader, so a formed group visibly reads as one unit
+    // flying in together rather than several enemies that happen to be near each other.
+    if (e.squadId !== 0 && e.squadSlot > 0) {
+      const leader = items.find((o) => o.squadId === e.squadId && o.squadSlot === 0);
+      if (leader) {
+        const lx = lerp(leader.prevX, leader.x, alpha);
+        const ly = lerp(leader.prevY, leader.y, alpha);
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(lx, ly);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // The charger's wind-up is the contract with the player: always visible before the dash.
     if (e.state === "winding") {

@@ -29,6 +29,33 @@ const FLANK_START_RADIUS = 170;
 /** How much visual spin one unit of movement speed adds per second. */
 const FLANK_SPIN_PER_UNIT_SPEED = 0.045;
 
+/**
+ * Squadding: any plain "chase" enemy flying alone looks for another lone chaser — any type,
+ * the two don't have to match — closes the distance to it instead of the player, and once
+ * they meet, locks into a shared squad that finishes filling from whoever else is nearby and
+ * squadless. A formed squad closes on the player together instead of as separate bodies.
+ */
+const SQUAD_SEEK_RADIUS = 240;
+const SQUAD_JOIN_RADIUS = 30;
+const SQUAD_SIZES = [3, 5];
+/** Spacing between formation ranks, in units of the follower's own size. */
+const SQUAD_RANK_SPACING = 2.4;
+let squadSizeCursor = 0;
+let nextSquadId = 1;
+
+/**
+ * The 10-unit invader swarm: flies in as one Space-Invaders-style block, sweeping side to
+ * side without attacking, then breaks apart into individual chasers once its formation timer
+ * runs out.
+ */
+const INVADE_FORMATION_TIME = 3.2;
+const INVADE_COLS = 5;
+const INVADE_ROW_SPACING = 26;
+const INVADE_COL_SPACING = 30;
+const INVADE_SWAY_SPEED = 1.1;
+const INVADE_SWAY_AMPLITUDE = 90;
+const INVADE_DESCEND_SPEED = 18;
+
 function createEnemy() {
   return {
     id: "",
@@ -113,6 +140,19 @@ function createEnemy() {
     turboActive: false,
     /** Visual spin, independent of facing — turns faster the faster this enemy is moving. */
     spinAngle: 0,
+    /**
+     * Runtime squadding for lone "chase" enemies: 0 means unassigned. Unlike the flanker's
+     * `groupSlot`/`groupTotal` (fixed at spawn by data), these are formed dynamically at
+     * runtime as squadless enemies find each other — see updateSquads().
+     */
+    squadId: 0,
+    squadSize: 0,
+    squadSlot: 0,
+    /** True for the one frame updateSquads() already spent this enemy's movement on. */
+    seeking: false,
+    /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
+    invadePhase: "formation",
+    invadeTimer: INVADE_FORMATION_TIME,
   };
 }
 
@@ -138,6 +178,12 @@ function resetEnemy(e) {
   e.spiralAngle = 0;
   e.turboActive = false;
   e.spinAngle = 0;
+  e.squadId = 0;
+  e.squadSize = 0;
+  e.squadSlot = 0;
+  e.seeking = false;
+  e.invadePhase = "formation";
+  e.invadeTimer = INVADE_FORMATION_TIME;
   e.burnDps = 0;
   e.burnTime = 0;
   e.poisonDps = 0;
@@ -247,15 +293,17 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
 const BEHAVIORS = {
   /** Straight at the player. Damage on contact. */
   chase(e, target, dt) {
-    const dx = target.x - e.x;
-    const dy = target.y - e.y;
-    const distance = Math.hypot(dx, dy) || 1;
-    e.vx = (dx / distance) * e.speed;
-    e.vy = (dy / distance) * e.speed;
-    e.x += e.vx * dt;
-    e.y += e.vy * dt;
-    // Facing matters for armoured chasers: it decides which side is protected.
-    e.facing = Math.atan2(dy, dx);
+    // Already spent this step's movement closing the gap to a squad-mate — see
+    // updateSquads(). Nothing left to do until next frame.
+    if (e.seeking) {
+      e.seeking = false;
+      return;
+    }
+    if (e.squadId !== 0) {
+      squadChase(e, target, dt);
+      return;
+    }
+    plainChase(e, target, dt);
   },
 
   /**
@@ -578,7 +626,198 @@ const BEHAVIORS = {
       break;
     }
   },
+
+  /**
+   * The 10-unit invader swarm. While in formation it does not attack at all: the whole block
+   * sweeps side to side across the top of the arena and slowly descends, dodging the player
+   * only in the sense that it never commits toward them — then its shared timer runs out and
+   * every member breaks off to chase individually, arriving from spread-out directions
+   * instead of as one wall.
+   */
+  invade(e, target, dt) {
+    if (e.invadePhase === "dispersed") {
+      plainChase(e, target, dt);
+      return;
+    }
+
+    e.invadeTimer -= dt;
+    e.stateTime += dt;
+    if (e.invadeTimer <= 0) {
+      e.invadePhase = "dispersed";
+      plainChase(e, target, dt);
+      return;
+    }
+
+    const col = e.groupSlot % INVADE_COLS;
+    const row = Math.floor(e.groupSlot / INVADE_COLS);
+    const swayX = Math.sin(e.stateTime * INVADE_SWAY_SPEED) * INVADE_SWAY_AMPLITUDE;
+    const anchorX = arena.left + arena.width / 2 + swayX;
+    const anchorY = arena.top + 60 + row * INVADE_ROW_SPACING + e.stateTime * INVADE_DESCEND_SPEED;
+    const slotX = anchorX + (col - (INVADE_COLS - 1) / 2) * INVADE_COL_SPACING;
+
+    const dx = slotX - e.x;
+    const dy = anchorY - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const step = Math.min(distance, e.speed * 1.4 * dt);
+    e.x += (dx / distance) * step;
+    e.y += (dy / distance) * step;
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+  },
 };
+
+/** The plain beeline chase, factored out so a squad-less chaser and a squad's leader share it. */
+function plainChase(e, target, dt) {
+  const dx = target.x - e.x;
+  const dy = target.y - e.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  e.vx = (dx / distance) * e.speed;
+  e.vy = (dy / distance) * e.speed;
+  e.x += e.vx * dt;
+  e.y += e.vy * dt;
+  // Facing matters for armoured chasers: it decides which side is protected.
+  e.facing = Math.atan2(dy, dx);
+}
+
+/** Number of enemies currently carrying a given squad id. */
+function squadMemberCount(squadId) {
+  const items = enemies.items;
+  let count = 0;
+  for (let i = 0; i < enemies.count; i++) {
+    if (items[i].squadId === squadId) count++;
+  }
+  return count;
+}
+
+/** The lowest-slot member of a squad, which the rest of it flies formation around. */
+function findSquadLeader(squadId) {
+  const items = enemies.items;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = items[i];
+    if (e.squadId === squadId && e.squadSlot === 0) return e;
+  }
+  return null;
+}
+
+/**
+ * A squad member's approach once it has a leader: not a beeline at the player, but a wedge
+ * position behind and beside the leader, so the group visibly flies in together instead of
+ * converging on the same point from different angles.
+ */
+function squadChase(e, target, dt) {
+  if (e.squadSlot === 0) {
+    plainChase(e, target, dt);
+    return;
+  }
+
+  const leader = findSquadLeader(e.squadId);
+  if (!leader) {
+    // The leader died. Rather than leave the rest of the squad waiting on a formation point
+    // that no longer exists, the squad simply dissolves and everyone reverts to chasing
+    // directly — which is exactly what a lone chaser already does.
+    e.squadId = 0;
+    e.squadSize = 0;
+    e.squadSlot = 0;
+    plainChase(e, target, dt);
+    return;
+  }
+
+  const facing = leader.facing;
+  const side = e.squadSlot % 2 === 0 ? 1 : -1;
+  const rank = Math.ceil(e.squadSlot / 2);
+  const spread = e.size * SQUAD_RANK_SPACING;
+  const behindX = -Math.cos(facing) * rank * spread;
+  const behindY = -Math.sin(facing) * rank * spread;
+  const sideX = Math.cos(facing + Math.PI / 2) * side * rank * spread * 0.8;
+  const sideY = Math.sin(facing + Math.PI / 2) * side * rank * spread * 0.8;
+  const targetX = leader.x + behindX + sideX;
+  const targetY = leader.y + behindY + sideY;
+
+  const dx = targetX - e.x;
+  const dy = targetY - e.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  e.vx = (dx / distance) * e.speed;
+  e.vy = (dy / distance) * e.speed;
+  e.x += e.vx * dt;
+  e.y += e.vy * dt;
+  e.facing = facing;
+}
+
+/**
+ * Runs once per frame, before behaviours: pairs up lone "chase" enemies (any mix of types)
+ * that wander within seeking range of each other, and lets squadless stragglers fill any
+ * squad that still has open slots. A pair found within joining range locks in immediately;
+ * one found further out gets this frame's whole movement step spent closing the gap instead
+ * of moving toward the player, which is the visible "searching each other out" the player
+ * asked for.
+ * @param {number} dt
+ */
+function updateSquads(dt) {
+  const items = enemies.items;
+  const n = enemies.count;
+
+  for (let i = 0; i < n; i++) {
+    const e = items[i];
+    if (e.behavior !== "chase" || e.squadId !== 0 || e.dashPhase || e.frozenTime > 0) continue;
+
+    let bestDist = SQUAD_SEEK_RADIUS;
+    let bestJ = -1;
+    let bestIsSquad = false;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const o = items[j];
+      if (o.behavior !== "chase") continue;
+      const d = Math.hypot(o.x - e.x, o.y - e.y);
+      if (o.squadId === 0) {
+        if (d < bestDist) {
+          bestDist = d;
+          bestJ = j;
+          bestIsSquad = false;
+        }
+      } else if (squadMemberCount(o.squadId) < o.squadSize) {
+        if (d < bestDist) {
+          bestDist = d;
+          bestJ = j;
+          bestIsSquad = true;
+        }
+      }
+    }
+    if (bestJ === -1) continue;
+    const partner = items[bestJ];
+
+    if (bestDist <= SQUAD_JOIN_RADIUS) {
+      if (bestIsSquad) {
+        e.squadId = partner.squadId;
+        e.squadSize = partner.squadSize;
+        e.squadSlot = squadMemberCount(partner.squadId);
+      } else {
+        const size = SQUAD_SIZES[squadSizeCursor % SQUAD_SIZES.length];
+        squadSizeCursor++;
+        const id = nextSquadId++;
+        e.squadId = id;
+        e.squadSize = size;
+        e.squadSlot = 0;
+        partner.squadId = id;
+        partner.squadSize = size;
+        partner.squadSlot = 1;
+      }
+    } else {
+      const dx = partner.x - e.x;
+      const dy = partner.y - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const step = Math.min(dist, e.speed * dt);
+      e.x += (dx / dist) * step;
+      e.y += (dy / dist) * step;
+      e.facing = Math.atan2(dy, dx);
+      e.seeking = true;
+    }
+  }
+}
+
+/** Clears the squad id counter between rooms, so ids never carry stale membership over. */
+export function resetSquads() {
+  squadSizeCursor = 0;
+  nextSquadId = 1;
+}
 
 /**
  * Advances every live enemy.
@@ -586,6 +825,7 @@ const BEHAVIORS = {
  * @param {number} dt
  */
 export function updateEnemies(target, dt) {
+  updateSquads(dt);
   const items = enemies.items;
   for (let i = 0; i < enemies.count; ) {
     const e = items[i];

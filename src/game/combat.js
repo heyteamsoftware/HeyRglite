@@ -329,8 +329,11 @@ function resolvePlayerShots(run) {
       // A boss may reduce incoming damage by direction, which is how the Clockmaker's
       // rotating plates work. The default is to take it in full.
       const factor = BOSSES[boss.id].hitFactor?.(boss, shot.x, shot.y) ?? 1;
-      damageBoss(boss, shot.damage * factor, shot.x, shot.y);
+      const justDied = damageBoss(boss, shot.damage * factor, shot.x, shot.y);
       if (factor < 1) run.effects?.spark?.(shot.x, shot.y);
+      if (justDied) {
+        emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius });
+      }
 
       if (run.player.stats.lifesteal > 0) {
         run.player.health = Math.min(

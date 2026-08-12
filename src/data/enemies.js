@@ -179,6 +179,17 @@ export const ENEMIES = [
     shape: "hexagon",
   },
   {
+    id: "invader",
+    behavior: "invade",
+    health: 8,
+    speed: 95,
+    contactDamage: 5,
+    size: 5,
+    color: "#ffe37a",
+    shape: "triangle",
+    groupSize: 10,
+  },
+  {
     id: "flanker",
     behavior: "flank",
     health: 20,

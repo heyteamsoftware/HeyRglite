@@ -9,10 +9,9 @@
 import { emit, EVENTS } from "../core/events.js";
 import { ROOM, MUSIC } from "../data/balance.js";
 import { pickWavePattern } from "../data/waves.js";
-import { DOOR_SLOTS } from "../data/floors.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
-import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
+import { enemies, spawnEnemy, clearEnemies, resetDashers, resetSquads } from "./enemies.js";
 import { resetMissiles } from "./missiles.js";
 import { createBoss } from "./bosses.js";
 import { timeToBeat } from "../core/rhythm.js";
@@ -22,6 +21,28 @@ import { pickRoomTrack } from "./soundtrack.js";
 
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
+
+/** Keeps a door's centre this far from the side walls, so nothing spawns clipped into a corner. */
+const DOOR_EDGE_MARGIN = 0.08;
+
+/**
+ * Scatters `count` door positions across the arena's upper edge instead of picking among a
+ * handful of fixed wall anchors — any point along the top can now open, so the player can no
+ * longer bank on damage always arriving from one of a few known spots.
+ * @param {number} count @param {import('../core/rng.js').Rng} rng
+ */
+function randomTopDoors(count, rng) {
+  const usable = 1 - DOOR_EDGE_MARGIN * 2;
+  const slice = usable / count;
+  const slots = [];
+  for (let i = 0; i < count; i++) {
+    // One random point per slice rather than one fully free roll each, so `count` doors
+    // spread across the wall instead of clumping by chance.
+    const fx = DOOR_EDGE_MARGIN + slice * (i + rng.range(0.15, 0.85));
+    slots.push({ id: `top${i}`, fx });
+  }
+  return slots;
+}
 
 /** How long an élite room blares its warning before its doors start unlocking. */
 const ELITE_ALARM_DURATION = 2.4;
@@ -57,6 +78,7 @@ export function createRoom(floor, roomIndex, type, rng) {
   clearEnemies();
   clearProjectiles();
   resetDashers();
+  resetSquads();
   resetMissiles();
   // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
   // arena before leaving.
@@ -64,22 +86,25 @@ export function createRoom(floor, roomIndex, type, rng) {
 
   // Floor 1 opens on two doors, not one — the opening room still gets a slightly gentler
   // wave (see startWave), but never a single-door trickle. Every room after it, starting
-  // with the second room of floor 1, jumps straight to the three-door maximum: this is a
+  // with the second room of floor 1, jumps straight to the four-door maximum: this is a
   // deliberate difficulty floor, higher than plain per-floor scaling would give on floor 1,
   // because a single easy room is enough of an introduction. Floors 2-5 keep the gentler
   // minimum-two-doors rule they already had.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
   const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
-  const doorCount = Math.min(3, baseDoors + (type === "elite" ? 1 : 0));
-  const slots = rng.shuffle(DOOR_SLOTS.slice()).slice(0, doorCount);
+  // A fixed set of five wall anchors made every door's position, and therefore every place
+  // damage could come from, predictable — the player asked for that predictability gone.
+  // Doors now land at random points across the whole upper edge instead.
+  const doorCount = Math.min(4, baseDoors + (type === "elite" ? 2 : 0));
+  const slots = randomTopDoors(doorCount, rng);
   const isElite = type === "elite";
 
   /** @type {Door[]} */
   const doors = slots.map((slot, i) => ({
     id: slot.id,
-    side: slot.side,
+    side: "top",
     x: arena.left + arena.width * slot.fx,
-    y: arena.top + arena.height * slot.fy,
+    y: arena.top,
     telegraph: 0,
     color: "#ffffff",
     open: false,

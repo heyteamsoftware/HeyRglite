@@ -40,7 +40,7 @@ export const FLOORS = [
     name: "MUTACIÓN",
     tint: "#243a2b",
     floorColor: "#0a1410",
-    enemies: ["chaser", "darter", "shooter", "charger", "bomber", "splitter", "flanker"],
+    enemies: ["chaser", "darter", "shooter", "charger", "bomber", "splitter", "flanker", "invader"],
     boss: "swarm",
     doors: 2,
     waves: [2, 4],
@@ -52,7 +52,17 @@ export const FLOORS = [
     name: "ABISMO",
     tint: "#2b2440",
     floorColor: "#0d0a18",
-    enemies: ["darter", "shooter", "charger", "turret", "swarmling", "orbiter", "splitter", "flanker"],
+    enemies: [
+      "darter",
+      "shooter",
+      "charger",
+      "turret",
+      "swarmling",
+      "orbiter",
+      "splitter",
+      "flanker",
+      "invader",
+    ],
     boss: "mirror",
     doors: 2,
     waves: [3, 4],
@@ -64,7 +74,17 @@ export const FLOORS = [
     name: "COLAPSO",
     tint: "#40312a",
     floorColor: "#150e0a",
-    enemies: ["charger", "tank", "turret", "bomber", "healer", "shielder", "orbiter", "flanker"],
+    enemies: [
+      "charger",
+      "tank",
+      "turret",
+      "bomber",
+      "healer",
+      "shielder",
+      "orbiter",
+      "flanker",
+      "invader",
+    ],
     boss: "clockmaker",
     doors: 3,
     waves: [3, 4],
@@ -90,6 +110,7 @@ export const FLOORS = [
       "splitter",
       "swarmling",
       "flanker",
+      "invader",
     ],
     boss: "devourer",
     doors: 3,
@@ -100,11 +121,20 @@ export const FLOORS = [
 ];
 
 /**
- * Room sequence for a floor: fixed, not shuffled, and identical on every floor. Six rooms —
- * an opening fight, two more combats, a single hub room that folds treasure, healing and the
- * shop into one stop, an élite gauntlet, and the boss.
+ * Room sequence for a floor: fixed, not shuffled, and identical on every floor. An opening
+ * fight, two more combats, treasure, a rest stop and the shop each as their own room, an
+ * élite gauntlet, and the boss.
  */
-export const ROOM_SEQUENCE = ["combat", "combat", "combat", "hub", "elite", "boss"];
+export const ROOM_SEQUENCE = [
+  "combat",
+  "combat",
+  "combat",
+  "treasure",
+  "rest",
+  "shop",
+  "elite",
+  "boss",
+];
 
 /** Door anchors, expressed as fractions of the arena so they survive any aspect ratio. */
 export const DOOR_SLOTS = [

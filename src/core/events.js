@@ -64,4 +64,6 @@ export const EVENTS = {
   ABILITY_ORB: "onAbilityOrb",
   /** A floor's boss has fallen and the run has stepped onto the next floor. */
   FLOOR_CLEAR: "onFloorClear",
+  /** The exact instant a boss's health hits zero — the moment for the big payoff. */
+  BOSS_DEATH: "onBossDeath",
 };

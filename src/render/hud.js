@@ -13,7 +13,6 @@ import { drawBossBar } from "./boss_render.js";
 const ROOM_LABELS = {
   elite: "ÉLITE",
   boss: "JEFE",
-  hub: "REFUGIO",
   treasure: "TESORO",
   shop: "TIENDA",
   altar: "ALTAR",
@@ -23,7 +22,6 @@ const ROOM_LABELS = {
 const ROOM_LABEL_COLORS = {
   elite: "#ff9a5c",
   boss: "#ff4d6d",
-  hub: "#c77dff",
   treasure: "#c77dff",
   shop: "#ffc83d",
   altar: "#ff4d6d",

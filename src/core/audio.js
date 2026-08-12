@@ -211,6 +211,31 @@ function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0, reverbA
 }
 
 /**
+ * Per-archetype death timbres, read by sfx.killFor(id). Every entry is a noise() spec: higher
+ * cutoff/shorter duration reads as small and quick, lower cutoff/longer duration reads as
+ * heavy — matched loosely to each enemy's own size and speed rather than picked at random.
+ * @type {Record<string, {duration:number, gain:number, cutoff:number, sweepTo:number}>}
+ */
+const KILL_VARIANTS = {
+  default: { duration: 0.1, gain: 0.06, cutoff: 2400, sweepTo: 300 },
+  chaser: { duration: 0.11, gain: 0.07, cutoff: 1900, sweepTo: 260 },
+  darter: { duration: 0.07, gain: 0.055, cutoff: 3200, sweepTo: 500 },
+  shooter: { duration: 0.12, gain: 0.065, cutoff: 2100, sweepTo: 220 },
+  charger: { duration: 0.16, gain: 0.09, cutoff: 1400, sweepTo: 160 },
+  bomber: { duration: 0.14, gain: 0.08, cutoff: 1700, sweepTo: 140 },
+  tank: { duration: 0.26, gain: 0.11, cutoff: 800, sweepTo: 90 },
+  splitter: { duration: 0.13, gain: 0.075, cutoff: 1600, sweepTo: 200 },
+  splitterling: { duration: 0.06, gain: 0.045, cutoff: 3600, sweepTo: 600 },
+  turret: { duration: 0.2, gain: 0.1, cutoff: 1000, sweepTo: 110 },
+  healer: { duration: 0.1, gain: 0.06, cutoff: 2600, sweepTo: 700 },
+  swarmling: { duration: 0.05, gain: 0.04, cutoff: 4200, sweepTo: 800 },
+  orbiter: { duration: 0.1, gain: 0.06, cutoff: 2800, sweepTo: 350 },
+  shielder: { duration: 0.15, gain: 0.08, cutoff: 1300, sweepTo: 150 },
+  flanker: { duration: 0.09, gain: 0.06, cutoff: 3000, sweepTo: 450 },
+  invader: { duration: 0.045, gain: 0.035, cutoff: 4500, sweepTo: 900 },
+};
+
+/**
  * The game's sound vocabulary. Each entry is deliberately short: this is a game where a lot
  * happens per second, and long sounds would turn into mush.
  */
@@ -220,10 +245,19 @@ export const sfx = {
   // purpose: at the original gains they piled up into a wash of noise well before anything
   // else in the mix did. Shoot specifically needs to stay a *constant, audible texture*
   // through the run rather than fade into inaudibility — soft, not silent.
-  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.05 }),
+  // Raised from 0.05: at the old gain it read as barely-there under everything else once a
+  // room got busy, and the player asked for it to actually be heard.
+  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.09 }),
   hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.05 }),
   crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.12 }),
-  kill: () => noise({ duration: 0.1, gain: 0.06, cutoff: 2400, sweepTo: 300 }),
+  // A distinct death timbre per archetype, so a busy room doesn't read as one kill sound
+  // repeated forty times. Grouped loosely by the enemy's own character rather than authored
+  // one at a time: small/fast things get a bright, quick tick; heavy things get a lower,
+  // longer thud.
+  killFor: (/** @type {string} */ id) => {
+    const spec = KILL_VARIANTS[id] ?? KILL_VARIANTS.default;
+    noise(spec);
+  },
   hurt: () => tone({ type: "sawtooth", freq: 200, freqTo: 70, duration: 0.22, gain: 0.22 }),
   dodge: () => tone({ type: "sine", freq: 900, freqTo: 1500, duration: 0.1, gain: 0.1 }),
   explosion: () => noise({ duration: 0.4, gain: 0.3, cutoff: 900, sweepTo: 120 }),
@@ -275,6 +309,19 @@ export const sfx = {
   bossPhase: () => {
     tone({ type: "sawtooth", freq: 110, freqTo: 55, duration: 0.7, gain: 0.24 });
     noise({ duration: 0.6, gain: 0.18, cutoff: 600, sweepTo: 80 });
+  },
+  // The biggest sound in the game, reserved for the one moment that earns it: a boss actually
+  // dying. Layered like finisherBoom but scaled way up — a sharp crack, a huge low rumble that
+  // sits under everything else for a couple of seconds, and a rising-then-falling sawtooth
+  // sweep for the "structure coming apart" read. Heavy reverb throughout so it fills the room.
+  bossDeath: () => {
+    noise({ duration: 0.22, gain: 0.32, cutoff: 2600, sweepTo: 150, reverbAmount: 0.9 });
+    noise({ duration: 1.1, gain: 0.24, cutoff: 500, sweepTo: 40, reverbAmount: 0.95 });
+    tone({ type: "sawtooth", freq: 60, freqTo: 30, duration: 1.6, attack: 0.02, gain: 0.22, reverbAmount: 0.85 });
+    tone({ type: "square", freq: 220, freqTo: 40, duration: 0.9, attack: 0.01, gain: 0.14, reverbAmount: 0.85 });
+    // A second, delayed thump — the wreckage settling — so it reads as one big event with
+    // aftershock rather than a single instantaneous pop.
+    setTimeout(() => noise({ duration: 0.5, gain: 0.18, cutoff: 350, sweepTo: 60, reverbAmount: 0.9 }), 220);
   },
   victory: () => {
     [523, 659, 784, 1047].forEach((freq, i) => {
