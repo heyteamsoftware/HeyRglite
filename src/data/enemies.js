@@ -29,6 +29,9 @@
  * @property {string} [spawns]       enemy id produced on death or over time
  * @property {number} [spawnCount]
  * @property {number} [auraRadius]   healing or shielding reach
+ * @property {number} [groupSize]    spawns this many together as a coordinated unit, sharing
+ *   evenly-spaced slots around the player (see the "flank" behaviour); omitted or 1 for a
+ *   normal solo spawn
  */
 
 /** @type {EnemyData[]} */
@@ -174,6 +177,17 @@ export const ENEMIES = [
     bulletSpeed: 165,
     bulletDamage: 6,
     shape: "hexagon",
+  },
+  {
+    id: "flanker",
+    behavior: "flank",
+    health: 20,
+    speed: 70,
+    contactDamage: 6,
+    size: 7,
+    color: "#ff7bd6",
+    shape: "pentagon",
+    groupSize: 3,
   },
   {
     id: "shielder",

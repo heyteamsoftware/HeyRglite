@@ -23,6 +23,9 @@ import { pickRoomTrack } from "./soundtrack.js";
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
 
+/** How long an élite room blares its warning before its doors start unlocking. */
+const ELITE_ALARM_DURATION = 2.4;
+
 /**
  * @typedef {object} Door
  * @property {string} id
@@ -32,6 +35,8 @@ const NEXT_WAVE_THRESHOLD = 0.3;
  * @property {string} color      colour of the enemy about to emerge
  * @property {boolean} isExit
  * @property {boolean} open
+ * @property {boolean} unlocked  false while an élite room's alarm still has this door bolted
+ * @property {number} unlockAt   seconds into the alarm at which this door unlocks
  */
 
 /**
@@ -67,9 +72,10 @@ export function createRoom(floor, roomIndex, type, rng) {
   const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
   const doorCount = Math.min(3, baseDoors + (type === "elite" ? 1 : 0));
   const slots = rng.shuffle(DOOR_SLOTS.slice()).slice(0, doorCount);
+  const isElite = type === "elite";
 
   /** @type {Door[]} */
-  const doors = slots.map((slot) => ({
+  const doors = slots.map((slot, i) => ({
     id: slot.id,
     side: slot.side,
     x: arena.left + arena.width * slot.fx,
@@ -78,6 +84,10 @@ export function createRoom(floor, roomIndex, type, rng) {
     color: "#ffffff",
     open: false,
     isExit: false,
+    // An élite room's doors stay bolted shut, one after another, while the alarm plays —
+    // a normal room's doors have nothing to unlock and start ready.
+    unlocked: !isElite,
+    unlockAt: isElite ? ((i + 1) / doorCount) * ELITE_ALARM_DURATION : 0,
   }));
 
   // The exit is always the top centre of the wall, so the player never hunts for it.
@@ -91,10 +101,13 @@ export function createRoom(floor, roomIndex, type, rng) {
     color: "#5dffa0",
     open: false,
     isExit: true,
+    unlocked: true,
+    unlockAt: 0,
   };
 
-  const waveCount =
-    type === "boss" ? 0 : rng.int(floor.waves[0], floor.waves[1]) + (type === "elite" ? 1 : 0);
+  // An élite room no longer piles on an extra wave on top of its bigger ones — the tripled
+  // per-wave headcount below is already the entire point of the difficulty spike.
+  const waveCount = type === "boss" ? 0 : rng.int(floor.waves[0], floor.waves[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
@@ -118,6 +131,9 @@ export function createRoom(floor, roomIndex, type, rng) {
     pending: [],
     /** Seconds before the first wave, so the player can read the room. */
     startDelay: 0.8,
+    /** Countdown for the élite security-alarm intro; 0 for every other room type. */
+    alarmTime: isElite ? ELITE_ALARM_DURATION : 0,
+    alarmDuration: isElite ? ELITE_ALARM_DURATION : 0,
     /** Name of the rhythm pattern the current wave is playing. Shown in the HUD. */
     patternName: "",
     /** The soundtrack this room plays, and the tempo everything in it is timed against. */
@@ -156,6 +172,17 @@ export function updateRoom(room, rng, dt) {
     if (room.boss.dead) {
       enemies.clear();
       clearRoom(room);
+    }
+    return;
+  }
+
+  // The élite alarm holds every door shut and unlocks them one by one while it plays, so the
+  // player gets a beat to brace before anything can come through.
+  if (room.alarmTime > 0) {
+    room.alarmTime = Math.max(0, room.alarmTime - dt);
+    const elapsed = room.alarmDuration - room.alarmTime;
+    for (const door of room.doors) {
+      if (!door.unlocked && elapsed >= door.unlockAt) door.unlocked = true;
     }
     return;
   }
@@ -230,7 +257,10 @@ function waveSize(room) {
     return Math.min(6, 2 + room.waveIndex);
   }
   const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
-  return Math.min(16, base + (room.type === "elite" ? 3 : 0));
+  // An élite wave is the payoff for surviving the alarm: 200% more enemies than a normal
+  // combat wave would throw, not just a few extra.
+  const scaled = room.type === "elite" ? base * 3 : base;
+  return Math.min(24, scaled);
 }
 
 /** Queues one wave's worth of telegraphed spawns. */
@@ -280,7 +310,10 @@ function clearRoom(room) {
 /** Just inside the wall the door sits on, so enemies walk in rather than pop in. */
 function spawnPointFor(door) {
   const inset = 18;
-  if (door.side === "top") return { x: door.x, y: door.y + inset };
+  // Top doors — the common case — spawn enemies a bit closer to the wall than the general
+  // inset, so they read as just having stepped through rather than already a stride into
+  // the room.
+  if (door.side === "top") return { x: door.x, y: door.y + inset * 0.55 };
   if (door.side === "left") return { x: door.x + inset, y: door.y };
   return { x: door.x - inset, y: door.y };
 }

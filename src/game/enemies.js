@@ -16,6 +16,19 @@ import { enemyShots, fire } from "./projectiles.js";
 /** Beats per full lateral sway cycle for the keepDistance weave. */
 const STRAFE_CYCLE_BEATS = 2;
 
+/** Radians per second the flanker trio's spiral angle sweeps. */
+const FLANK_ANGULAR_SPEED = 0.8;
+/**
+ * The golden spiral's decay constant: r = r0 * e^(-b*theta), with b derived from the golden
+ * ratio (ln(phi) per quarter turn) so the curve is an actual golden spiral, not merely "some"
+ * logarithmic spiral.
+ */
+const FLANK_SPIRAL_B = Math.log(1.618) / (Math.PI / 2);
+/** Starting radius of the spiral, in logical units — wide enough to read as circling in. */
+const FLANK_START_RADIUS = 170;
+/** How much visual spin one unit of movement speed adds per second. */
+const FLANK_SPIN_PER_UNIT_SPEED = 0.045;
+
 function createEnemy() {
   return {
     id: "",
@@ -87,6 +100,19 @@ function createEnemy() {
     dashTimer: 0,
     dashAimX: 0,
     dashAimY: 0,
+    /**
+     * The "flank" behaviour's golden-spiral approach. `groupSlot`/`groupTotal` place this
+     * enemy within its trio so they spread out to opposite sides instead of stacking on one
+     * spiral; `spiralAngle` is the swept angle driving both the inward radius and the
+     * rotation of the whole formation as it closes in.
+     */
+    groupSlot: 0,
+    groupTotal: 1,
+    spiralAngle: 0,
+    /** True for the brief window of a mini-turbo burst. Read by the renderer for the flare. */
+    turboActive: false,
+    /** Visual spin, independent of facing — turns faster the faster this enemy is moving. */
+    spinAngle: 0,
   };
 }
 
@@ -107,6 +133,11 @@ function resetEnemy(e) {
   e.dashTimer = 0;
   e.dashAimX = 0;
   e.dashAimY = 0;
+  e.groupSlot = 0;
+  e.groupTotal = 1;
+  e.spiralAngle = 0;
+  e.turboActive = false;
+  e.spinAngle = 0;
   e.burnDps = 0;
   e.burnTime = 0;
   e.poisonDps = 0;
@@ -136,6 +167,39 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
     console.warn(`Unknown enemy id "${id}".`);
     return null;
   }
+
+  const groupTotal = Math.max(1, Math.round(data.groupSize ?? 1));
+  const primary = buildEnemy(data, x, y, healthScale, 0, groupTotal);
+
+  // A grouped enemy (currently only the flanker trio) brings its companions in on the same
+  // spawn: this is what makes "comes in threes" a data property (`groupSize`) rather than a
+  // hardcoded id check, and what lets the door/wave system stay unaware that one slot just
+  // became three.
+  for (let slot = 1; slot < groupTotal; slot++) {
+    // A small jitter so the trio doesn't spawn as three exactly-overlapping bodies; their
+    // own spiral behaviour fans them out properly within its first second anyway.
+    const jitterAngle = (slot / groupTotal) * Math.PI * 2;
+    buildEnemy(
+      data,
+      x + Math.cos(jitterAngle) * 10,
+      y + Math.sin(jitterAngle) * 10,
+      healthScale,
+      slot,
+      groupTotal,
+    );
+  }
+
+  return primary;
+}
+
+/**
+ * Builds one enemy entity from its data definition. Factored out of spawnEnemy() so a
+ * grouped spawn (see `groupSize`) can build several without duplicating the field mapping.
+ * @param {import('../data/enemies.js').EnemyData} data
+ * @param {number} x @param {number} y @param {number} healthScale
+ * @param {number} groupSlot @param {number} groupTotal
+ */
+function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   const e = enemies.spawn();
   e.id = data.id;
   e.behavior = data.behavior;
@@ -167,6 +231,12 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
   // byte-for-byte reproducible while a group of orbiters still fans out.
   e.phase = (x * 0.37 + y * 0.11) % (Math.PI * 2);
   e.beatOffset = Math.abs(Math.floor(x + y)) % 3;
+  e.groupSlot = groupSlot;
+  e.groupTotal = groupTotal;
+  // Spiral progress starts slightly staggered per slot too, on top of the angular offset
+  // groupSlot already gives the "flank" behaviour — belt and braces against three enemies
+  // that spawned close together ever reading as perfectly synchronised.
+  e.spiralAngle = groupSlot * 0.15;
   return e;
 }
 
@@ -398,6 +468,50 @@ const BEHAVIORS = {
       if (ax * ax + ay * ay > e.auraRadius * e.auraRadius) continue;
       ally.health = Math.min(ally.maxHealth, ally.health + HEAL_PER_PULSE);
     }
+  },
+
+  /**
+   * The flanker trio's approach: never a straight line at the player. Each of the three
+   * (`groupSlot` 0, 1, 2 of `groupTotal`) is aimed at its own point spaced evenly around the
+   * player, and closes on it along a logarithmic ("golden") spiral — wide and unhurried at
+   * first, tightening hard as it commits — so the group reads as surrounding rather than
+   * rushing. A short, periodic speed burst is layered on top, offset per slot so the trio's
+   * boosts don't all fire together.
+   */
+  flank(e, target, dt) {
+    e.spiralAngle += dt * FLANK_ANGULAR_SPEED;
+
+    // A logarithmic spiral: radius shrinks exponentially with the angle swept. FLANK_SPIRAL_B
+    // is derived from the golden ratio, the constant that gives an actual golden spiral its
+    // shape rather than an arbitrary logarithmic curve.
+    const radius = FLANK_START_RADIUS * Math.exp(-FLANK_SPIRAL_B * e.spiralAngle);
+    const slotAngle = (e.groupSlot / e.groupTotal) * TAU;
+    const angle = slotAngle + e.spiralAngle;
+
+    // Floored so the formula degrades into a direct approach once the spiral has fully
+    // closed, rather than asking the enemy to orbit a phantom point forever.
+    const aimRadius = Math.max(radius, e.size + 6);
+    const desiredX = target.x + Math.cos(angle) * aimRadius;
+    const desiredY = target.y + Math.sin(angle) * aimRadius;
+
+    const dx = desiredX - e.x;
+    const dy = desiredY - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+
+    // The mini-turbo: a brief burst every so often, staggered per slot.
+    const turboPhase = (e.spiralAngle * 0.9 + e.groupSlot * 1.7) % 1.6;
+    e.turboActive = turboPhase < 0.22;
+    const turboMultiplier = e.turboActive ? 2.1 : 1;
+
+    const step = Math.min(distance, e.speed * turboMultiplier * dt);
+    e.x += (dx / distance) * step;
+    e.y += (dy / distance) * step;
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+    // Visual spin, tied to how fast it is actually moving right now rather than to the
+    // spiral's own angular speed — a burst of turbo visibly speeds up the spin too.
+    const currentSpeed = step > 0 ? step / dt : 0;
+    e.spinAngle += currentSpeed * FLANK_SPIN_PER_UNIT_SPEED * dt;
   },
 
   /** Circles the player at a fixed radius, shooting inward. Punishes standing still. */

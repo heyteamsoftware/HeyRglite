@@ -66,6 +66,7 @@ export function renderScene(run, alpha, hint) {
     wallPulse,
   );
 
+  if (run.room && run.room.alarmTime > 0) drawEliteAlarm(ctx, run.room, run.time);
   if (run.room) drawDoors(ctx, run.room, run.time);
   drawJoystick(ctx);
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
@@ -135,6 +136,24 @@ function drawFloorGrid(ctx) {
 }
 
 /**
+ * The élite room's security-alarm intro: a hard red pulse over the whole arena, fast enough
+ * to read as a warning klaxon rather than the gentler beat-synced glows used everywhere else.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/room.js').Room} room
+ * @param {number} time
+ */
+function drawEliteAlarm(ctx, room, time) {
+  const strobe = 0.5 + 0.5 * Math.sin(time * 10);
+  const fade = room.alarmTime / room.alarmDuration;
+  ctx.save();
+  ctx.globalAlpha = 0.16 + strobe * 0.22 * fade;
+  ctx.fillStyle = "#ff2d3d";
+  ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+  ctx.restore();
+  strokeRect(ctx, arena.left, arena.top, arena.width, arena.height, "#ff2d3d", 3 + strobe * 3);
+}
+
+/**
  * Doors, and the blink that promises what is about to come out of them.
  *
  * The blink is the game's contract with the player, so it is drawn brightly and on top of
@@ -148,6 +167,18 @@ function drawDoors(ctx, room, time) {
   const THICKNESS = 7;
 
   for (const door of room.doors) {
+    if (door.unlocked === false) {
+      // Bolted shut: a hard red strobe, out of sync with the music on purpose, so it reads
+      // as a threat instead of the usual friendly beat-telegraph.
+      const strobe = 0.4 + 0.6 * Math.abs(Math.sin(time * 10));
+      ctx.save();
+      ctx.globalAlpha = 0.5 + strobe * 0.4;
+      ctx.fillStyle = "#ff2d3d";
+      drawDoorPlate(ctx, door, WIDTH, THICKNESS);
+      ctx.restore();
+      continue;
+    }
+
     const blinking = door.telegraph > 0;
     // The warning flashes on the beat, which is also when the enemy will step out. The
     // player learns the timing from the music, not just from the light.
@@ -470,8 +501,17 @@ function drawEnemies(ctx, alpha) {
       ctx.restore();
     }
 
+    // A flanker mid-turbo gets a brief speed flare — the mini-burst that is meant to read as
+    // "closing distance fast", separate from the dasher's much bigger teleport-style burst.
+    if (e.behavior === "flank" && e.turboActive) {
+      ring(ctx, x, y, e.size * 1.7, "rgba(255, 123, 214, 0.4)", 2);
+    }
+
     const hit = e.flash > 0 || e.dashPhase === "dashing";
-    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, e.facing);
+    // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
+    // on its own travelled speed instead of snapping to face the player like every other shape.
+    const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
+    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
 
     // A granted shield has to be visible, or killing the shielder first makes no sense.
     if (e.shield > 0) {
