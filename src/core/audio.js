@@ -239,21 +239,24 @@ export const sfx = {
   // give the "ommmmm" the player asked for, distinct from every short, punchy sound in the
   // rest of the game.
   gong: () => {
-    tone({ type: "sine", freq: 110, duration: 2.6, attack: 0.06, gain: 0.16, reverbAmount: 0.9 });
+    // Raised an octave from the original 110Hz fundamental: that register barely reproduces
+    // on a phone's built-in speaker, which was making the whole gong read as silent even
+    // though it was firing correctly.
+    tone({ type: "sine", freq: 220, duration: 2.6, attack: 0.06, gain: 0.26, reverbAmount: 0.9 });
     tone({
       type: "triangle",
-      freq: 110 * 1.506,
+      freq: 220 * 1.506,
       duration: 2.2,
       attack: 0.08,
-      gain: 0.09,
+      gain: 0.16,
       reverbAmount: 0.9,
     });
     tone({
       type: "sine",
-      freq: 110 * 2.87,
+      freq: 220 * 2.87,
       duration: 1.8,
       attack: 0.1,
-      gain: 0.05,
+      gain: 0.1,
       reverbAmount: 0.9,
     });
   },
