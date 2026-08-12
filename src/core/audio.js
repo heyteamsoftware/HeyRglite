@@ -233,6 +233,7 @@ const KILL_VARIANTS = {
   shielder: { duration: 0.15, gain: 0.08, cutoff: 1300, sweepTo: 150 },
   flanker: { duration: 0.09, gain: 0.06, cutoff: 3000, sweepTo: 450 },
   invader: { duration: 0.045, gain: 0.035, cutoff: 4500, sweepTo: 900 },
+  eater: { duration: 0.13, gain: 0.08, cutoff: 1500, sweepTo: 180 },
 };
 
 /**
@@ -299,6 +300,9 @@ export const sfx = {
   // game, so it stays deliberately understated next to the ability orb's brighter chime.
   coin: () => tone({ type: "sine", freq: 720, freqTo: 980, duration: 0.045, gain: 0.035 }),
   heal: () => tone({ type: "sine", freq: 520, freqTo: 780, duration: 0.25, gain: 0.14 }),
+  // A pickup lost, not collected — eaten, or caught in a blast. A quick downward puff, the
+  // opposite shape of coin/pickup's rising chimes.
+  poof: () => noise({ duration: 0.08, gain: 0.05, cutoff: 1400, sweepTo: 250 }),
   door: () => tone({ type: "sine", freq: 180, freqTo: 90, duration: 0.35, gain: 0.16 }),
   upgrade: () => {
     // An ascending triad: the reward moment of the whole game.

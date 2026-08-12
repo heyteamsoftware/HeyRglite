@@ -22,7 +22,7 @@
  * @property {number} [bulletSpeed]
  * @property {number} [bulletDamage]
  * @property {number} [telegraph]    seconds of wind-up before a dangerous move
- * @property {string} [shape]        'triangle' | 'diamond' | 'pentagon' | 'hexagon' | 'cross'
+ * @property {string} [shape]        'triangle' | 'diamond' | 'pentagon' | 'hexagon' | 'cross' | 'maw'
  *   The player is the only square in the game — every enemy shape is deliberately something
  *   else, so the silhouette alone always says "not you" before colour or size do.
  * @property {number} [armorArc]     frontal armour half-angle in radians; hits inside it are reduced
@@ -188,6 +188,16 @@ export const ENEMIES = [
     color: "#ffe37a",
     shape: "triangle",
     groupSize: 10,
+  },
+  {
+    id: "eater",
+    behavior: "scavenge",
+    health: 24,
+    speed: 84,
+    contactDamage: 7,
+    size: 9,
+    color: "#a64dff",
+    shape: "maw",
   },
   {
     id: "flanker",

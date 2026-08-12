@@ -85,6 +85,18 @@ export function drawShape(ctx, shape, x, y, size, color, rotation = 0) {
       ctx.fillRect(x - arm, y - size, arm * 2, size * 2);
       break;
     }
+    case "maw": {
+      // A Pac-Man wedge cut out of a disc, facing `rotation` — the one shape in the game
+      // that reads as an open mouth rather than a body.
+      const bite = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, size * 1.3, rotation + bite, rotation - bite + TAU);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      break;
+    }
     default:
       square(ctx, x, y, size, color, rotation);
   }

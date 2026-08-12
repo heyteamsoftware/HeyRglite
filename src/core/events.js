@@ -66,4 +66,6 @@ export const EVENTS = {
   FLOOR_CLEAR: "onFloorClear",
   /** The exact instant a boss's health hits zero — the moment for the big payoff. */
   BOSS_DEATH: "onBossDeath",
+  /** A pickup destroyed without being collected — eaten by an enemy, or caught in a blast. */
+  PICKUP_DESTROYED: "onPickupDestroyed",
 };

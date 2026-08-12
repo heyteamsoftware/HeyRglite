@@ -19,6 +19,7 @@ import {
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
 import { damageBoss, BOSSES } from "./bosses.js";
+import { destroyPickupsInRadius } from "./pickups.js";
 
 /**
  * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
@@ -300,6 +301,8 @@ function chainFrom(run, x, y, damage, source) {
 /** Area damage centred on a point. Used by detonation and singularity. */
 export function explode(run, x, y, radius, damage) {
   run.effects?.blast?.(x, y, radius);
+  // Loot caught in the blast doesn't survive it either.
+  destroyPickupsInRadius(x, y, radius);
   const radiusSq = radius * radius;
   for (let i = 0; i < enemies.count; ) {
     const e = enemies.items[i];

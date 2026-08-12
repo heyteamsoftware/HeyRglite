@@ -12,6 +12,7 @@ import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
 import { enemyShots, fire, playerShots } from "./projectiles.js";
+import { nearestGoldPickup, eatPickup } from "./pickups.js";
 
 /** Beats per full lateral sway cycle for the keepDistance weave. */
 const STRAFE_CYCLE_BEATS = 2;
@@ -675,6 +676,33 @@ const BEHAVIORS = {
     e.x += (dx / distance) * step;
     e.y += (dy / distance) * step;
     e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+  },
+
+  /**
+   * The eater: hunts loose gold instead of the player. It beelines for the nearest coin and
+   * eats it on contact — a real economic threat, not just another body to shoot through —
+   * and only turns on the player directly once there is no gold left worth chasing.
+   */
+  scavenge(e, target, dt) {
+    const gold = nearestGoldPickup(e);
+    if (!gold) {
+      aggressiveChase(e, target, dt);
+      return;
+    }
+
+    const dx = gold.x - e.x;
+    const dy = gold.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    if (distance < e.size + 10) {
+      eatPickup(gold.index);
+      return;
+    }
+
+    e.vx = (dx / distance) * e.speed;
+    e.vy = (dy / distance) * e.speed;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.facing = Math.atan2(dy, dx);
   },
 };
 

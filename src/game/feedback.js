@@ -157,6 +157,14 @@ export function attachFeedback(run) {
     }
   });
 
+  on(EVENTS.PICKUP_DESTROYED, ({ x, y, kind }) => {
+    // A puff of the pickup's own colour, dissolving rather than sparkling — this reads as a
+    // loss, the opposite of the bright collection burst.
+    const color = kind === "gold" ? "#8a7638" : kind === "heal" ? "#2f6b4f" : "#7a3040";
+    burst(x, y, 6, color, { speed: 50, size: 2, life: 0.35 });
+    sfx.poof();
+  });
+
   on(EVENTS.CLEAR_ROOM, () => {
     sfx.door();
   });
