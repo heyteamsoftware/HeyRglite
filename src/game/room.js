@@ -12,11 +12,12 @@ import { pickWavePattern } from "../data/waves.js";
 import { DOOR_SLOTS } from "../data/floors.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
-import { enemies, spawnEnemy, clearEnemies } from "./enemies.js";
+import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
 import { createBoss } from "./bosses.js";
-import { timeToBeat, beatsForDuration } from "../core/rhythm.js";
-import { clearProjectiles } from "./projectiles.js";
+import { timeToBeat } from "../core/rhythm.js";
+import { clearProjectiles, clearEnemyShots } from "./projectiles.js";
 import { createPedestals, clearPickups } from "./pickups.js";
+import { pickRoomTrack } from "./soundtrack.js";
 
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
@@ -49,11 +50,20 @@ const NEXT_WAVE_THRESHOLD = 0.3;
 export function createRoom(floor, roomIndex, type, rng) {
   clearEnemies();
   clearProjectiles();
+  resetDashers();
   // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
   // arena before leaving.
   clearPickups();
 
-  const doorCount = Math.min(3, floor.doors + (type === "elite" ? 1 : 0));
+  // Floor 1 opens on two doors, not one — the opening room still gets a slightly gentler
+  // wave (see startWave), but never a single-door trickle. Every room after it, starting
+  // with the second room of floor 1, jumps straight to the three-door maximum: this is a
+  // deliberate difficulty floor, higher than plain per-floor scaling would give on floor 1,
+  // because a single easy room is enough of an introduction. Floors 2-5 keep the gentler
+  // minimum-two-doors rule they already had.
+  const isOpeningRoom = floor.index === 1 && roomIndex === 0;
+  const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
+  const doorCount = Math.min(3, baseDoors + (type === "elite" ? 1 : 0));
   const slots = rng.shuffle(DOOR_SLOTS.slice()).slice(0, doorCount);
 
   /** @type {Door[]} */
@@ -108,6 +118,14 @@ export function createRoom(floor, roomIndex, type, rng) {
     startDelay: 0.8,
     /** Name of the rhythm pattern the current wave is playing. Shown in the HUD. */
     patternName: "",
+    /** The soundtrack this room plays, and the tempo everything in it is timed against. */
+    track: pickRoomTrack(floor, roomIndex, type, rng),
+    /**
+     * True from the moment a combat room's reward orb drops until it is collected. The exit
+     * refuses to trigger while this holds, so a reward can never be skipped by walking
+     * straight past it to the door.
+     */
+    abilityOrbPending: false,
   };
 
   // Non-combat rooms open immediately; they have nothing to clear.
@@ -195,14 +213,29 @@ function ensureDoorVariety(slots, doorCount) {
   return slots.map((slot, i) => (i % 2 === 1 ? { ...slot, door: (slot.door + 1) % doorCount } : slot));
 }
 
+/**
+ * How many enemies the next wave throws at the player.
+ *
+ * The very first room of the run — 1-1, and only that one — stays deliberately light: it is
+ * the player's one look at the loop before the difficulty commits. Every other room, on every
+ * floor, hits noticeably harder than the old formula did; this is a direct response to the
+ * game reading as too easy overall, not a floor-1-only change.
+ * @param {Room} room
+ */
+function waveSize(room) {
+  const floor = room.floor;
+  if (floor.index === 1 && room.roomIndex === 0) {
+    return Math.min(6, 2 + room.waveIndex);
+  }
+  const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
+  return Math.min(16, base + (room.type === "elite" ? 3 : 0));
+}
+
 /** Queues one wave's worth of telegraphed spawns. */
 function startWave(room, rng) {
   room.waveIndex++;
   const floor = room.floor;
-
-  // Wave size grows within the room and with the floor, but stays readable on a phone.
-  const base = 3 + Math.floor(floor.index * 0.6) + room.waveIndex;
-  const count = Math.min(14, base + (room.type === "elite" ? 2 : 0));
+  const count = waveSize(room);
   room.waveSize = count;
 
   // A wave is a musical phrase, not a trickle. The pattern decides which beat each enemy
@@ -236,6 +269,9 @@ function clearRoom(room) {
   room.state = "cleared";
   room.exit.open = true;
   for (const door of room.doors) door.open = true;
+  // Any enemy bullet still in flight the instant the last enemy dies is now unattributable
+  // damage waiting to happen: the player did nothing wrong and has nothing left to dodge.
+  clearEnemyShots();
   emit(EVENTS.CLEAR_ROOM, { room });
 }
 

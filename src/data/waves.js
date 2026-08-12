@@ -86,6 +86,17 @@ export const WAVE_PATTERNS = [
   },
 
   {
+    id: "barrage",
+    name: "Ráfaga",
+    minDoors: 2,
+    // One enemy, every single beat, cycling through every door — "pim pam pim pam" with no
+    // rest between hits. The relentless, no-breathing-room pattern for when the room is
+    // meant to hurt.
+    schedule: (count, doors) =>
+      Array.from({ length: count }, (_, i) => ({ beats: i, door: i % doors })),
+  },
+
+  {
     id: "downbeat",
     name: "Compás",
     minDoors: 2,

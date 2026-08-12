@@ -28,13 +28,67 @@ const ROOM_LABEL_COLORS = {
   rest: "#5dffa0",
 };
 
-/** @param {import('../game/run.js').Run} run */
-export function renderHud(run) {
+/**
+ * The pause button's geometry. A single source of truth shared by the drawing code and the
+ * tap hit-test in main.js, so the tappable area can never drift out from under the icon.
+ *
+ * The drawn icon is deliberately small — the HUD is already crowded — but the tap target it
+ * reports is much larger than what is drawn, which is what actually matters for a thumb.
+ */
+const PAUSE_BUTTON = { size: 15, hitRadius: 26 };
+
+/** @returns {{x:number, y:number}} the pause button's centre, in logical units */
+export function pauseButtonCenter() {
+  const safe = viewport.safe;
+  return { x: viewport.width - 16 - safe.right - PAUSE_BUTTON.size, y: 16 + safe.top + 6 };
+}
+
+/**
+ * Whether a point (already in logical coordinates) lands on the pause button.
+ * @param {number} x @param {number} y
+ */
+export function isPauseButtonHit(x, y) {
+  const center = pauseButtonCenter();
+  const dx = x - center.x;
+  const dy = y - center.y;
+  return dx * dx + dy * dy <= PAUSE_BUTTON.hitRadius * PAUSE_BUTTON.hitRadius;
+}
+
+/** @param {CanvasRenderingContext2D} ctx */
+function drawPauseButton(ctx) {
+  const { x, y } = pauseButtonCenter();
+  const half = PAUSE_BUTTON.size / 2;
+
+  // Plain rect rather than ctx.roundRect(): the rest of the game avoids relying on that
+  // newer Canvas API in favour of primitives every WebView has always supported, and at
+  // this size a square reads identically to a rounded one anyway.
+  ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+  ctx.lineWidth = 1;
+  ctx.fillRect(x - half, y - half, PAUSE_BUTTON.size, PAUSE_BUTTON.size);
+  ctx.strokeRect(x - half, y - half, PAUSE_BUTTON.size, PAUSE_BUTTON.size);
+
+  // Two bars: the universal pause glyph, small enough to sit in a crowded corner.
+  ctx.fillStyle = COLORS.text;
+  const barW = 2.2;
+  const barH = 8;
+  ctx.fillRect(x - 3.2, y - barH / 2, barW, barH);
+  ctx.fillRect(x + 1, y - barH / 2, barW, barH);
+}
+
+/**
+ * @param {import('../game/run.js').Run} run
+ * @param {boolean} [showPause] false once the run has already ended, so a dead run's frozen
+ *   frame does not offer a pause that would no longer do anything.
+ */
+export function renderHud(run, showPause = true) {
   const ctx = viewport.ctx;
   const safe = viewport.safe;
   const top = 16 + safe.top;
   const left = 16 + safe.left;
-  const right = viewport.width - 16 - safe.right;
+  const right = viewport.width - 16 - safe.right - (showPause ? 34 : 0);
+
+  if (showPause) drawPauseButton(ctx);
 
   // Health bar.
   const barWidth = (right - left) * 0.55;

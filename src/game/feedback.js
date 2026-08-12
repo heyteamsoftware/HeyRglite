@@ -15,6 +15,7 @@ import {
   damageNumber,
   addShake,
   addHitstop,
+  addHitRipple,
 } from "../render/effects.js";
 import { COLORS } from "../data/balance.js";
 
@@ -77,7 +78,18 @@ export function attachFeedback(run) {
     }
   });
 
-  on(EVENTS.KILL, ({ x, y, color, size }) => {
+  on(EVENTS.KILL, ({ x, y, color, size, finisher }) => {
+    if (finisher) {
+      // The kill that clears the room is its punctuation mark, not just one more death in
+      // the middle of a wave: a bigger burst, a bright flash ring, and a proper shake.
+      fragment(x, y, color ?? COLORS.hostile, (size ?? 8) * 1.8);
+      burst(x, y, 26, "#fff3c4", { speed: 220, size: 3.4, life: 0.55 });
+      shockwave(x, y, 70, color ?? COLORS.hostile);
+      sfx.kill();
+      sfx.pickup();
+      addShake(5);
+      return;
+    }
     fragment(x, y, color ?? COLORS.hostile, size ?? 8);
     sfx.kill();
     addShake(1.2);
@@ -110,6 +122,11 @@ export function attachFeedback(run) {
     if (kind === "gold") {
       sfx.pickup();
       burst(x, y, 4, "#ffd35c", { speed: 60, size: 1.6, life: 0.25 });
+    } else if (kind === "ability") {
+      // Bigger and redder than a coin pickup: this is the moment that earns the choice
+      // screen appearing next, not a routine collection.
+      sfx.pickup();
+      burst(x, y, 16, "#ff4d6d", { speed: 130, size: 3, life: 0.5 });
     }
   });
 

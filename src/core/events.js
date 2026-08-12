@@ -60,4 +60,8 @@ export const EVENTS = {
   TICK: "onTick",
   DEATH: "onDeath",
   PICKUP: "onPickup",
+  /** The red orb dropped on a room clear has been collected. */
+  ABILITY_ORB: "onAbilityOrb",
+  /** A floor's boss has fallen and the run has stepped onto the next floor. */
+  FLOOR_CLEAR: "onFloorClear",
 };

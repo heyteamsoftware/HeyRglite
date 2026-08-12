@@ -1,21 +1,28 @@
 /**
  * The musical clock.
  *
- * The game does **not** detect beats. The track's tempo is known and constant, so beats are
- * counted, not discovered: at 60 BPM a beat is exactly one second. Onset detection would be
- * expensive, would need the whole signal chain running, and would still guess wrong on a
- * chiptune with soft percussion.
+ * `beat` / `beatIndex` / `beatInBar` are **counted, not detected**: the track's tempo is a
+ * known constant, so at 60 BPM a beat is exactly one second. This half of the clock advances
+ * on the game's fixed timestep and never depends on audio, which is what keeps wave
+ * scheduling, enemy cooldowns and every other simulation-critical timing deterministic and
+ * reproducible from a seed — the headless QA simulator drives it with no audio at all and
+ * gets byte-identical behaviour to a real device.
  *
- * The clock advances on the game's fixed timestep, which is what keeps the simulation
- * deterministic and reproducible from a seed even though it is driving enemy behaviour. When
- * the track is actually playing, the clock is *phase-corrected* toward the audio position
- * rather than snapped to it, so it stays locked to the music without ever jumping.
+ * `pulse` / `justBeat` / `justBar` are different: they are the *felt* beat, and they upgrade
+ * to real detected kicks (see core/beatDetector.js) whenever the presentation layer is
+ * feeding them in via `reportKick()`. main.js is the only caller of `reportKick()` — the
+ * simulator and every piece of game logic never call it, so this upgrade is invisible to
+ * anything that needs to stay deterministic. Read `rhythm.pulse` for "how in-the-pocket is
+ * this instant", not `rhythm.beat`, if what you're driving is a visual or a movement flourish
+ * rather than a scheduled event.
  *
- * With no audio at all — the headless QA simulator — it simply runs on dt, and everything
- * downstream behaves identically.
+ * When the track is actually playing, the counted half is additionally *phase-corrected*
+ * toward the audio position rather than snapped to it, so it stays locked to the music
+ * without ever jumping.
  */
 
 import { MUSIC } from "../data/balance.js";
+import { clamp } from "./math.js";
 
 export const rhythm = {
   /** Beats elapsed, fractional. */
@@ -38,6 +45,26 @@ export const rhythm = {
 
 /** Current tempo. Changes with the floor, so it is state rather than a constant. */
 let bpm = MUSIC.defaultBpm;
+
+/** Whether the presentation layer is currently feeding real detected kicks in. */
+let kickAvailable = false;
+/** Seconds since the last real kick was reported. Grows every step; a kick resets it to 0. */
+let sinceKick = Infinity;
+
+/**
+ * Feeds a real, audio-analysed kick into the clock, once per step.
+ *
+ * This is the only way `pulse` / `justBeat` / `justBar` ever learn about real audio, and it
+ * is only ever called from main.js. `beat` / `beatIndex` / `beatInBar` — everything wave
+ * scheduling and enemy cooldowns depend on — are never touched here, so feeding real kicks in
+ * cannot desync the simulation; it only sharpens what the counted clock was already showing.
+ * @param {boolean} available whether a real analyser is currently reading a playing track
+ * @param {boolean} kick whether a kick was detected on this exact poll
+ */
+export function reportKick(available, kick) {
+  kickAvailable = available;
+  if (kick) sinceKick = 0;
+}
 
 /**
  * Sets the tempo, keeping the current beat position.
@@ -129,15 +156,33 @@ export function updateRhythm(dt, audioPosition) {
   }
 
   const whole = Math.floor(rhythm.beat);
-  rhythm.justBeat = whole !== previous;
   rhythm.beatIndex = whole;
   rhythm.beatInBar = ((whole % MUSIC.beatsPerBar) + MUSIC.beatsPerBar) % MUSIC.beatsPerBar;
-  rhythm.justBar = rhythm.justBeat && rhythm.beatInBar === 0;
 
   const fraction = rhythm.beat - whole;
   rhythm.sinceBeat = fraction * spb;
+
+  // The counted, mathematical version of "just beat" and "pulse" — always computed, always
+  // available, and what the simulator and every fallback path use.
+  const countedJustBeat = whole !== previous;
   // A sharp attack and a quick decay reads as a pulse rather than a slow throb.
-  rhythm.pulse = Math.pow(1 - fraction, 2.6);
+  const countedPulse = Math.pow(1 - fraction, 2.6);
+
+  sinceKick += dt;
+  if (kickAvailable) {
+    // A real kick's decay is shaped the same way, but driven by actual elapsed time since a
+    // detected transient instead of a mathematical beat fraction — this is what makes it
+    // track a live performance's timing instead of an assumed constant tempo.
+    const kickFraction = clamp(sinceKick / spb, 0, 1);
+    rhythm.pulse = Math.pow(1 - kickFraction, 2.6);
+    // "Just now" means the kick landed within the last step, not the last beat-fraction.
+    rhythm.justBeat = sinceKick < dt * 1.5;
+  } else {
+    rhythm.pulse = countedPulse;
+    rhythm.justBeat = countedJustBeat;
+  }
+  // Bar alignment always follows the counted clock: a real kick has no notion of "which bar".
+  rhythm.justBar = rhythm.justBeat && rhythm.beatInBar === 0;
 }
 
 /** Resets the clock. Called when a run starts, so the first wave lands on a downbeat. */
@@ -149,6 +194,7 @@ export function resetRhythm() {
   rhythm.justBar = false;
   rhythm.sinceBeat = 0;
   rhythm.pulse = 0;
+  sinceKick = Infinity;
 }
 
 /**

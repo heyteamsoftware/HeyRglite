@@ -251,6 +251,14 @@ body {
   color: #ffd35c;
 }
 
+.version-tag {
+  margin-top: 0.5rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  opacity: 0.6;
+}
+
 .build-list {
   font-size: 0.78rem;
   line-height: 1.6;

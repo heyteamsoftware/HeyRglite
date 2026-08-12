@@ -6,18 +6,15 @@
 
 import { createPool } from "../core/pool.js";
 import { emit, EVENTS } from "../core/events.js";
-import { clamp, angleDelta } from "../core/math.js";
-import {
-  rhythm,
-  timeToBeat,
-  quantiseToBeats,
-  beatsForDuration,
-  stepIndex,
-} from "../core/rhythm.js";
+import { clamp, angleDelta, TAU } from "../core/math.js";
+import { rhythm, timeToBeat, quantiseToBeats } from "../core/rhythm.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
 import { enemyShots, fire } from "./projectiles.js";
+
+/** Beats per full lateral sway cycle for the keepDistance weave. */
+const STRAFE_CYCLE_BEATS = 2;
 
 function createEnemy() {
   return {
@@ -81,6 +78,15 @@ function createEnemy() {
     /** Incoming damage multiplier from acid. */
     vulnerable: 0,
     vulnerableTime: 0,
+    /**
+     * The reality-blink dash: '' | 'winding' | 'dashing'. Independent of `state`, which
+     * already belongs to whatever archetype behaviour this enemy runs — the dash is an
+     * overlay any archetype can be picked for, not a behaviour of its own.
+     */
+    dashPhase: "",
+    dashTimer: 0,
+    dashAimX: 0,
+    dashAimY: 0,
   };
 }
 
@@ -97,6 +103,10 @@ function resetEnemy(e) {
   e.facing = 0;
   e.shield = 0;
   e.phase = 0;
+  e.dashPhase = "";
+  e.dashTimer = 0;
+  e.dashAimX = 0;
+  e.dashAimY = 0;
   e.burnDps = 0;
   e.burnTime = 0;
   e.poisonDps = 0;
@@ -187,29 +197,31 @@ const BEHAVIORS = {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    // The strafe runs on a *subdivision* of the beat, not on the beat itself. Snapping the
-    // whole cycle to whole beats would make it three times faster on the 200 BPM boss track
-    // than on the 60 BPM opening floor; asking for "about this fast, snapped to the grid"
-    // keeps the movement feeling the same at every tempo while always landing in time.
-    const step = stepIndex(beatsForDuration(0.42)) + e.beatOffset;
-    const phase = ((step % 4) + 4) % 4;
+    // Radial component: hold the preferred range. Retreat when crowded, close in when out
+    // of range, hold the line in between.
+    const nearBand = e.range * 0.8;
+    let radial = 0;
+    if (distance < nearBand) radial = -1;
+    else if (distance > e.range) radial = 1;
 
-    // Three quick slides and then a push inward: a shimmy that closes distance, rather than
-    // a march. Direction alternates every step, which is what makes it read as dancing.
-    e.state = phase === 3 ? "advance" : "strafe";
-    const side = (step % 2 === 0 ? 1 : -1) * (e.beatOffset % 2 === 0 ? 1 : -1);
+    // Lateral component: a continuous sway instead of a state machine that snapped between
+    // discrete moves — that hard grid-locked feel was the actual complaint. Its frequency is
+    // tied to the counted beat, so it visibly speeds up on a faster floor without ever
+    // stepping. Each enemy carries its own phase offset so a room full of them sways as a
+    // loose group, not as one block.
+    const phase = (rhythm.beat / STRAFE_CYCLE_BEATS) * TAU + e.beatOffset * (TAU / 3);
+    const lateral = Math.sin(phase);
 
-    if (e.state === "strafe") {
-      // Perpendicular to the line of sight, so the distance barely changes while it slides.
-      e.vx = (-dy / distance) * e.speed * side;
-      e.vy = (dx / distance) * e.speed * side;
-    } else {
-      // Advance, unless already too close, in which case this beat is used to back off.
-      const sign = distance < e.range * 0.7 ? -1 : 1;
-      e.vx = (dx / distance) * e.speed * sign;
-      e.vy = (dy / distance) * e.speed * sign;
-    }
+    let moveX = (dx / distance) * radial + (-dy / distance) * lateral;
+    let moveY = (dy / distance) * radial + (dx / distance) * lateral;
+    // Normalise so having both components pointing the same way this instant never reads as
+    // a burst of extra speed.
+    const moveLength = Math.hypot(moveX, moveY) || 1;
+    moveX /= moveLength;
+    moveY /= moveLength;
 
+    e.vx = moveX * e.speed;
+    e.vy = moveY * e.speed;
     e.x += e.vx * dt;
     e.y += e.vy * dt;
     e.facing = Math.atan2(dy, dx);
@@ -463,8 +475,25 @@ export function updateEnemies(target, dt) {
 
     tickStatuses(e, dt);
 
-    // A frozen enemy skips its behaviour entirely, which is what makes freeze feel strong.
-    if (e.frozenTime <= 0) {
+    if (e.dashPhase === "winding") {
+      // Held still through its own telegraph — the wind-up is the warning, and a warning
+      // that also slides across the floor is not much of one.
+      e.vx = 0;
+      e.vy = 0;
+      e.dashTimer -= dt;
+      if (e.dashTimer <= 0) {
+        e.dashPhase = "dashing";
+        e.dashTimer = DASH_DURATION;
+      }
+    } else if (e.dashPhase === "dashing") {
+      const dashSpeed = DASH_DISTANCE / DASH_DURATION;
+      e.vx = e.dashAimX * dashSpeed;
+      e.vy = e.dashAimY * dashSpeed;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.dashTimer -= dt;
+      if (e.dashTimer <= 0) e.dashPhase = "";
+    } else if (e.frozenTime <= 0) {
       const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
 
       // Everything surges slightly on the beat and eases off between them, so the whole
@@ -542,7 +571,7 @@ function separate() {
  * @param {boolean} [crit]
  * @returns {boolean} whether the enemy died
  */
-export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
+export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, finisher = false) {
   const e = enemies.items[index];
 
   // Frontal armour: a hit arriving inside the armoured arc is mostly absorbed, which is
@@ -570,7 +599,7 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0) {
   emit(EVENTS.HIT, { enemy: e, amount: incoming, crit });
 
   if (e.health <= 0) {
-    onEnemyDeath(e);
+    onEnemyDeath(e, finisher);
     enemies.release(index);
     return true;
   }
@@ -658,9 +687,15 @@ export function spreadStatuses(source, radius) {
   }
 }
 
-/** Death effects that belong to the enemy itself, such as splitting. @param {Enemy} e */
-function onEnemyDeath(e) {
-  emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size, id: e.id });
+/**
+ * Death effects that belong to the enemy itself, such as splitting.
+ * @param {Enemy} e
+ * @param {boolean} [finisher] true when this kill is the one that clears the room — the
+ *   presentation layer upgrades the death burst for it, since it is the room's punctuation
+ *   mark, not just one more kill in the middle of a wave.
+ */
+function onEnemyDeath(e, finisher = false) {
+  emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size, id: e.id, finisher });
 
   if (!e.spawns || e.spawnCount <= 0) return;
   // Children inherit the parent's health scale so a splitter on floor 5 stays dangerous.
@@ -709,6 +744,88 @@ export function edgeSpawnPoint(rng) {
 
 export function clearEnemies() {
   enemies.clear();
+}
+
+/* ------------------------------------------------------------------ *
+ * The dasher: one enemy at a time (more on deeper floors) blinks across the room in a hard,
+ * telegraphed burst, roughly every 5 seconds, snapped onto the beat.
+ *
+ * Any archetype can be picked — it is an overlay on whatever that enemy already does, not a
+ * behaviour of its own — which is what keeps it from needing a dedicated new enemy type.
+ * ------------------------------------------------------------------ */
+
+/** Roughly how often a new dash is attempted, before snapping onto the beat grid. */
+const DASH_INTERVAL = 5;
+/** Seconds of stillness and flash before the dash — the fairness floor every telegraph gets. */
+const DASH_TELEGRAPH = 0.4;
+/** Seconds the burst itself lasts. */
+const DASH_DURATION = 0.16;
+/** Logical units covered in one dash. */
+const DASH_DISTANCE = 230;
+/** How many enemies may be mid-dash at once, indexed by floor - 1. Escalates with depth. */
+const DASH_CAPACITY = [1, 1, 2, 2, 3];
+/** Angular range, off the direct line to the player, that a dash's aim is rotated by. */
+const DASH_ANGLE_MIN = 0.4;
+const DASH_ANGLE_MAX = 0.85;
+
+let dasherTimer = DASH_INTERVAL;
+
+/** Resets the dasher scheduler. Call whenever the enemy pool is cleared for a new room. */
+export function resetDashers() {
+  dasherTimer = DASH_INTERVAL;
+}
+
+/**
+ * Advances the dash scheduler: tries to start one more dash, on the beat, whenever there is
+ * a free slot and something alive and mobile to spend it on.
+ * @param {{x:number, y:number}} target
+ * @param {number} floorIndex
+ * @param {import('../core/rng.js').Rng} rng
+ * @param {number} dt
+ */
+export function updateDashers(target, floorIndex, rng, dt) {
+  dasherTimer -= dt;
+  if (dasherTimer > 0) return;
+  // Always re-scheduled, whether or not a slot was actually free this time, so a full room
+  // keeps trying every cycle instead of falling silent.
+  dasherTimer = quantiseToBeats(DASH_INTERVAL);
+
+  const capacity = DASH_CAPACITY[clamp(floorIndex, 1, DASH_CAPACITY.length) - 1];
+  const items = enemies.items;
+
+  let active = 0;
+  for (let i = 0; i < enemies.count; i++) if (items[i].dashPhase) active++;
+  if (active >= capacity) return;
+
+  /** @type {any[]} */
+  const eligible = [];
+  for (let i = 0; i < enemies.count; i++) {
+    const e = items[i];
+    // Immobile archetypes (turrets) have nothing to gain from a dash that is, by definition,
+    // movement.
+    if (!e.dashPhase && e.speed > 0) eligible.push(e);
+  }
+  if (eligible.length === 0) return;
+
+  const chosen = rng.pick(eligible);
+  chosen.dashPhase = "winding";
+  chosen.dashTimer = DASH_TELEGRAPH;
+
+  // Aim is locked in now, at the wind-up, exactly like the charger's dash: re-aiming
+  // mid-burst at a moving target would make it undodgeable.
+  //
+  // It is deliberately not a beeline at the player. A dead-straight dash reads as "stand
+  // anywhere off this one line and you're safe", which is a single trivial dodge, not a
+  // threat. Rotating the aim by a random angle off the direct line instead makes it sweep
+  // past or alongside the player, so reading the wind-up's line actually matters.
+  const dx = target.x - chosen.x;
+  const dy = target.y - chosen.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  const directAngle = Math.atan2(dy, dx);
+  const swing = rng.range(DASH_ANGLE_MIN, DASH_ANGLE_MAX) * (rng.chance(0.5) ? 1 : -1);
+  const aimAngle = directAngle + swing;
+  chosen.dashAimX = Math.cos(aimAngle);
+  chosen.dashAimY = Math.sin(aimAngle);
 }
 
 /** Clamps a health value into a sane band. Used by the simulator's invariant checks. */

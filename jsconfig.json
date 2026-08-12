@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "maxNodeModuleJsDepth": 0
   },
-  "include": ["src/**/*.js", "tools/**/*.js"],
+  "include": ["src/**/*.js", "src/**/*.d.ts", "tools/**/*.js"],
   "exclude": ["node_modules", "dist", "android"]
 }

@@ -113,8 +113,21 @@ export function showMenuScreen(progress, actions) {
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
     button(t("settings"), actions.onSettings),
+    versionTag(),
   );
   present(screen);
+}
+
+/**
+ * The build's commit and timestamp, quiet at the bottom of the menu. This is the answer to
+ * "did the install actually update?" during active development — computed at build time, so
+ * there is no version number to remember to bump by hand.
+ */
+function versionTag() {
+  const el = document.createElement("p");
+  el.className = "version-tag";
+  el.textContent = __BUILD_INFO__;
+  return el;
 }
 
 /**

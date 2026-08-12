@@ -8,6 +8,9 @@
 import { viewport } from "../core/viewport.js";
 import { input } from "../core/input.js";
 import { lerp, clamp } from "../core/math.js";
+
+/** How far the dasher's wind-up preview line reaches. Matches its actual travel distance. */
+const DASH_PREVIEW_LENGTH = 230;
 import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
 import { enemies } from "../game/enemies.js";
@@ -16,6 +19,7 @@ import { pickups } from "../game/pickups.js";
 import { pedestalAvailable } from "../game/run.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm } from "../core/rhythm.js";
+import { drawHitRipples } from "./effects.js";
 import {
   square,
   circle,
@@ -45,6 +49,7 @@ export function renderScene(run, alpha, hint) {
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
   drawFloorGrid(ctx);
   drawBeatRipple(ctx, theme);
+  drawHitRipples(ctx);
 
   // The walls breathe with the beat. Kept to a brightness change on a line that is already
   // there: anything that added area or moved would compete with enemy bullets for attention,
@@ -321,6 +326,20 @@ function drawPickups(ctx, alpha, time) {
       continue;
     }
 
+    if (p.kind === "ability") {
+      // Deliberately the largest, slowest, most insistent pickup in the game: this is the
+      // reward for the room, not loot scattered off a corpse, and it reads that way from
+      // across the arena. A solid disc rather than an outline, so it never gets mistaken
+      // for a hazard telegraph — those are always hollow while warning.
+      const pulse = 0.85 + 0.15 * Math.sin(time * 3);
+      ring(ctx, x, y + bob, 15 * pulse, "rgba(255, 77, 109, 0.35)", 2);
+      withGlow(ctx, "rgba(255, 77, 109, 0.85)", 20, () => {
+        circle(ctx, x, y + bob, 9 * pulse, "#ff4d6d");
+      });
+      circle(ctx, x, y + bob, 3.5, "#ffe3e8");
+      continue;
+    }
+
     // Three cues at once, because a first pass with only the diamond still read too much
     // like a bullet in motion: a body that is nearly white where bullets are saturated, an
     // amber halo ring that no projectile has, and the spin.
@@ -377,7 +396,35 @@ function drawEnemies(ctx, alpha) {
       ring(ctx, x, y, e.size * 2.2 * swell, "rgba(255, 176, 61, 0.45)", 2);
     }
 
-    const hit = e.flash > 0;
+    // The dasher's wind-up: a fast white strobe and a dotted line to where it is about to
+    // blink to, so the "almost a teleport" burst is exactly as telegraphed as a slow attack.
+    if (e.dashPhase === "winding") {
+      const strobe = 0.4 + 0.6 * Math.abs(Math.sin(performance.now() * 0.02));
+      ring(ctx, x, y, e.size * 1.8, `rgba(255, 255, 255, ${strobe.toFixed(2)})`, 2);
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + e.dashAimX * DASH_PREVIEW_LENGTH, y + e.dashAimY * DASH_PREVIEW_LENGTH);
+      ctx.stroke();
+      ctx.restore();
+    } else if (e.dashPhase === "dashing") {
+      // A short streak trailing the burst, since at this speed the shape alone reads as a
+      // blur rather than a square in motion.
+      ctx.save();
+      ctx.strokeStyle = e.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = e.size;
+      ctx.beginPath();
+      ctx.moveTo(x - e.dashAimX * e.size * 2.5, y - e.dashAimY * e.size * 2.5);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const hit = e.flash > 0 || e.dashPhase === "dashing";
     drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, e.facing);
 
     // A granted shield has to be visible, or killing the shielder first makes no sense.

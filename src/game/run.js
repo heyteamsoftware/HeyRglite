@@ -11,7 +11,7 @@ import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
 import { updateBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
-import { clearEnemies, updateEnemies } from "./enemies.js";
+import { clearEnemies, updateEnemies, updateDashers, resetDashers } from "./enemies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arenaCenter } from "./arena.js";
@@ -26,7 +26,6 @@ import {
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
 import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
-import { trackForRoom } from "../data/balance.js";
 
 /** Seconds the screen holds between rooms, so a transition reads as a transition. */
 const TRANSITION_TIME = 0.45;
@@ -135,7 +134,17 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
 
   // The reward loop belongs to the run, not to the interface. The UI only presents what the
   // run has already decided, which is what lets the headless simulator exercise the same path.
-  on(EVENTS.CLEAR_ROOM, () => offerChoice(run));
+  //
+  // A cleared combat room does not pop the choice screen on the spot — that read as the
+  // fight ending and the game abruptly interrupting itself. Instead it drops one red orb;
+  // walking into it (the autopilot does this on its own, same as any other pickup) is what
+  // actually triggers the choice, so the reward has a moment of its own instead of arriving
+  // as an instant reflex to the last kill.
+  on(EVENTS.CLEAR_ROOM, () => dropAbilityOrb(run));
+  on(EVENTS.ABILITY_ORB, () => {
+    if (run.room) run.room.abilityOrbPending = false;
+    offerChoice(run);
+  });
 
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
   // than free rewards.
@@ -158,6 +167,22 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
 function applyForcedType(run, plan) {
   if (!run.forceRoomType) return plan;
   return plan.map((type) => (type === "boss" ? type : run.forceRoomType));
+}
+
+/**
+ * Drops the red orb that stands in for the room's reward.
+ *
+ * Spawned at the arena's centre rather than at wherever the last enemy happened to die, so
+ * its position is always predictable and never buried in a corner. It behaves exactly like
+ * any other pickup — the magnet pulls it in, the autopilot walks to it — which is what keeps
+ * this from needing any special-case movement code.
+ * @param {Run} run
+ */
+function dropAbilityOrb(run) {
+  if (!run.room) return;
+  run.room.abilityOrbPending = true;
+  const center = arenaCenter();
+  dropPickup("ability", center.x, center.y, 0, run.rng.next);
 }
 
 /**
@@ -317,9 +342,10 @@ function enterRoom(run) {
   run.player.velocityY = 0;
 
   // Tempo is part of the simulation, not decoration: enemy movement and firing are timed
-  // against it. Setting it here from data means the QA simulator runs floor five at its real
-  // 170 BPM and a boss at 200, instead of testing the whole game at the opening tempo.
-  setBpm(trackForRoom(run.floorIndex, Boolean(run.room.boss)).bpm);
+  // against it. The room already picked its track when it was created, so the clock follows
+  // that choice — this is what lets the QA simulator exercise a 10 BPM shop, a 70 BPM elite
+  // room and a 200 BPM boss instead of testing the whole game at one tempo.
+  setBpm(run.room.track.bpm);
 
   stockShop(run, run.room);
   replantTurrets(run.summons);
@@ -398,7 +424,10 @@ export function updateRun(run, dt) {
   if (run.room) updateRoom(run.room, run.rng, dt);
 
   // Enemies read the player's position after it has moved this step, so they never chase
-  // a stale target.
+  // a stale target. Dashers are scheduled first, so a newly-picked dasher's overlay is
+  // already in place by the time updateEnemies() decides whether to run its normal
+  // behaviour or its dash burst this step.
+  updateDashers(run.player, run.floorIndex, run.rng, dt);
   updateEnemies(run.player, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
@@ -414,8 +443,11 @@ export function updateRun(run, dt) {
     return;
   }
 
-  // Standing in the open exit begins the transition to the next room.
-  if (run.room && isPlayerAtExit(run.room, run.player)) {
+  // Standing in the open exit begins the transition to the next room — unless a reward orb
+  // is still sitting uncollected, in which case leaving would skip it. The autopilot already
+  // walks to the orb before the door on its own; this only matters for a player who rushed
+  // to the exit by hand and outran it.
+  if (run.room && !run.room.abilityOrbPending && isPlayerAtExit(run.room, run.player)) {
     run.transition = TRANSITION_TIME;
     clearProjectiles();
   }
@@ -435,6 +467,9 @@ function advance(run) {
     run.floorIndex++;
     run.roomIndex = 0;
     run.plan = applyForcedType(run, generateFloorPlan(run.rng, run.floorIndex));
+    // A whole floor just ended, not just a room — the presentation layer marks that with a
+    // beat of silence before the next floor's track picks up.
+    emit(EVENTS.FLOOR_CLEAR, { floorIndex: run.floorIndex });
   }
 
   enterRoom(run);

@@ -7,7 +7,7 @@
 
 import { createViewport, viewport } from "./core/viewport.js";
 import { createLoop } from "./core/loop.js";
-import { bindInput, release } from "./core/input.js";
+import { bindInput, release, onTap } from "./core/input.js";
 import { loadSave, saveGame, flushSave } from "./core/storage.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
@@ -15,7 +15,7 @@ import { updateArena, confine } from "./game/arena.js";
 import { createRun, updateRun, chooseAbility, rerollChoices } from "./game/run.js";
 import { ABILITIES_BY_ID } from "./data/abilities.js";
 import { renderScene } from "./render/scene.js";
-import { renderHud } from "./render/hud.js";
+import { renderHud, isPauseButtonHit } from "./render/hud.js";
 import {
   initAudio,
   setAudioSettings,
@@ -26,9 +26,11 @@ import {
   preloadTrack,
   playTrackUrl,
   trackPosition,
+  pollKick,
+  pauseTrack,
 } from "./core/audio.js";
-import { MUSIC, trackForRoom } from "./data/balance.js";
-import { setBpm } from "./core/rhythm.js";
+import { MUSIC } from "./data/balance.js";
+import { setBpm, reportKick } from "./core/rhythm.js";
 import {
   updateEffects,
   drawEffects,
@@ -77,20 +79,32 @@ async function boot() {
   updateArena();
   bindInput(canvas);
 
+  // A tap consumed here never reaches the joystick math anyway (short presses barely move
+  // the stick), so this cannot steal movement from the player — it only catches quick taps,
+  // which dragging to move never produces.
+  onTap((x, y) => {
+    if (mode === "playing" && isPauseButtonHit(x, y)) {
+      enterPause();
+      return true;
+    }
+    return false;
+  });
+
   save = await loadSave();
   applySettings();
 
   // Browsers and the Android WebView both refuse to start audio before a gesture, so the
   // context is created on the player's very first touch and never before.
   // The menu's track starts loading immediately, but can only begin playing after a gesture.
-  preloadTrack(MUSIC.floorTracks[0].url);
+  preloadTrack(MUSIC.openingTracks[0].url);
 
   const unlockAudio = () => {
     initAudio();
     applySettings();
     markUserGesture();
-    // From the very first touch on the title screen, and it keeps running into the run.
-    applyTrack(MUSIC.floorTracks[0]);
+    // From the very first touch on the title screen. Once a run starts, syncMusicToRoom()
+    // takes over and switches to whatever track that run's opening room actually drew.
+    applyTrack(MUSIC.openingTracks[0]);
   };
   canvas.addEventListener("pointerdown", unlockAudio, { once: true });
   document.addEventListener("click", unlockAudio, { once: true });
@@ -204,9 +218,14 @@ function startRun() {
   run = createRun(undefined, save.metaLevels, save.selectedClass, forcedRoom);
   mode = "playing";
   lastBossPhase = 0;
+  musicSilenceTimer = 0;
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
+  on(EVENTS.FLOOR_CLEAR, () => {
+    musicSilenceTimer = FLOOR_CLEAR_SILENCE;
+    pauseTrack();
+  });
   attachFeedback(run);
   // Lets the beat clock phase-lock to the real music. Absent in the simulator by design.
   run.audioPosition = trackPosition;
@@ -314,19 +333,32 @@ function onDeath(payload) {
 function enterPause() {
   mode = "paused";
   release();
+  // The music was still playing under a paused game, which reads as broken: the run has
+  // frozen, but you can hear it hasn't. suspendAudio()/resumeAudio() already do exactly this
+  // for the app-backgrounding case, so pause reuses the same pair rather than growing its own.
+  suspendAudio();
   showPauseScreen({
     onResume: () => {
       clearScreen();
       mode = "playing";
+      resumeAudio();
       // Discard the time spent in the menu so the game does not fast-forward on resume.
       loop.reset();
     },
-    onQuit: enterMenu,
+    onQuit: () => {
+      resumeAudio();
+      enterMenu();
+    },
   });
 }
 
 /** Tracks the boss phase so a change can be announced exactly once. */
 let lastBossPhase = 0;
+
+/** Seconds of real silence held after a floor clears, before its next track starts. */
+const FLOOR_CLEAR_SILENCE = 1.1;
+/** Counts down from FLOOR_CLEAR_SILENCE; music stays off while this is positive. */
+let musicSilenceTimer = 0;
 
 /**
  * Switches to a track and tells the beat clock its tempo.
@@ -337,10 +369,17 @@ let lastBossPhase = 0;
  * @param {{bpm:number, url:string}} wanted
  */
 function applyTrack(wanted) {
+  const allTracks = [
+    ...MUSIC.openingTracks,
+    MUSIC.pedestalTrack,
+    MUSIC.eliteTrack,
+    MUSIC.bossTrack,
+    ...MUSIC.combatTracks,
+  ];
   const candidates = [
     wanted,
     // Everything else, nearest tempo first.
-    ...[...MUSIC.floorTracks, MUSIC.bossTrack]
+    ...allTracks
       .filter((entry) => entry.url !== wanted.url)
       .sort((a, b) => Math.abs(a.bpm - wanted.bpm) - Math.abs(b.bpm - wanted.bpm)),
   ];
@@ -355,13 +394,11 @@ function applyTrack(wanted) {
 }
 
 /**
- * Picks the track the current room calls for: the floor's, or the boss theme while a boss
- * is alive.
+ * Plays whichever track the current room already chose for itself, at room creation.
  * @param {import('./game/run.js').Run} run
  */
 function syncMusicToRoom(run) {
-  const boss = run.room?.boss;
-  applyTrack(trackForRoom(run.floorIndex, Boolean(boss && !boss.dead)));
+  if (run.room?.track) applyTrack(run.room.track);
 }
 
 /** @param {number} dt */
@@ -369,12 +406,26 @@ function update(dt) {
   updateEffects(dt);
   if (mode !== "playing" || !run) return;
 
+  // Fed into the rhythm clock before the run advances, so updateRun()'s own updateRhythm()
+  // call reads this step's real kick the moment it runs. Only main.js ever calls this — the
+  // simulator and every game module never do, which is what keeps a live audio signal from
+  // ever becoming something the simulation depends on.
+  const kickResult = pollKick();
+  reportKick(kickResult.available, kickResult.kick);
+
   updateRun(run, dt);
 
   const boss = run.room?.boss;
-  // Cheap to call every step: it only does work when the wanted track actually changes.
-  syncMusicToRoom(run);
-  updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
+  // A cleared floor gets a beat of real silence before its next track picks up — long enough
+  // to register as a deliberate pause marking real progress, not just another room changing
+  // tracks. Both the real soundtrack and the procedural fallback are held off while it runs.
+  if (musicSilenceTimer > 0) {
+    musicSilenceTimer -= dt;
+  } else {
+    // Cheap to call every step: it only does work when the wanted track actually changes.
+    syncMusicToRoom(run);
+    updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
+  }
 
   // A phase change is a moment, and it gets announced once.
   if (boss && !boss.dead && boss.phase !== lastBossPhase) {
@@ -403,9 +454,11 @@ function render(alpha) {
     drawEffects(ctx);
     endShake(ctx);
 
-    // The vignette and HUD sit outside the shake, or the interface would wobble too.
+    // The vignette and HUD sit outside the shake, or the interface would wobble too. The
+    // pause button itself is only drawn while actually playing: every other state already
+    // covers the canvas with a DOM screen, so it would be inert chrome underneath one.
     drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
-    renderHud(run);
+    renderHud(run, mode === "playing");
   } else {
     // Menus own the screen; keep the canvas clean behind them.
     ctx.fillStyle = "#05060a";

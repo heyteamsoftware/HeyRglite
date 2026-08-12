@@ -8,6 +8,7 @@
  */
 
 import { MUSIC } from "../data/balance.js";
+import { clamp } from "./math.js";
 
 /** @type {AudioContext|null} */
 let ctx = null;
@@ -17,6 +18,9 @@ let master = null;
 let sfxBus = null;
 /** @type {GainNode|null} */
 let musicBus = null;
+/** Where soundtrack playback is routed once a track has been tapped for kick detection. */
+/** @type {GainNode|null} */
+let trackBus = null;
 
 let enabled = { sound: true, music: true };
 
@@ -42,6 +46,14 @@ export function initAudio() {
     musicBus = ctx.createGain();
     musicBus.gain.value = 0.35;
     musicBus.connect(master);
+
+    trackBus = ctx.createGain();
+    trackBus.gain.value = 1;
+    trackBus.connect(master);
+
+    // Any track element created before the context existed (preloadTrack() runs at boot,
+    // well before the player's first gesture) still needs its analyser wired up now.
+    for (const entry of tracks.values()) attachAnalyser(entry);
   } catch {
     // No audio on this device. The game is fully playable without it.
     ctx = null;
@@ -151,14 +163,18 @@ function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0 }) {
  * happens per second, and long sounds would turn into mush.
  */
 export const sfx = {
-  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.06, gain: 0.06 }),
-  hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.05, gain: 0.09 }),
+  // Shoot, hit, kill and pickup are the four sounds that fire the most per minute by a wide
+  // margin — often dozens of times in a few seconds during a busy wave. Kept quiet on
+  // purpose: at the original gains they piled up into a wash of noise well before anything
+  // else in the mix did.
+  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.032 }),
+  hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.05 }),
   crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.12 }),
-  kill: () => noise({ duration: 0.14, gain: 0.12, cutoff: 2400, sweepTo: 300 }),
+  kill: () => noise({ duration: 0.1, gain: 0.06, cutoff: 2400, sweepTo: 300 }),
   hurt: () => tone({ type: "sawtooth", freq: 200, freqTo: 70, duration: 0.22, gain: 0.22 }),
   dodge: () => tone({ type: "sine", freq: 900, freqTo: 1500, duration: 0.1, gain: 0.1 }),
   explosion: () => noise({ duration: 0.4, gain: 0.3, cutoff: 900, sweepTo: 120 }),
-  pickup: () => tone({ type: "sine", freq: 880, freqTo: 1320, duration: 0.08, gain: 0.12 }),
+  pickup: () => tone({ type: "sine", freq: 880, freqTo: 1320, duration: 0.06, gain: 0.06 }),
   heal: () => tone({ type: "sine", freq: 520, freqTo: 780, duration: 0.25, gain: 0.14 }),
   door: () => tone({ type: "sine", freq: 180, freqTo: 90, duration: 0.35, gain: 0.16 }),
   upgrade: () => {
@@ -194,7 +210,13 @@ export const sfx = {
  * eight megabyte MP3 decodes to tens of megabytes of raw PCM, and there are five of them —
  * holding all that in memory on a phone would be indefensible for something played start to
  * finish anyway.
- * @type {Map<string, {el: HTMLAudioElement, failed: boolean, ready: boolean}>}
+ * `source`/`analyser` are attached lazily by attachAnalyser() once a context exists; the
+ * remaining fields are the kick detector's own per-track running state (see pollKick()),
+ * added the first time that track is polled so each track's calibration is independent.
+ * @type {Map<string, {el: HTMLAudioElement, failed: boolean, ready: boolean,
+ *   source?: MediaElementAudioSourceNode, analyser?: AnalyserNode, timeBuffer?: Uint8Array,
+ *   history?: Float32Array, historyIndex?: number, historyFilled?: number,
+ *   lastKickTime?: number}>}
  */
 const tracks = new Map();
 let currentUrl = "";
@@ -223,10 +245,48 @@ function getTrack(url) {
     });
 
     tracks.set(url, entry);
+    attachAnalyser(entry);
     return entry;
   } catch {
     tracks.set(url, { el: /** @type {any} */ (null), failed: true, ready: false });
     return null;
+  }
+}
+
+/**
+ * Taps a track's output for kick detection, once, the first time a context exists to tap it
+ * with. Safe to call repeatedly — every call after the first is a no-op.
+ *
+ * `createMediaElementSource` detaches the element from its default audio output the moment it
+ * is called, so the playback path has to be rebuilt through the Web Audio graph explicitly
+ * (`source → trackBus → master`) or the track would go silent the instant this runs. The
+ * analysis path (`source → lowpass → analyser`) is separate and never touches destination —
+ * an AnalyserNode reads whatever passes through it regardless of what its own output feeds.
+ */
+function attachAnalyser(entry) {
+  if (!ctx || !trackBus || entry.source || entry.failed || !entry.el) return;
+  try {
+    const source = ctx.createMediaElementSource(entry.el);
+    source.connect(trackBus);
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    // Kick/bass range: this is deliberately not a full-spectrum analyser, so a busy melody
+    // over a steady beat cannot mask the beat itself.
+    lowpass.frequency.value = 150;
+    source.connect(lowpass);
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0;
+    lowpass.connect(analyser);
+
+    entry.source = source;
+    entry.analyser = analyser;
+  } catch {
+    // Some browsers refuse a second MediaElementSource on the same element, or refuse under
+    // certain security/autoplay conditions. Detection quietly stays unavailable; every
+    // consumer already falls back to the counted clock when it is.
   }
 }
 
@@ -292,6 +352,87 @@ export function trackPosition() {
 export function hasTrack() {
   const entry = currentUrl ? tracks.get(currentUrl) : null;
   return Boolean(entry) && !entry?.failed;
+}
+
+/* ------------------------------------------------------------------ *
+ * Kick detection
+ *
+ * An energy-based onset detector: the classic "instant energy vs. a decaying local average"
+ * technique (after Frédéric Patin's beat-detection algorithm). It runs on the currently
+ * playing track's bass-band analyser, once per call, and needs nothing precomputed about the
+ * track — it works on anything with an audible kick, which is why it can serve five very
+ * different tempos and files without per-track tuning.
+ * ------------------------------------------------------------------ */
+
+/** How many recent energy samples make up the local average. ~0.7s at a 60Hz poll rate. */
+const KICK_HISTORY_SIZE = 43;
+/** Minimum real time between two detected kicks, so one transient cannot double-trigger. */
+const KICK_REFRACTORY_MS = 140;
+/** Below this instant energy, silence or near-silence never reads as a kick. */
+const KICK_FLOOR = 0.0006;
+
+/**
+ * Polls the currently playing track's bass energy and reports whether a kick just landed.
+ *
+ * Call this once per fixed step; the detector's own state (history, refractory timer) lives
+ * on the track's entry, so switching tracks starts a fresh, independently calibrated
+ * detector rather than inheriting whatever the previous track's energy levels looked like.
+ * @returns {{available: boolean, kick: boolean, strength: number}}
+ */
+export function pollKick() {
+  const entry = currentUrl ? tracks.get(currentUrl) : null;
+  if (!entry || !entry.analyser || !entry.el || entry.el.paused) {
+    return { available: false, kick: false, strength: 0 };
+  }
+
+  const analyser = entry.analyser;
+  if (!entry.timeBuffer) entry.timeBuffer = new Uint8Array(analyser.fftSize);
+  // TS's DOM lib is fussy about the exact ArrayBuffer subtype generic here; the runtime call
+  // is exactly what the API expects.
+  analyser.getByteTimeDomainData(/** @type {any} */ (entry.timeBuffer));
+
+  let sumSquares = 0;
+  for (let i = 0; i < entry.timeBuffer.length; i++) {
+    const sample = (entry.timeBuffer[i] - 128) / 128;
+    sumSquares += sample * sample;
+  }
+  const instant = sumSquares / entry.timeBuffer.length;
+
+  if (!entry.history) {
+    entry.history = new Float32Array(KICK_HISTORY_SIZE);
+    entry.historyIndex = 0;
+    entry.historyFilled = 0;
+    entry.lastKickTime = -Infinity;
+  }
+  const history = entry.history;
+  const filled = entry.historyFilled ?? 0;
+
+  let sum = 0;
+  for (let i = 0; i < filled; i++) sum += history[i];
+  const average = filled > 0 ? sum / filled : 0;
+
+  let varianceSum = 0;
+  for (let i = 0; i < filled; i++) varianceSum += (history[i] - average) ** 2;
+  const variance = filled > 0 ? varianceSum / filled : 0;
+
+  // Louder, more dynamic recent audio raises the bar, so a wall of sustained noise cannot
+  // read as a continuous string of kicks. Coefficients from Patin's published formula.
+  const sensitivity = clamp(-0.0025714 * variance * 100000 + 1.5142857, 1.05, 2.5);
+  const threshold = average * sensitivity;
+
+  const nowMs = (entry.el.currentTime || 0) * 1000;
+  const sinceLastKick = nowMs - (entry.lastKickTime ?? -Infinity);
+  const ready = filled >= KICK_HISTORY_SIZE;
+  const kick =
+    ready && instant > threshold && instant > KICK_FLOOR && sinceLastKick > KICK_REFRACTORY_MS;
+
+  if (kick) entry.lastKickTime = nowMs;
+
+  history[entry.historyIndex ?? 0] = instant;
+  entry.historyIndex = ((entry.historyIndex ?? 0) + 1) % KICK_HISTORY_SIZE;
+  entry.historyFilled = Math.min(KICK_HISTORY_SIZE, filled + 1);
+
+  return { available: true, kick, strength: threshold > 0 ? instant / threshold : 0 };
 }
 
 /* ------------------------------------------------------------------ *

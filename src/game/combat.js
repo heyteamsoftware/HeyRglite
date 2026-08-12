@@ -228,7 +228,16 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
     damage = enemy.health + enemy.shield + 1;
   }
 
-  const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY);
+  // Whether this hit is about to empty the room. Checked before the kill, since the pool's
+  // count only drops once damageEnemy() actually removes the enemy.
+  const room = run.room;
+  const finisher = Boolean(
+    room &&
+      (room.type === "combat" || room.type === "elite") &&
+      room.state === "fighting" &&
+      enemies.count === 1,
+  );
+  const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY, finisher);
 
   // Run telemetry, shown on the death screen and used by the QA simulator to tell
   // "never hit it" apart from "could not kill it".

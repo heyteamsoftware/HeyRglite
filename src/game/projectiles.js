@@ -216,3 +216,8 @@ export function clearProjectiles() {
   playerShots.clear();
   enemyShots.clear();
 }
+
+/** Clears enemy fire only. Used when a room's last enemy dies, leaving nothing to dodge. */
+export function clearEnemyShots() {
+  enemyShots.clear();
+}

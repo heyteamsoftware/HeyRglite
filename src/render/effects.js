@@ -44,6 +44,42 @@ let shakeY = 0;
 let hitstop = 0;
 let settings = { screenshake: true };
 
+/**
+ * Ripples through the floor grid when the player is hit. Kept as its own small list rather
+ * than the general particle pool, because it is drawn as part of the *background* — inside
+ * the arena's clip, under the grid's own brightness pass — not on top of the fight like a
+ * spark or a shard.
+ * @type {{x:number, y:number, age:number}[]}
+ */
+const hitRipples = [];
+const MAX_HIT_RIPPLES = 3;
+const HIT_RIPPLE_LIFE = 0.55;
+
+/** @param {number} x @param {number} y */
+export function addHitRipple(x, y) {
+  if (hitRipples.length >= MAX_HIT_RIPPLES) hitRipples.shift();
+  hitRipples.push({ x, y, age: 0 });
+}
+
+/**
+ * Draws the active hit ripples. Called from the scene's background pass, not from
+ * drawEffects(), so it renders under the fight rather than over it.
+ * @param {CanvasRenderingContext2D} ctx
+ */
+export function drawHitRipples(ctx) {
+  for (const r of hitRipples) {
+    const t = r.age / HIT_RIPPLE_LIFE;
+    const radius = 18 + t * 210;
+    const alpha = (1 - t) * 0.4;
+    if (alpha <= 0.01) continue;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, radius, 0, TAU);
+    ctx.strokeStyle = `rgba(255, 70, 70, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+}
+
 /** @param {{screenshake?:boolean}} next */
 export function setEffectSettings(next) {
   settings = { ...settings, ...next };
@@ -143,6 +179,11 @@ export function updateEffects(dt) {
     i++;
   }
 
+  for (let i = hitRipples.length - 1; i >= 0; i--) {
+    hitRipples[i].age += dt;
+    if (hitRipples[i].age > HIT_RIPPLE_LIFE) hitRipples.splice(i, 1);
+  }
+
   for (let i = damageNumbers.length - 1; i >= 0; i--) {
     const n = damageNumbers[i];
     n.life -= dt;
@@ -234,6 +275,7 @@ export function drawLowHealthVignette(ctx, ratio) {
 export function clearEffects() {
   particles.clear();
   damageNumbers.length = 0;
+  hitRipples.length = 0;
   shake = 0;
   hitstop = 0;
 }

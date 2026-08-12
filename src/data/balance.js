@@ -35,8 +35,15 @@ export const ROOM = {
 /**
  * The soundtrack, and the tempo the whole game is timed against.
  *
- * `bpm` must match the track. It is not measured at runtime: the tempo is a known constant,
+ * `bpm` must match its file. It is not measured at runtime: the tempo is a known constant,
  * so it is declared here and counted, which is both cheaper and exact.
+ *
+ * The track is chosen by **room type**, not by floor: what a room asks of the player — a
+ * decision, a fight, a swarm, a boss — is what its music should match, on every floor.
+ * Difficulty still climbs with depth through enemy stats and wave size; the soundtrack tells
+ * the player what *kind* of room they are in, consistently, floor after floor.
+ *
+ * Files live in public/audio/, which Vite copies verbatim into the Android assets.
  */
 export const MUSIC = {
   /** Used before a track is playing, and by the headless simulator. */
@@ -45,41 +52,29 @@ export const MUSIC = {
   /** Playback volume, separate from the synthesised sound effects. */
   volume: 0.55,
 
-  /**
-   * One track per floor, getting faster as the run gets deeper. The tempo is declared here
-   * rather than measured, and it must match the file: everything in the game is timed
-   * against it.
-   *
-   * Files live in public/audio/, which Vite copies verbatim into the Android assets.
-   */
-  floorTracks: [
+  /** The very first room of the run, and only that one. Picked at random between the two. */
+  openingTracks: [
     { bpm: 60, url: "audio/60bpm_1.mp3" },
-    { bpm: 70, url: "audio/70bpm_1.mp3" },
-    { bpm: 100, url: "audio/100bpm_1.mp3" },
-    { bpm: 170, url: "audio/170bpm_1.mp3" },
-    // Floor 5 reuses the fastest floor track until it gets one of its own.
-    { bpm: 170, url: "audio/170bpm_1.mp3" },
+    { bpm: 60, url: "audio/60bpm_2.mp3" },
   ],
+
+  /** Treasure, shop, altar and rest rooms: no fight, a decision to make. */
+  pedestalTrack: { bpm: 10, url: "audio/10bpm_1.mp3" },
+
+  /** Elite rooms. */
+  eliteTrack: { bpm: 70, url: "audio/70bpm_1.mp3" },
 
   /** Every boss room, on every floor. The tempo jump is the announcement. */
   bossTrack: { bpm: 200, url: "audio/200bpm_boss.mp3" },
-};
 
-/**
- * The track a room should be playing.
- *
- * Deliberately a pure function over data, with no audio involved, because the tempo is part
- * of the *simulation*: enemy movement and firing are timed against it. The headless QA
- * simulator calls this too, so it exercises floor five at 170 BPM and a boss at 200 rather
- * than testing every floor at the opening tempo.
- * @param {number} floorIndex 1-based
- * @param {boolean} isBoss
- */
-export function trackForRoom(floorIndex, isBoss) {
-  if (isBoss) return MUSIC.bossTrack;
-  const index = Math.min(Math.max(floorIndex, 1), MUSIC.floorTracks.length) - 1;
-  return MUSIC.floorTracks[index];
-}
+  /** Regular combat rooms draw one of these at random, each time. */
+  combatTracks: [
+    { bpm: 100, url: "audio/100bpm_1.mp3" },
+    { bpm: 170, url: "audio/170bpm_2.mp3" },
+    { bpm: 170, url: "audio/170bpm_1.mp3" },
+    { bpm: 170, url: "audio/170bpm_3.mp3" },
+  ],
+};
 
 export const COLORS = {
   background: "#05060a",

@@ -30,7 +30,7 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal'
+ * @param {string} kind 'gold' | 'heal' | 'ability'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -105,10 +105,14 @@ export function updatePickups(run, dt) {
 function collect(run, p) {
   if (p.kind === "gold") {
     run.gold += Math.round(p.value * run.player.stats.goldMultiplier);
-  } else {
+  } else if (p.kind === "heal") {
     const healed = Math.min(p.value, run.player.stats.maxHealth - run.player.health);
     run.player.health += healed;
     emit(EVENTS.HEAL, { amount: healed });
+  } else if (p.kind === "ability") {
+    // Reaching for the orb is the moment; what it grants is decided by whoever is
+    // listening for this event, not by the pickup system itself.
+    emit(EVENTS.ABILITY_ORB, {});
   }
   emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });
 }
