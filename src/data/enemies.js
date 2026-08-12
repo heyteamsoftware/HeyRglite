@@ -22,7 +22,9 @@
  * @property {number} [bulletSpeed]
  * @property {number} [bulletDamage]
  * @property {number} [telegraph]    seconds of wind-up before a dangerous move
- * @property {string} [shape]        'square' | 'triangle' | 'diamond' | 'hexagon' | 'cross'
+ * @property {string} [shape]        'triangle' | 'diamond' | 'pentagon' | 'hexagon' | 'cross'
+ *   The player is the only square in the game — every enemy shape is deliberately something
+ *   else, so the silhouette alone always says "not you" before colour or size do.
  * @property {number} [armorArc]     frontal armour half-angle in radians; hits inside it are reduced
  * @property {string} [spawns]       enemy id produced on death or over time
  * @property {number} [spawnCount]
@@ -39,6 +41,7 @@ export const ENEMIES = [
     contactDamage: 8,
     size: 8,
     color: "#ff6b3d",
+    shape: "pentagon",
   },
   {
     id: "darter",
@@ -48,6 +51,7 @@ export const ENEMIES = [
     contactDamage: 6,
     size: 6,
     color: "#ff9a5c",
+    shape: "triangle",
   },
   {
     id: "shooter",
@@ -61,6 +65,7 @@ export const ENEMIES = [
     fireRate: 0.8,
     bulletSpeed: 175,
     bulletDamage: 7,
+    shape: "diamond",
   },
   {
     id: "charger",
@@ -144,7 +149,7 @@ export const ENEMIES = [
     size: 9,
     color: "#5dffa0",
     auraRadius: 105,
-    shape: "hexagon",
+    shape: "pentagon",
   },
   {
     id: "swarmling",
@@ -154,7 +159,7 @@ export const ENEMIES = [
     contactDamage: 4,
     size: 4,
     color: "#ffd35c",
-    shape: "square",
+    shape: "triangle",
   },
   {
     id: "orbiter",
@@ -168,7 +173,7 @@ export const ENEMIES = [
     fireRate: 0.55,
     bulletSpeed: 165,
     bulletDamage: 6,
-    shape: "triangle",
+    shape: "hexagon",
   },
   {
     id: "shielder",

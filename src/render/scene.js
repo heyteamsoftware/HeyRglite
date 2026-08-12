@@ -6,7 +6,7 @@
  */
 
 import { viewport } from "../core/viewport.js";
-import { input } from "../core/input.js";
+import { input, joystickHome, joystickRadius } from "../core/input.js";
 import { lerp, clamp } from "../core/math.js";
 
 /** How far the dasher's wind-up preview line reaches. Matches its actual travel distance. */
@@ -183,11 +183,17 @@ function drawDoorPlate(ctx, door, width, thickness) {
 
 /** The floating joystick, drawn only while a finger is down. */
 function drawJoystick(ctx) {
-  if (!input.active) return;
-  ring(ctx, input.originX, input.originY, input.radius, "rgba(77, 226, 255, 0.16)", 2);
-  const knobX = input.originX + input.x * input.radius * input.magnitude;
-  const knobY = input.originY + input.y * input.radius * input.magnitude;
-  ring(ctx, knobX, knobY, input.radius * 0.28, "rgba(77, 226, 255, 0.36)", 2);
+  // Drawn at all times, at its one fixed home, so the thumb has something to return to
+  // instead of a stick that only exists once it has already been touched.
+  const home = joystickHome();
+  const radius = joystickRadius();
+  const pressed = input.active;
+
+  ring(ctx, home.x, home.y, radius, `rgba(77, 226, 255, ${pressed ? 0.18 : 0.08})`, 2);
+
+  const knobX = pressed ? home.x + input.x * radius * input.magnitude : home.x;
+  const knobY = pressed ? home.y + input.y * radius * input.magnitude : home.y;
+  ring(ctx, knobX, knobY, radius * 0.28, `rgba(77, 226, 255, ${pressed ? 0.36 : 0.14})`, 2);
 }
 
 /**

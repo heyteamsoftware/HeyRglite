@@ -51,6 +51,25 @@ function vibrate(pattern) {
   }
 }
 
+/** Last-fired timestamp per throttle key, so a burst of the same event buzzes once, not N times. */
+const lastVibrateAt = new Map();
+
+/**
+ * Vibrates, but skips the call if the same key fired too recently. Built for events that can
+ * legitimately happen several times in one frame — a magnet sweep collecting a handful of
+ * coins at once should not stack into a continuous rattle.
+ * @param {string} key
+ * @param {number|number[]} pattern
+ * @param {number} minGapMs
+ */
+function vibrateThrottled(key, pattern, minGapMs) {
+  const now = performance.now();
+  const last = lastVibrateAt.get(key) ?? -Infinity;
+  if (now - last < minGapMs) return;
+  lastVibrateAt.set(key, now);
+  vibrate(pattern);
+}
+
 /**
  * Subscribes all feedback. Call once per run, after createRun() has cleared listeners.
  * @param {import('./run.js').Run} run
@@ -81,13 +100,14 @@ export function attachFeedback(run) {
   on(EVENTS.KILL, ({ x, y, color, size, finisher }) => {
     if (finisher) {
       // The kill that clears the room is its punctuation mark, not just one more death in
-      // the middle of a wave: a bigger burst, a bright flash ring, and a proper shake.
+      // the middle of a wave: a bigger burst, a bright flash ring, a real reverb tail on the
+      // explosion, and a haptic thump to match.
       fragment(x, y, color ?? COLORS.hostile, (size ?? 8) * 1.8);
       burst(x, y, 26, "#fff3c4", { speed: 220, size: 3.4, life: 0.55 });
       shockwave(x, y, 70, color ?? COLORS.hostile);
-      sfx.kill();
-      sfx.pickup();
+      sfx.finisherBoom();
       addShake(5);
+      vibrate([25, 40, 70]);
       return;
     }
     fragment(x, y, color ?? COLORS.hostile, size ?? 8);
@@ -120,8 +140,12 @@ export function attachFeedback(run) {
 
   on(EVENTS.PICKUP, ({ kind, x, y }) => {
     if (kind === "gold") {
-      sfx.pickup();
+      sfx.coin();
       burst(x, y, 4, "#ffd35c", { speed: 60, size: 1.6, life: 0.25 });
+      // A very short, soft tick. Gold is by far the most frequent pickup in the game — a
+      // magnet sweep can collect several in one step — so this is throttled to a light dust
+      // of feedback rather than a buzz that stacks with every coin.
+      vibrateThrottled("coin", 6, 90);
     } else if (kind === "ability") {
       // Bigger and redder than a coin pickup: this is the moment that earns the choice
       // screen appearing next, not a routine collection.

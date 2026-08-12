@@ -154,7 +154,10 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
   e.bulletSpeed = data.bulletSpeed ?? 0;
   e.bulletDamage = data.bulletDamage ?? 0;
   e.telegraph = data.telegraph ?? 0;
-  e.shape = data.shape ?? "square";
+  // The player is the only square in the game. An enemy added without a `shape` falls back
+  // to pentagon rather than the drawing code's own default, so forgetting to set one cannot
+  // silently produce another square.
+  e.shape = data.shape ?? "pentagon";
   e.armorArc = data.armorArc ?? 0;
   e.spawns = data.spawns ?? "";
   e.spawnCount = data.spawnCount ?? 0;

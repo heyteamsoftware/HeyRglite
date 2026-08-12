@@ -21,6 +21,11 @@ let musicBus = null;
 /** Where soundtrack playback is routed once a track has been tapped for kick detection. */
 /** @type {GainNode|null} */
 let trackBus = null;
+/** Convolution reverb, fed by a synthetic impulse response — no audio files, same as everything else here. */
+/** @type {ConvolverNode|null} */
+let reverb = null;
+/** @type {GainNode|null} */
+let reverbSend = null;
 
 let enabled = { sound: true, music: true };
 
@@ -50,6 +55,17 @@ export function initAudio() {
     trackBus = ctx.createGain();
     trackBus.gain.value = 1;
     trackBus.connect(master);
+
+    // A reverb tail, generated rather than loaded: the impulse response is exponentially
+    // decaying stereo noise, the standard way to build an algorithmic reverb with nothing
+    // but the Web Audio API. Used sparingly — only the room-clearing kill sends to it — so it
+    // reads as a deliberate flourish rather than a wash over every sound.
+    reverb = ctx.createConvolver();
+    reverb.buffer = createImpulseResponse(ctx, 1.6, 2.6);
+    reverbSend = ctx.createGain();
+    reverbSend.gain.value = 0.6;
+    reverb.connect(reverbSend);
+    reverbSend.connect(master);
 
     // Any track element created before the context existed (preloadTrack() runs at boot,
     // well before the player's first gesture) still needs its analyser wired up now.
@@ -125,10 +141,27 @@ function tone({
 }
 
 /**
- * Filtered noise burst, for impacts and explosions.
- * @param {{duration?:number, gain?:number, cutoff?:number, sweepTo?:number}} spec
+ * Generates a synthetic impulse response for the convolution reverb: exponentially decaying
+ * stereo noise, the textbook way to build an algorithmic reverb without a recorded sample.
+ * @param {AudioContext} context @param {number} duration seconds @param {number} decay
  */
-function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0 }) {
+function createImpulseResponse(context, duration, decay) {
+  const length = Math.floor(context.sampleRate * duration);
+  const buffer = context.createBuffer(2, length, context.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    }
+  }
+  return buffer;
+}
+
+/**
+ * Filtered noise burst, for impacts and explosions.
+ * @param {{duration?:number, gain?:number, cutoff?:number, sweepTo?:number, reverbAmount?:number}} spec
+ */
+function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0, reverbAmount = 0 }) {
   if (!ctx || !sfxBus) return;
   try {
     const now = ctx.currentTime;
@@ -152,6 +185,16 @@ function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0 }) {
     source.connect(filter);
     filter.connect(env);
     env.connect(sfxBus);
+
+    // An optional send to the reverb tail, in parallel with the dry signal above — the
+    // explosion is heard twice: once close and sharp, once as a decaying wash a beat behind.
+    if (reverbAmount > 0 && reverb) {
+      const wet = ctx.createGain();
+      wet.gain.value = reverbAmount;
+      env.connect(wet);
+      wet.connect(reverb);
+    }
+
     source.start(now);
   } catch {
     // Ignored on purpose.
@@ -166,15 +209,25 @@ export const sfx = {
   // Shoot, hit, kill and pickup are the four sounds that fire the most per minute by a wide
   // margin — often dozens of times in a few seconds during a busy wave. Kept quiet on
   // purpose: at the original gains they piled up into a wash of noise well before anything
-  // else in the mix did.
-  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.032 }),
+  // else in the mix did. Shoot specifically needs to stay a *constant, audible texture*
+  // through the run rather than fade into inaudibility — soft, not silent.
+  shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.05 }),
   hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.05 }),
   crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.12 }),
   kill: () => noise({ duration: 0.1, gain: 0.06, cutoff: 2400, sweepTo: 300 }),
   hurt: () => tone({ type: "sawtooth", freq: 200, freqTo: 70, duration: 0.22, gain: 0.22 }),
   dodge: () => tone({ type: "sine", freq: 900, freqTo: 1500, duration: 0.1, gain: 0.1 }),
   explosion: () => noise({ duration: 0.4, gain: 0.3, cutoff: 900, sweepTo: 120 }),
+  // The room-clearing kill: a punchier core hit plus a real convolution-reverb tail, so the
+  // last enemy of a fight sounds like it detonated in the space, not just another kill noise.
+  finisherBoom: () => {
+    noise({ duration: 0.16, gain: 0.22, cutoff: 2200, sweepTo: 200, reverbAmount: 0.85 });
+    noise({ duration: 0.5, gain: 0.14, cutoff: 700, sweepTo: 90, reverbAmount: 0.7 });
+  },
   pickup: () => tone({ type: "sine", freq: 880, freqTo: 1320, duration: 0.06, gain: 0.06 }),
+  // A softer, lower cousin of pickup — gold is the single most frequent collectible in the
+  // game, so it stays deliberately understated next to the ability orb's brighter chime.
+  coin: () => tone({ type: "sine", freq: 720, freqTo: 980, duration: 0.045, gain: 0.035 }),
   heal: () => tone({ type: "sine", freq: 520, freqTo: 780, duration: 0.25, gain: 0.14 }),
   door: () => tone({ type: "sine", freq: 180, freqTo: 90, duration: 0.35, gain: 0.16 }),
   upgrade: () => {

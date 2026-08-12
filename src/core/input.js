@@ -1,16 +1,23 @@
 /**
- * One-finger input: a floating joystick built on Pointer Events, so the same code drives a
- * finger on Android and a mouse in the desktop browser during development.
+ * One-finger input: a fixed-position joystick built on Pointer Events, so the same code
+ * drives a finger on Android and a mouse in the desktop browser during development.
  *
- * The player touches anywhere; that point becomes the origin. The drag vector, normalised
- * against a radius measured in physical pixels, gives direction and magnitude. Dragging past
- * the radius makes the origin follow the finger so control is never lost.
+ * The stick's base sits at a fixed spot near the bottom-centre of the screen and is drawn
+ * there at all times, pressed or not — it does not spawn wherever the finger first lands.
+ * The player can still touch anywhere on screen to drive it (dragging from across the screen
+ * still works, so reachability never suffers), but the vector is always measured from that
+ * one fixed point. The intent is a home position the thumb learns to return to, the same way
+ * a physical controller's stick never moves.
  */
 
-import { toLogicalPoint, logicalPerCssPixel } from "./viewport.js";
+import { toLogicalPoint, logicalPerCssPixel, viewport } from "./viewport.js";
 
 /** Joystick radius in CSS pixels, so it feels the same on every screen density. */
 const RADIUS_CSS_PX = 55;
+/** Clearance below the stick's base, in CSS pixels, so it never crowds the screen edge. */
+const BOTTOM_MARGIN_CSS_PX = 92;
+/** A real finger move, in CSS pixels, below which a press still counts as a tap. */
+const TAP_MOVE_THRESHOLD_CSS_PX = 14;
 /** Below this magnitude the player counts as standing still (and therefore shooting). */
 export const DEAD_ZONE = 0.18;
 
@@ -22,10 +29,10 @@ export const input = {
   y: 0,
   /** Magnitude of the stick, 0..1. */
   magnitude: 0,
-  /** Joystick origin in logical units, for rendering. */
+  /** The stick's fixed base, in logical units. Recomputed each frame; never moves with a touch. */
   originX: 0,
   originY: 0,
-  /** Current finger position in logical units, for rendering. */
+  /** Current finger position in logical units, for rendering the knob. */
   pointerX: 0,
   pointerY: 0,
   /** Radius in logical units, recomputed per event so it survives a resize. */
@@ -37,7 +44,30 @@ const tapHandlers = [];
 /** Pointer that owns the joystick. Extra fingers are ignored: the game is one-finger. */
 let activePointerId = /** @type {number|null} */ (null);
 let pressStartTime = 0;
+/** Where the finger actually went down, for tap-vs-drag detection — independent of the
+ *  stick's fixed origin, since a tap far from the stick (e.g. the pause button) must never
+ *  read as a drag just because it is nowhere near the base. */
+let pressStartX = 0;
+let pressStartY = 0;
 let pressMoved = false;
+
+/**
+ * The stick's radius in logical units, right now. Used for rendering, so the base is drawn
+ * at the correct size even before the first touch, when `input.radius` still holds its
+ * placeholder value.
+ */
+export function joystickRadius() {
+  return RADIUS_CSS_PX * logicalPerCssPixel();
+}
+
+/** The stick's fixed home position, in logical units. Safe-area aware. */
+export function joystickHome() {
+  const safe = viewport.safe;
+  return {
+    x: viewport.width / 2,
+    y: viewport.height - safe.bottom - BOTTOM_MARGIN_CSS_PX * logicalPerCssPixel(),
+  };
+}
 
 /**
  * Registers a tap handler. Return true to consume the tap (and suppress the joystick).
@@ -67,15 +97,17 @@ function handleDown(e) {
   pressMoved = false;
 
   const p = toLogicalPoint(e.clientX, e.clientY);
+  const home = joystickHome();
   input.radius = RADIUS_CSS_PX * logicalPerCssPixel();
   input.active = true;
-  input.originX = p.x;
-  input.originY = p.y;
+  input.originX = home.x;
+  input.originY = home.y;
   input.pointerX = p.x;
   input.pointerY = p.y;
-  input.x = 0;
-  input.y = 0;
-  input.magnitude = 0;
+  pressStartX = p.x;
+  pressStartY = p.y;
+
+  updateVector(p.x, p.y);
 }
 
 /** @param {PointerEvent} e */
@@ -87,31 +119,31 @@ function handleMove(e) {
   input.pointerX = p.x;
   input.pointerY = p.y;
 
-  let dx = p.x - input.originX;
-  let dy = p.y - input.originY;
+  const movedFromStart = Math.hypot(p.x - pressStartX, p.y - pressStartY);
+  if (movedFromStart > TAP_MOVE_THRESHOLD_CSS_PX * logicalPerCssPixel()) pressMoved = true;
+
+  updateVector(p.x, p.y);
+}
+
+/**
+ * Recomputes direction and magnitude from the fixed origin to a point. The origin never
+ * moves, so unlike a floating stick there is nothing to "pull" — dragging past the radius
+ * simply pins the magnitude at 1 while the direction keeps tracking the finger.
+ * @param {number} px @param {number} py
+ */
+function updateVector(px, py) {
+  const dx = px - input.originX;
+  const dy = py - input.originY;
   const distance = Math.hypot(dx, dy);
 
-  if (distance > input.radius * 0.25) pressMoved = true;
-
-  if (distance > input.radius && distance > 0) {
-    // Drag past the edge: pull the origin along so the stick stays under the finger.
-    const pull = distance - input.radius;
-    input.originX += (dx / distance) * pull;
-    input.originY += (dy / distance) * pull;
-    dx = p.x - input.originX;
-    dy = p.y - input.originY;
-  }
-
-  const magnitude = Math.min(1, Math.hypot(dx, dy) / input.radius);
-  if (magnitude > 0) {
-    const length = Math.hypot(dx, dy) || 1;
-    input.x = dx / length;
-    input.y = dy / length;
+  if (distance > 0) {
+    input.x = dx / distance;
+    input.y = dy / distance;
   } else {
     input.x = 0;
     input.y = 0;
   }
-  input.magnitude = magnitude;
+  input.magnitude = Math.min(1, distance / input.radius);
 }
 
 /** @param {PointerEvent} e */

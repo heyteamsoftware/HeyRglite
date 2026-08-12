@@ -52,7 +52,12 @@ export const MUSIC = {
   /** Playback volume, separate from the synthesised sound effects. */
   volume: 0.55,
 
-  /** The very first room of the run, and only that one. Picked at random between the two. */
+  /**
+   * The menu and the run's opening room. Index 0 is the one actually used — it starts
+   * playing on the title screen's first touch, before any run exists, so the opening room
+   * has to agree with that same choice rather than roll its own (see pickRoomTrack()).
+   * Index 1 is kept in reserve for a future use that wants a second calm track.
+   */
   openingTracks: [
     { bpm: 60, url: "audio/60bpm_1.mp3" },
     { bpm: 60, url: "audio/60bpm_2.mp3" },

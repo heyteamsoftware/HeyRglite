@@ -219,12 +219,22 @@ function startRun() {
   mode = "playing";
   lastBossPhase = 0;
   musicSilenceTimer = 0;
+  roomSilenced = false;
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();
+  });
+  // A cleared fight goes quiet — no music while looting and deciding — and only picks back
+  // up once the player has actually walked into the next room.
+  on(EVENTS.CLEAR_ROOM, () => {
+    roomSilenced = true;
+    pauseTrack();
+  });
+  on(EVENTS.ENTER_ROOM, () => {
+    roomSilenced = false;
   });
   attachFeedback(run);
   // Lets the beat clock phase-lock to the real music. Absent in the simulator by design.
@@ -359,6 +369,8 @@ let lastBossPhase = 0;
 const FLOOR_CLEAR_SILENCE = 1.1;
 /** Counts down from FLOOR_CLEAR_SILENCE; music stays off while this is positive. */
 let musicSilenceTimer = 0;
+/** True from a room's last kill until the player walks into the next room. Music stays off. */
+let roomSilenced = false;
 
 /**
  * Switches to a track and tells the beat clock its tempo.
@@ -416,12 +428,12 @@ function update(dt) {
   updateRun(run, dt);
 
   const boss = run.room?.boss;
-  // A cleared floor gets a beat of real silence before its next track picks up — long enough
-  // to register as a deliberate pause marking real progress, not just another room changing
-  // tracks. Both the real soundtrack and the procedural fallback are held off while it runs.
-  if (musicSilenceTimer > 0) {
-    musicSilenceTimer -= dt;
-  } else {
+  // Two independent reasons music can be held off: a cleared floor gets a fixed beat of
+  // silence before its next track picks up, and a cleared room stays quiet — no fixed
+  // duration, just quiet — until the player actually walks into the next one. Both the real
+  // soundtrack and the procedural fallback are held off while either is active.
+  if (musicSilenceTimer > 0) musicSilenceTimer -= dt;
+  if (musicSilenceTimer <= 0 && !roomSilenced) {
     // Cheap to call every step: it only does work when the wanted track actually changes.
     syncMusicToRoom(run);
     updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);

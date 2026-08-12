@@ -72,6 +72,9 @@ export function drawShape(ctx, shape, x, y, size, color, rotation = 0) {
     case "diamond":
       polygon(ctx, x, y, size * 1.3, 4, color, rotation + Math.PI / 4);
       break;
+    case "pentagon":
+      polygon(ctx, x, y, size * 1.2, 5, color, rotation - Math.PI / 2);
+      break;
     case "hexagon":
       polygon(ctx, x, y, size * 1.15, 6, color, rotation);
       break;
