@@ -550,7 +550,15 @@ function drawEnemies(ctx, alpha) {
     // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
     // on its own travelled speed instead of snapping to face the player like every other shape.
     const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
-    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
+    // A promoted trio squad reads its extra speed and bullet-dodging as a faint glow, so the
+    // added threat is visible before the player is caught by it.
+    if (e.squadId !== 0 && e.squadSize === 3) {
+      withGlow(ctx, `${e.color}aa`, 12, () => {
+        drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
+      });
+    } else {
+      drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
+    }
 
     // A granted shield has to be visible, or killing the shielder first makes no sense.
     if (e.shield > 0) {

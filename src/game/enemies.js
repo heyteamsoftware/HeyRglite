@@ -11,7 +11,7 @@ import { rhythm, timeToBeat, quantiseToBeats } from "../core/rhythm.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
-import { enemyShots, fire } from "./projectiles.js";
+import { enemyShots, fire, playerShots } from "./projectiles.js";
 
 /** Beats per full lateral sway cycle for the keepDistance weave. */
 const STRAFE_CYCLE_BEATS = 2;
@@ -37,9 +37,16 @@ const FLANK_SPIN_PER_UNIT_SPEED = 0.045;
  */
 const SQUAD_SEEK_RADIUS = 240;
 const SQUAD_JOIN_RADIUS = 30;
-const SQUAD_SIZES = [3, 5];
+/** Squads cap at a pair — unless a third happens to join, which promotes it into a trio. */
+const SQUAD_SIZES = [2, 3];
 /** Spacing between formation ranks, in units of the follower's own size. */
 const SQUAD_RANK_SPACING = 2.4;
+/** A trio moves faster and actively dodges incoming player fire — the reward for forming one. */
+const TRIO_SPEED_MULTIPLIER = 1.5;
+/** How far ahead a trio member looks for an incoming player shot to dodge. */
+const TRIO_DODGE_RADIUS = 70;
+/** How hard a trio steers sideways away from a shot it is about to dodge. */
+const TRIO_DODGE_STRENGTH = 1.2;
 let squadSizeCursor = 0;
 let nextSquadId = 1;
 
@@ -704,42 +711,86 @@ function findSquadLeader(squadId) {
  * converging on the same point from different angles.
  */
 function squadChase(e, target, dt) {
+  // A trio — the rarer, promoted case of a squad a third enemy happened to join — moves
+  // faster than a plain pair and actively dodges incoming player fire, which is also its
+  // tell: the renderer gives it a faint glow so the extra threat reads before it is felt.
+  const isTrio = e.squadSize === 3;
+  const speedMultiplier = isTrio ? TRIO_SPEED_MULTIPLIER : 1;
+
+  let targetX;
+  let targetY;
+  let facing;
+
   if (e.squadSlot === 0) {
-    plainChase(e, target, dt);
-    return;
+    targetX = target.x;
+    targetY = target.y;
+    facing = Math.atan2(target.y - e.y, target.x - e.x);
+  } else {
+    const leader = findSquadLeader(e.squadId);
+    if (!leader) {
+      // The leader died. Rather than leave the rest of the squad waiting on a formation
+      // point that no longer exists, the squad simply dissolves and everyone reverts to
+      // chasing directly — which is exactly what a lone chaser already does.
+      e.squadId = 0;
+      e.squadSize = 0;
+      e.squadSlot = 0;
+      plainChase(e, target, dt);
+      return;
+    }
+
+    facing = leader.facing;
+    const side = e.squadSlot % 2 === 0 ? 1 : -1;
+    const rank = Math.ceil(e.squadSlot / 2);
+    const spread = e.size * SQUAD_RANK_SPACING;
+    targetX = leader.x - Math.cos(facing) * rank * spread + Math.cos(facing + Math.PI / 2) * side * rank * spread * 0.8;
+    targetY = leader.y - Math.sin(facing) * rank * spread + Math.sin(facing + Math.PI / 2) * side * rank * spread * 0.8;
   }
 
-  const leader = findSquadLeader(e.squadId);
-  if (!leader) {
-    // The leader died. Rather than leave the rest of the squad waiting on a formation point
-    // that no longer exists, the squad simply dissolves and everyone reverts to chasing
-    // directly — which is exactly what a lone chaser already does.
-    e.squadId = 0;
-    e.squadSize = 0;
-    e.squadSlot = 0;
-    plainChase(e, target, dt);
-    return;
+  let dx = targetX - e.x;
+  let dy = targetY - e.y;
+
+  if (isTrio) {
+    const dodge = trioDodgeVector(e);
+    dx += dodge.x * TRIO_DODGE_STRENGTH * 60;
+    dy += dodge.y * TRIO_DODGE_STRENGTH * 60;
   }
 
-  const facing = leader.facing;
-  const side = e.squadSlot % 2 === 0 ? 1 : -1;
-  const rank = Math.ceil(e.squadSlot / 2);
-  const spread = e.size * SQUAD_RANK_SPACING;
-  const behindX = -Math.cos(facing) * rank * spread;
-  const behindY = -Math.sin(facing) * rank * spread;
-  const sideX = Math.cos(facing + Math.PI / 2) * side * rank * spread * 0.8;
-  const sideY = Math.sin(facing + Math.PI / 2) * side * rank * spread * 0.8;
-  const targetX = leader.x + behindX + sideX;
-  const targetY = leader.y + behindY + sideY;
-
-  const dx = targetX - e.x;
-  const dy = targetY - e.y;
   const distance = Math.hypot(dx, dy) || 1;
-  e.vx = (dx / distance) * e.speed;
-  e.vy = (dy / distance) * e.speed;
+  e.vx = (dx / distance) * e.speed * speedMultiplier;
+  e.vy = (dy / distance) * e.speed * speedMultiplier;
   e.x += e.vx * dt;
   e.y += e.vy * dt;
   e.facing = facing;
+}
+
+/**
+ * A weighted repulsion away from any player shot that is actually heading toward this enemy
+ * and close enough to matter — not a true trajectory solve, just enough to read as "flinching
+ * out of the way" rather than walking straight through incoming fire.
+ * @param {Enemy} e
+ */
+function trioDodgeVector(e) {
+  let ax = 0;
+  let ay = 0;
+  const items = playerShots.items;
+  for (let i = 0; i < playerShots.count; i++) {
+    const s = items[i];
+    const dx = e.x - s.x;
+    const dy = e.y - s.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > TRIO_DODGE_RADIUS * TRIO_DODGE_RADIUS || distSq < 1) continue;
+
+    const dist = Math.sqrt(distSq);
+    const shotSpeed = Math.hypot(s.vx, s.vy) || 1;
+    // How directly the shot's own velocity points at this enemy, in [-1, 1].
+    const approach = (s.vx * -dx + s.vy * -dy) / (shotSpeed * dist);
+    if (approach <= 0.2) continue;
+
+    const weight = (1 - dist / TRIO_DODGE_RADIUS) * approach;
+    ax += (dx / dist) * weight;
+    ay += (dy / dist) * weight;
+  }
+  return { x: ax, y: ay };
 }
 
 /**
@@ -1163,8 +1214,10 @@ export function updateDashers(target, floorIndex, rng, dt) {
   for (let i = 0; i < enemies.count; i++) {
     const e = items[i];
     // Immobile archetypes (turrets) have nothing to gain from a dash that is, by definition,
-    // movement.
-    if (!e.dashPhase && e.speed > 0) eligible.push(e);
+    // movement. A squadded enemy is excluded too: it already has its own coordinated
+    // movement — flying in formation with its squad-mates — and a dash would just yank it
+    // out of that formation.
+    if (!e.dashPhase && e.speed > 0 && e.squadId === 0) eligible.push(e);
   }
   if (eligible.length === 0) return;
 
