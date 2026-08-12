@@ -501,7 +501,9 @@ const BEHAVIORS = {
     // The mini-turbo: a brief burst every so often, staggered per slot.
     const turboPhase = (e.spiralAngle * 0.9 + e.groupSlot * 1.7) % 1.6;
     e.turboActive = turboPhase < 0.22;
-    const turboMultiplier = e.turboActive ? 2.1 : 1;
+    // Three times normal speed during the burst, exactly as asked — and since visual spin
+    // below is driven off this same step, the spin triples right along with it for free.
+    const turboMultiplier = e.turboActive ? 3 : 1;
 
     const step = Math.min(distance, e.speed * turboMultiplier * dt);
     e.x += (dx / distance) * step;

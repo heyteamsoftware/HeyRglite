@@ -228,13 +228,18 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
     damage = enemy.health + enemy.shield + 1;
   }
 
-  // Whether this hit is about to empty the room. Checked before the kill, since the pool's
-  // count only drops once damageEnemy() actually removes the enemy.
+  // Whether this hit is about to empty the room entirely — the true last enemy of every wave,
+  // not just the last one standing of the current wave. A room mid-waves can dip to a single
+  // enemy between spawns; that used to trigger the finisher early, so it fired once per wave
+  // instead of once per room. Requiring the last wave to have started and nothing left queued
+  // behind a door is what pins it down to the actual final kill.
   const room = run.room;
   const finisher = Boolean(
     room &&
       (room.type === "combat" || room.type === "elite") &&
       room.state === "fighting" &&
+      room.waveIndex >= room.waveCount &&
+      room.pending.length === 0 &&
       enemies.count === 1,
   );
   const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY, finisher);

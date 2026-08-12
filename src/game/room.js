@@ -263,6 +263,25 @@ function waveSize(room) {
   return Math.min(24, scaled);
 }
 
+/**
+ * Weight in favour of melee/no-`fireRate` enemies over ranged shooters when a wave draws its
+ * archetypes. A screen full of things you have to close distance on reads as a fight; a
+ * screen full of things that shoot at you from across the room reads as a bullet-hell — the
+ * pool should lean toward the former without ranged threats disappearing entirely.
+ * @param {import('../data/floors.js').FloorData} floor @param {import('../core/rng.js').Rng} rng
+ */
+function pickWaveEnemy(floor, rng) {
+  const pool = floor.enemies;
+  const weights = pool.map((id) => (ENEMIES_BY_ID.get(id)?.fireRate ? 1 : 2.5));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  let roll = rng.next() * total;
+  for (let i = 0; i < pool.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+
 /** Queues one wave's worth of telegraphed spawns. */
 function startWave(room, rng) {
   room.waveIndex++;
@@ -280,9 +299,15 @@ function startWave(room, rng) {
   // One bar of lead-in, so the first arrival of a wave is never a surprise.
   const lead = MUSIC.beatsPerBar;
 
-  for (let i = 0; i < count; i++) {
+  // Budgeted by actual enemy bodies, not by pick count: a groupSize enemy like the flanker
+  // puts several bodies on screen from one pick, so counting picks instead of bodies would
+  // let a run of trio-spawns blow straight through the wave-size formula.
+  let spawned = 0;
+  let i = 0;
+  while (spawned < count) {
     const slot = slots[i] ?? { beats: i * 2, door: i % room.doors.length };
-    const enemyId = rng.pick(floor.enemies);
+    const enemyId = pickWaveEnemy(floor, rng);
+    const groupSize = Math.max(1, Math.round(ENEMIES_BY_ID.get(enemyId)?.groupSize ?? 1));
     const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
     const door = room.doors[doorIndex];
 
@@ -293,6 +318,9 @@ function startWave(room, rng) {
     // The door blinks from now until the last enemy assigned to it has emerged.
     door.telegraph = Math.max(door.telegraph, delay);
     door.color = colorFor(enemyId, floor);
+
+    spawned += groupSize;
+    i++;
   }
 }
 
