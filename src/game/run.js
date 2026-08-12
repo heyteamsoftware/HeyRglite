@@ -37,8 +37,18 @@ const TRANSITION_TIME = 0.45;
  * @param {string} [classId]
  * @param {string} [forceRoomType] development only: makes every non-boss room this type,
  *   so a shop or an altar can be reached immediately instead of played towards for minutes
+ * @param {number} [startFloor] which floor the run opens on, for testing a specific floor's
+ *   content directly instead of playing up to it
+ * @param {boolean} [startAtBoss] skip straight to startFloor's boss room
  */
-export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType = "") {
+export function createRun(
+  seed,
+  metaLevels = {},
+  classId = "core",
+  forceRoomType = "",
+  startFloor = 1,
+  startAtBoss = false,
+) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
   const rng = new Rng(seed);
@@ -68,7 +78,7 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
       echoes:
         /** @type {{delay:number, aimX:number, aimY:number, damage:number, distance:number}[]} */ ([]),
     },
-    floorIndex: 1,
+    floorIndex: Math.min(Math.max(startFloor, 1), FLOOR_COUNT),
     roomIndex: 0,
     /** @type {string[]} */
     plan: [],
@@ -159,7 +169,10 @@ export function createRun(seed, metaLevels = {}, classId = "core", forceRoomType
   });
 
   run.forceRoomType = forceRoomType;
-  run.plan = applyForcedType(run, generateFloorPlan(rng, 1));
+  run.plan = applyForcedType(run, generateFloorPlan(rng, run.floorIndex));
+  // Jumping straight to the boss for testing: every other room in the plan is simply
+  // skipped, landing directly on the last slot, which is always the boss.
+  if (startAtBoss) run.roomIndex = run.plan.length - 1;
   enterRoom(run);
   return run;
 }

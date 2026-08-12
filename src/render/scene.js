@@ -483,24 +483,6 @@ function drawEnemies(ctx, alpha) {
     const x = lerp(e.prevX, e.x, alpha);
     const y = lerp(e.prevY, e.y, alpha);
 
-    // A faint link back to the squad leader, so a formed group visibly reads as one unit
-    // flying in together rather than several enemies that happen to be near each other.
-    if (e.squadId !== 0 && e.squadSlot > 0) {
-      const leader = items.find((o) => o.squadId === e.squadId && o.squadSlot === 0);
-      if (leader) {
-        const lx = lerp(leader.prevX, leader.x, alpha);
-        const ly = lerp(leader.prevY, leader.y, alpha);
-        ctx.save();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(lx, ly);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
     // The charger's wind-up is the contract with the player: always visible before the dash.
     if (e.state === "winding") {
       drawChargeTelegraph(ctx, e, x, y);
@@ -550,15 +532,7 @@ function drawEnemies(ctx, alpha) {
     // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
     // on its own travelled speed instead of snapping to face the player like every other shape.
     const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
-    // A promoted trio squad reads its extra speed and bullet-dodging as a faint glow, so the
-    // added threat is visible before the player is caught by it.
-    if (e.squadId !== 0 && e.squadSize === 3) {
-      withGlow(ctx, `${e.color}aa`, 12, () => {
-        drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
-      });
-    } else {
-      drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
-    }
+    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
 
     // A granted shield has to be visible, or killing the shielder first makes no sense.
     if (e.shield > 0) {

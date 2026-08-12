@@ -30,37 +30,40 @@ const FLANK_START_RADIUS = 170;
 const FLANK_SPIN_PER_UNIT_SPEED = 0.045;
 
 /**
- * Squadding: any plain "chase" enemy flying alone looks for another lone chaser of the same
- * archetype, closes the distance to it instead of the player, and once they meet, locks into
- * a shared squad that finishes filling from whoever else of that same type is nearby and
- * squadless. A formed squad closes on the player together instead of as separate bodies.
+ * Every plain "chase" enemy is individually one of three temperaments, decided once at
+ * spawn from a deterministic hash of its own spawn point (never Math.random — the hash keeps
+ * the pool reproducible from the run's seed the same way everything else here is): aggressive
+ * (faster, beelines straight in), dodger (slower, but flinches out of the way of incoming
+ * player fire with a quick burst), and evasive (tries to hold distance from the player
+ * without ever leaving the arena — confine() already guarantees the boundary part).
  */
-const SQUAD_SEEK_RADIUS = 240;
-const SQUAD_JOIN_RADIUS = 30;
-/** Squads cap at a pair — unless a third happens to join, which promotes it into a trio. */
-const SQUAD_SIZES = [2, 3];
-/** Spacing between formation ranks, in units of the follower's own size. */
-const SQUAD_RANK_SPACING = 2.4;
-/** A trio moves faster and actively dodges incoming player fire — the reward for forming one. */
-const TRIO_SPEED_MULTIPLIER = 1.5;
-/** How far ahead a trio member looks for an incoming player shot to dodge. */
-const TRIO_DODGE_RADIUS = 70;
-/** How hard a trio steers sideways away from a shot it is about to dodge. */
-const TRIO_DODGE_STRENGTH = 1.2;
-let squadSizeCursor = 0;
-let nextSquadId = 1;
+const TEMPERAMENT_WEIGHTS = { aggressive: 0.4, dodger: 0.35 };
+const TEMPERAMENT_SPEED = { aggressive: 1.25, dodger: 0.75, evasive: 1 };
+/** How far a dodger looks for an incoming player shot worth flinching away from. */
+const DODGE_RADIUS = 70;
+/** How hard the flinch steers sideways, and how much faster the burst itself moves. */
+const DODGE_STRENGTH = 1.4;
+const DODGE_BURST_MULTIPLIER = 1.9;
+/** How close an evasive enemy lets the player get before it starts backing away. */
+const EVASIVE_PREFERRED_DISTANCE = 220;
 
 /**
- * The 10-unit invader swarm: flies in as one Space-Invaders-style block, sweeping side to
- * side without attacking, then breaks apart into individual chasers once its formation timer
- * runs out.
+ * The 10-unit invader swarm: enters as a single connected row, Galaga-style, sweeping and
+ * wobbling through an erratic shared flight path without attacking, then breaks apart into
+ * individual chasers once its formation timer runs out.
  */
 const INVADE_FORMATION_TIME = 3.2;
-const INVADE_COLS = 5;
-const INVADE_ROW_SPACING = 26;
-const INVADE_COL_SPACING = 30;
+// A single row of ten, not a grid — this is what makes the swarm read as one connected line
+// flying in together, Galaga-style, instead of a loose block.
+const INVADE_COLS = 10;
+const INVADE_COL_SPACING = 22;
 const INVADE_SWAY_SPEED = 1.1;
 const INVADE_SWAY_AMPLITUDE = 90;
+// A second, faster and smaller wobble layered on top of the main sway — same formula for
+// every member, so the whole row still moves as one body, but the combined path reads as
+// erratic rather than a single clean sine sweep.
+const INVADE_WOBBLE_SPEED = 2.7;
+const INVADE_WOBBLE_AMPLITUDE = 24;
 const INVADE_DESCEND_SPEED = 18;
 
 function createEnemy() {
@@ -147,16 +150,8 @@ function createEnemy() {
     turboActive: false,
     /** Visual spin, independent of facing — turns faster the faster this enemy is moving. */
     spinAngle: 0,
-    /**
-     * Runtime squadding for lone "chase" enemies: 0 means unassigned. Unlike the flanker's
-     * `groupSlot`/`groupTotal` (fixed at spawn by data), these are formed dynamically at
-     * runtime as squadless enemies find each other — see updateSquads().
-     */
-    squadId: 0,
-    squadSize: 0,
-    squadSlot: 0,
-    /** True for the one frame updateSquads() already spent this enemy's movement on. */
-    seeking: false,
+    /** The "chase" behaviour's individual temperament: 'aggressive' | 'dodger' | 'evasive'. */
+    temperament: "aggressive",
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
@@ -185,10 +180,7 @@ function resetEnemy(e) {
   e.spiralAngle = 0;
   e.turboActive = false;
   e.spinAngle = 0;
-  e.squadId = 0;
-  e.squadSize = 0;
-  e.squadSlot = 0;
-  e.seeking = false;
+  e.temperament = "aggressive";
   e.invadePhase = "formation";
   e.invadeTimer = INVADE_FORMATION_TIME;
   e.burnDps = 0;
@@ -260,6 +252,7 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   e.y = y;
   e.prevX = x;
   e.prevY = y;
+  e.temperament = pickTemperament(x, y);
   e.maxHealth = data.health * healthScale;
   e.health = e.maxHealth;
   e.speed = data.speed;
@@ -298,19 +291,15 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
  * @type {Record<string, (e: Enemy, target: {x:number,y:number}, dt: number) => void>}
  */
 const BEHAVIORS = {
-  /** Straight at the player. Damage on contact. */
+  /** Damage on contact. Movement depends on the individual's temperament — see below. */
   chase(e, target, dt) {
-    // Already spent this step's movement closing the gap to a squad-mate — see
-    // updateSquads(). Nothing left to do until next frame.
-    if (e.seeking) {
-      e.seeking = false;
-      return;
+    if (e.temperament === "dodger") {
+      dodgerChase(e, target, dt);
+    } else if (e.temperament === "evasive") {
+      evasiveChase(e, target, dt);
+    } else {
+      aggressiveChase(e, target, dt);
     }
-    if (e.squadId !== 0) {
-      squadChase(e, target, dt);
-      return;
-    }
-    plainChase(e, target, dt);
   },
 
   /**
@@ -635,15 +624,14 @@ const BEHAVIORS = {
   },
 
   /**
-   * The 10-unit invader swarm. While in formation it does not attack at all: the whole block
-   * sweeps side to side across the top of the arena and slowly descends, dodging the player
-   * only in the sense that it never commits toward them — then its shared timer runs out and
-   * every member breaks off to chase individually, arriving from spread-out directions
-   * instead of as one wall.
+   * The 10-unit invader swarm. While in formation it does not attack at all: the whole row
+   * sweeps and wobbles across the top of the arena and slowly descends, staying visibly
+   * connected — then its shared timer runs out and every member breaks off to chase
+   * individually, arriving from spread-out directions instead of as one wall.
    */
   invade(e, target, dt) {
     if (e.invadePhase === "dispersed") {
-      plainChase(e, target, dt);
+      aggressiveChase(e, target, dt);
       return;
     }
 
@@ -651,16 +639,19 @@ const BEHAVIORS = {
     e.stateTime += dt;
     if (e.invadeTimer <= 0) {
       e.invadePhase = "dispersed";
-      plainChase(e, target, dt);
+      aggressiveChase(e, target, dt);
       return;
     }
 
-    const col = e.groupSlot % INVADE_COLS;
-    const row = Math.floor(e.groupSlot / INVADE_COLS);
+    // Every member reads the same two waves off its own stateTime — which all ten started in
+    // lockstep at spawn — so the whole row sways and wobbles as a single connected body
+    // instead of ten enemies independently seeking their own point.
     const swayX = Math.sin(e.stateTime * INVADE_SWAY_SPEED) * INVADE_SWAY_AMPLITUDE;
-    const anchorX = arena.left + arena.width / 2 + swayX;
-    const anchorY = arena.top + 60 + row * INVADE_ROW_SPACING + e.stateTime * INVADE_DESCEND_SPEED;
-    const slotX = anchorX + (col - (INVADE_COLS - 1) / 2) * INVADE_COL_SPACING;
+    const wobbleX = Math.sin(e.stateTime * INVADE_WOBBLE_SPEED + 1.7) * INVADE_WOBBLE_AMPLITUDE;
+    const wobbleY = Math.cos(e.stateTime * INVADE_WOBBLE_SPEED * 0.8) * INVADE_WOBBLE_AMPLITUDE * 0.4;
+    const anchorX = arena.left + arena.width / 2 + swayX + wobbleX;
+    const anchorY = arena.top + 60 + e.stateTime * INVADE_DESCEND_SPEED + wobbleY;
+    const slotX = anchorX + (e.groupSlot - (INVADE_COLS - 1) / 2) * INVADE_COL_SPACING;
 
     const dx = slotX - e.x;
     const dy = anchorY - e.y;
@@ -672,95 +663,72 @@ const BEHAVIORS = {
   },
 };
 
-/** The plain beeline chase, factored out so a squad-less chaser and a squad's leader share it. */
-function plainChase(e, target, dt) {
+/** Aggressive: faster than baseline, straight at the player. */
+function aggressiveChase(e, target, dt) {
   const dx = target.x - e.x;
   const dy = target.y - e.y;
   const distance = Math.hypot(dx, dy) || 1;
-  e.vx = (dx / distance) * e.speed;
-  e.vy = (dy / distance) * e.speed;
+  const speed = e.speed * TEMPERAMENT_SPEED.aggressive;
+  e.vx = (dx / distance) * speed;
+  e.vy = (dy / distance) * speed;
   e.x += e.vx * dt;
   e.y += e.vy * dt;
   // Facing matters for armoured chasers: it decides which side is protected.
   e.facing = Math.atan2(dy, dx);
 }
 
-/** Number of enemies currently carrying a given squad id. */
-function squadMemberCount(squadId) {
-  const items = enemies.items;
-  let count = 0;
-  for (let i = 0; i < enemies.count; i++) {
-    if (items[i].squadId === squadId) count++;
-  }
-  return count;
-}
-
-/** The lowest-slot member of a squad, which the rest of it flies formation around. */
-function findSquadLeader(squadId) {
-  const items = enemies.items;
-  for (let i = 0; i < enemies.count; i++) {
-    const e = items[i];
-    if (e.squadId === squadId && e.squadSlot === 0) return e;
-  }
-  return null;
-}
-
-/**
- * A squad member's approach once it has a leader: not a beeline at the player, but a wedge
- * position behind and beside the leader, so the group visibly flies in together instead of
- * converging on the same point from different angles.
- */
-function squadChase(e, target, dt) {
-  // A trio — the rarer, promoted case of a squad a third enemy happened to join — moves
-  // faster than a plain pair and actively dodges incoming player fire, which is also its
-  // tell: the renderer gives it a faint glow so the extra threat reads before it is felt.
-  const isTrio = e.squadSize === 3;
-  const speedMultiplier = isTrio ? TRIO_SPEED_MULTIPLIER : 1;
-
-  let targetX;
-  let targetY;
-  let facing;
-
-  if (e.squadSlot === 0) {
-    targetX = target.x;
-    targetY = target.y;
-    facing = Math.atan2(target.y - e.y, target.x - e.x);
-  } else {
-    const leader = findSquadLeader(e.squadId);
-    if (!leader) {
-      // The leader died. Rather than leave the rest of the squad waiting on a formation
-      // point that no longer exists, the squad simply dissolves and everyone reverts to
-      // chasing directly — which is exactly what a lone chaser already does.
-      e.squadId = 0;
-      e.squadSize = 0;
-      e.squadSlot = 0;
-      plainChase(e, target, dt);
-      return;
-    }
-
-    facing = leader.facing;
-    const side = e.squadSlot % 2 === 0 ? 1 : -1;
-    const rank = Math.ceil(e.squadSlot / 2);
-    const spread = e.size * SQUAD_RANK_SPACING;
-    targetX = leader.x - Math.cos(facing) * rank * spread + Math.cos(facing + Math.PI / 2) * side * rank * spread * 0.8;
-    targetY = leader.y - Math.sin(facing) * rank * spread + Math.sin(facing + Math.PI / 2) * side * rank * spread * 0.8;
-  }
-
-  let dx = targetX - e.x;
-  let dy = targetY - e.y;
-
-  if (isTrio) {
-    const dodge = trioDodgeVector(e);
-    dx += dodge.x * TRIO_DODGE_STRENGTH * 60;
-    dy += dodge.y * TRIO_DODGE_STRENGTH * 60;
-  }
-
+/** Dodger: slower on approach, but flinches out of the way of nearby incoming player fire. */
+function dodgerChase(e, target, dt) {
+  const dx = target.x - e.x;
+  const dy = target.y - e.y;
   const distance = Math.hypot(dx, dy) || 1;
-  e.vx = (dx / distance) * e.speed * speedMultiplier;
-  e.vy = (dy / distance) * e.speed * speedMultiplier;
+  let moveX = dx / distance;
+  let moveY = dy / distance;
+
+  const dodge = dodgeVector(e);
+  const dodging = dodge.x !== 0 || dodge.y !== 0;
+  if (dodging) {
+    moveX += dodge.x * DODGE_STRENGTH;
+    moveY += dodge.y * DODGE_STRENGTH;
+    const mag = Math.hypot(moveX, moveY) || 1;
+    moveX /= mag;
+    moveY /= mag;
+  }
+
+  const speed = e.speed * TEMPERAMENT_SPEED.dodger * (dodging ? DODGE_BURST_MULTIPLIER : 1);
+  e.vx = moveX * speed;
+  e.vy = moveY * speed;
   e.x += e.vx * dt;
   e.y += e.vy * dt;
-  e.facing = facing;
+  e.facing = Math.atan2(dy, dx);
+}
+
+/** Evasive: holds distance from the player instead of closing it, staying inside the arena. */
+function evasiveChase(e, target, dt) {
+  const dx = e.x - target.x;
+  const dy = e.y - target.y;
+  const distance = Math.hypot(dx, dy) || 1;
+
+  let moveX;
+  let moveY;
+  if (distance < EVASIVE_PREFERRED_DISTANCE) {
+    // Too close: back away directly.
+    moveX = dx / distance;
+    moveY = dy / distance;
+  } else {
+    // Already far enough — drift sideways instead of freezing in place, so it still reads as
+    // alive rather than parked in a corner.
+    moveX = Math.cos(e.facing + Math.PI / 2) * 0.4;
+    moveY = Math.sin(e.facing + Math.PI / 2) * 0.4;
+  }
+
+  const speed = e.speed * TEMPERAMENT_SPEED.evasive;
+  e.vx = moveX * speed;
+  e.vy = moveY * speed;
+  e.x += e.vx * dt;
+  e.y += e.vy * dt;
+  // Still faces the player, e.g. for armoured variants that might use this temperament later.
+  e.facing = Math.atan2(target.y - e.y, target.x - e.x);
 }
 
 /**
@@ -769,7 +737,7 @@ function squadChase(e, target, dt) {
  * out of the way" rather than walking straight through incoming fire.
  * @param {Enemy} e
  */
-function trioDodgeVector(e) {
+function dodgeVector(e) {
   let ax = 0;
   let ay = 0;
   const items = playerShots.items;
@@ -778,7 +746,7 @@ function trioDodgeVector(e) {
     const dx = e.x - s.x;
     const dy = e.y - s.y;
     const distSq = dx * dx + dy * dy;
-    if (distSq > TRIO_DODGE_RADIUS * TRIO_DODGE_RADIUS || distSq < 1) continue;
+    if (distSq > DODGE_RADIUS * DODGE_RADIUS || distSq < 1) continue;
 
     const dist = Math.sqrt(distSq);
     const shotSpeed = Math.hypot(s.vx, s.vy) || 1;
@@ -786,7 +754,7 @@ function trioDodgeVector(e) {
     const approach = (s.vx * -dx + s.vy * -dy) / (shotSpeed * dist);
     if (approach <= 0.2) continue;
 
-    const weight = (1 - dist / TRIO_DODGE_RADIUS) * approach;
+    const weight = (1 - dist / DODGE_RADIUS) * approach;
     ax += (dx / dist) * weight;
     ay += (dy / dist) * weight;
   }
@@ -794,82 +762,17 @@ function trioDodgeVector(e) {
 }
 
 /**
- * Runs once per frame, before behaviours: pairs up lone "chase" enemies of the same
- * archetype that wander within seeking range of each other, and lets squadless stragglers of
- * that same type fill any squad that still has open slots. A pair found within joining range locks in immediately;
- * one found further out gets this frame's whole movement step spent closing the gap instead
- * of moving toward the player, which is the visible "searching each other out" the player
- * asked for.
- * @param {number} dt
+ * Picks a temperament deterministically from the enemy's own spawn point — never
+ * Math.random, so replaying the same seed always produces the same mix. Not a uniform split:
+ * aggressive and dodger each get a fixed share, evasive gets whatever is left.
+ * @param {number} x @param {number} y
  */
-function updateSquads(dt) {
-  const items = enemies.items;
-  const n = enemies.count;
-
-  for (let i = 0; i < n; i++) {
-    const e = items[i];
-    if (e.behavior !== "chase" || e.squadId !== 0 || e.dashPhase || e.frozenTime > 0) continue;
-
-    let bestDist = SQUAD_SEEK_RADIUS;
-    let bestJ = -1;
-    let bestIsSquad = false;
-    for (let j = 0; j < n; j++) {
-      if (j === i) continue;
-      const o = items[j];
-      // Only a matching archetype can join this squad — a mixed pack read as noise rather
-      // than a coordinated unit.
-      if (o.behavior !== "chase" || o.id !== e.id) continue;
-      const d = Math.hypot(o.x - e.x, o.y - e.y);
-      if (o.squadId === 0) {
-        if (d < bestDist) {
-          bestDist = d;
-          bestJ = j;
-          bestIsSquad = false;
-        }
-      } else if (squadMemberCount(o.squadId) < o.squadSize) {
-        if (d < bestDist) {
-          bestDist = d;
-          bestJ = j;
-          bestIsSquad = true;
-        }
-      }
-    }
-    if (bestJ === -1) continue;
-    const partner = items[bestJ];
-
-    if (bestDist <= SQUAD_JOIN_RADIUS) {
-      if (bestIsSquad) {
-        e.squadId = partner.squadId;
-        e.squadSize = partner.squadSize;
-        e.squadSlot = squadMemberCount(partner.squadId);
-      } else {
-        const size = SQUAD_SIZES[squadSizeCursor % SQUAD_SIZES.length];
-        squadSizeCursor++;
-        const id = nextSquadId++;
-        e.squadId = id;
-        e.squadSize = size;
-        e.squadSlot = 0;
-        partner.squadId = id;
-        partner.squadSize = size;
-        partner.squadSlot = 1;
-      }
-    } else {
-      const dx = partner.x - e.x;
-      const dy = partner.y - e.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const step = Math.min(dist, e.speed * dt);
-      e.x += (dx / dist) * step;
-      e.y += (dy / dist) * step;
-      e.facing = Math.atan2(dy, dx);
-      e.seeking = true;
-    }
-  }
-}
-
-/** Clears the squad id counter between rooms, so ids never carry stale membership over. */
-export function resetSquads() {
-  squadSizeCursor = 0;
-  nextSquadId = 1;
+function pickTemperament(x, y) {
+  const h = Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453);
+  const frac = h - Math.floor(h);
+  if (frac < TEMPERAMENT_WEIGHTS.aggressive) return "aggressive";
+  if (frac < TEMPERAMENT_WEIGHTS.aggressive + TEMPERAMENT_WEIGHTS.dodger) return "dodger";
+  return "evasive";
 }
 
 /**
@@ -878,7 +781,6 @@ export function resetSquads() {
  * @param {number} dt
  */
 export function updateEnemies(target, dt) {
-  updateSquads(dt);
   const items = enemies.items;
   for (let i = 0; i < enemies.count; ) {
     const e = items[i];
@@ -1214,10 +1116,8 @@ export function updateDashers(target, floorIndex, rng, dt) {
   for (let i = 0; i < enemies.count; i++) {
     const e = items[i];
     // Immobile archetypes (turrets) have nothing to gain from a dash that is, by definition,
-    // movement. A squadded enemy is excluded too: it already has its own coordinated
-    // movement — flying in formation with its squad-mates — and a dash would just yank it
-    // out of that formation.
-    if (!e.dashPhase && e.speed > 0 && e.squadId === 0) eligible.push(e);
+    // movement.
+    if (!e.dashPhase && e.speed > 0) eligible.push(e);
   }
   if (eligible.length === 0) return;
 
