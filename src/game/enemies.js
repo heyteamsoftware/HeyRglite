@@ -44,8 +44,14 @@ const DODGE_RADIUS = 70;
 /** How hard the flinch steers sideways, and how much faster the burst itself moves. */
 const DODGE_STRENGTH = 1.4;
 const DODGE_BURST_MULTIPLIER = 1.9;
-/** How close an evasive enemy lets the player get before it starts backing away. */
-const EVASIVE_PREFERRED_DISTANCE = 220;
+/**
+ * An evasive enemy holds a band of distance rather than fleeing forever: it backs away once
+ * the player is closer than the near edge, and follows back in once the player has drifted
+ * past the far edge — the same shape of behaviour keepDistance already uses for ranged
+ * enemies, just applied to something that never shoots.
+ */
+const EVASIVE_NEAR_DISTANCE = 160;
+const EVASIVE_FAR_DISTANCE = 260;
 /** How close three evasive enemies have to cluster before they take courage. */
 const EVASIVE_COURAGE_RADIUS = 90;
 /** How many nearby evasive enemies (itself included) it takes to embolden the cluster. */
@@ -737,13 +743,16 @@ function evasiveChase(e, target, dt) {
 
   let moveX;
   let moveY;
-  if (distance < EVASIVE_PREFERRED_DISTANCE) {
-    // Too close: back away directly.
+  if (distance < EVASIVE_NEAR_DISTANCE) {
+    // The player closed in: back away.
     moveX = dx / distance;
     moveY = dy / distance;
+  } else if (distance > EVASIVE_FAR_DISTANCE) {
+    // The player backed off: follow back in, at the same shy remove.
+    moveX = -dx / distance;
+    moveY = -dy / distance;
   } else {
-    // Already far enough — drift sideways instead of freezing in place, so it still reads as
-    // alive rather than parked in a corner.
+    // Inside the band either way: hold the line, drifting sideways rather than freezing.
     moveX = Math.cos(e.facing + Math.PI / 2) * 0.4;
     moveY = Math.sin(e.facing + Math.PI / 2) * 0.4;
   }
