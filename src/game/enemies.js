@@ -46,6 +46,12 @@ const DODGE_STRENGTH = 1.4;
 const DODGE_BURST_MULTIPLIER = 1.9;
 /** How close an evasive enemy lets the player get before it starts backing away. */
 const EVASIVE_PREFERRED_DISTANCE = 220;
+/** How close three evasive enemies have to cluster before they take courage. */
+const EVASIVE_COURAGE_RADIUS = 90;
+/** How many nearby evasive enemies (itself included) it takes to embolden the cluster. */
+const EVASIVE_COURAGE_COUNT = 3;
+/** An emboldened evasive charges harder than even the aggressive temperament does. */
+const EVASIVE_CHARGE_MULTIPLIER = 1.4;
 
 /**
  * The 10-unit invader swarm: enters as a single connected row, Galaga-style, sweeping and
@@ -152,6 +158,8 @@ function createEnemy() {
     spinAngle: 0,
     /** The "chase" behaviour's individual temperament: 'aggressive' | 'dodger' | 'evasive'. */
     temperament: "aggressive",
+    /** An evasive enemy that clustered up with two others of its own kind and charges now. */
+    emboldened: false,
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
@@ -181,6 +189,7 @@ function resetEnemy(e) {
   e.turboActive = false;
   e.spinAngle = 0;
   e.temperament = "aggressive";
+  e.emboldened = false;
   e.invadePhase = "formation";
   e.invadeTimer = INVADE_FORMATION_TIME;
   e.burnDps = 0;
@@ -703,8 +712,25 @@ function dodgerChase(e, target, dt) {
   e.facing = Math.atan2(dy, dx);
 }
 
-/** Evasive: holds distance from the player instead of closing it, staying inside the arena. */
+/**
+ * Evasive: holds distance from the player instead of closing it, staying inside the arena —
+ * unless three of them have clustered together, in which case the whole cluster takes
+ * courage and charges the player instead, harder than any other temperament does.
+ */
 function evasiveChase(e, target, dt) {
+  if (e.emboldened) {
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const speed = e.speed * EVASIVE_CHARGE_MULTIPLIER;
+    e.vx = (dx / distance) * speed;
+    e.vy = (dy / distance) * speed;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.facing = Math.atan2(dy, dx);
+    return;
+  }
+
   const dx = e.x - target.x;
   const dy = e.y - target.y;
   const distance = Math.hypot(dx, dy) || 1;
@@ -776,11 +802,41 @@ function pickTemperament(x, y) {
 }
 
 /**
+ * Checks every not-yet-emboldened evasive enemy for two more of its own kind within
+ * courage range, itself included, and flips the whole cluster emboldened at once. Once set
+ * it never clears — the courage is a one-way trigger, not a state that flickers on and off
+ * as the cluster drifts apart while charging.
+ */
+function updateEvasiveCourage() {
+  const items = enemies.items;
+  const n = enemies.count;
+  for (let i = 0; i < n; i++) {
+    const e = items[i];
+    if (e.temperament !== "evasive" || e.emboldened) continue;
+
+    /** @type {any[]} */
+    const cluster = [e];
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const o = items[j];
+      if (o.temperament !== "evasive") continue;
+      const dx = o.x - e.x;
+      const dy = o.y - e.y;
+      if (dx * dx + dy * dy <= EVASIVE_COURAGE_RADIUS * EVASIVE_COURAGE_RADIUS) cluster.push(o);
+    }
+    if (cluster.length >= EVASIVE_COURAGE_COUNT) {
+      for (const member of cluster) member.emboldened = true;
+    }
+  }
+}
+
+/**
  * Advances every live enemy.
  * @param {{x:number, y:number}} target
  * @param {number} dt
  */
 export function updateEnemies(target, dt) {
+  updateEvasiveCourage();
   const items = enemies.items;
   for (let i = 0; i < enemies.count; ) {
     const e = items[i];

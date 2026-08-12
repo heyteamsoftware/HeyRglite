@@ -237,6 +237,30 @@ body {
   opacity: 0.4;
 }
 
+.btn-active {
+  background: rgba(77, 226, 255, 0.28);
+  border-color: var(--ally);
+}
+
+.floor-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.floor-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.floor-picker-row .btn-small {
+  min-width: 2.6rem;
+  padding: 0.4rem 0.5rem;
+}
+
 .codex-category {
   margin-top: 0.8rem;
   font-size: 0.75rem;

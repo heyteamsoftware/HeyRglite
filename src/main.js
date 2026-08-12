@@ -13,6 +13,7 @@ import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
 import { createRun, updateRun, chooseAbility, rerollChoices } from "./game/run.js";
+import { FLOOR_COUNT } from "./game/floor.js";
 import { ABILITIES_BY_ID } from "./data/abilities.js";
 import { renderScene } from "./render/scene.js";
 import { renderHud, isPauseButtonHit } from "./render/hud.js";
@@ -71,6 +72,10 @@ let save;
 let mode = "language";
 /** @type {import('./game/run.js').Run|null} */
 let run = null;
+/** Which floor a run opens on and whether it skips straight to the boss — set from the
+ * main menu's floor picker, so any floor or boss can be reached in one tap for testing. */
+let testFloor = 1;
+let testBossMode = false;
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("game"));
 
@@ -176,6 +181,19 @@ function enterMenu() {
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
       onSettings: () => openPanel(buildSettingsScreen),
     },
+    {
+      floorCount: FLOOR_COUNT,
+      selectedFloor: testFloor,
+      bossMode: testBossMode,
+      onSelectFloor: (floor) => {
+        testFloor = floor;
+        enterMenu();
+      },
+      onToggleBoss: () => {
+        testBossMode = !testBossMode;
+        enterMenu();
+      },
+    },
   );
 }
 
@@ -215,7 +233,7 @@ function startRun() {
     ? new URLSearchParams(location.search).get("room") ?? ""
     : "";
 
-  run = createRun(undefined, save.metaLevels, save.selectedClass, forcedRoom);
+  run = createRun(undefined, save.metaLevels, save.selectedClass, forcedRoom, testFloor, testBossMode);
   mode = "playing";
   lastBossPhase = 0;
   musicSilenceTimer = 0;

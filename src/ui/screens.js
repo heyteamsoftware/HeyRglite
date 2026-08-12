@@ -86,8 +86,12 @@ export function showLanguageScreen(onPick) {
  * @param {{cores:number, bestFloor:number, wins:number}} progress
  * @param {{ onPlay: () => void, onLab: () => void, onClasses: () => void,
  *   onCodex: () => void, onSettings: () => void }} actions
+ * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
+ *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} [testTools]
+ *   optional floor/boss jump so every floor and boss can be reached directly instead of
+ *   played up to, for testing
  */
-export function showMenuScreen(progress, actions) {
+export function showMenuScreen(progress, actions, testTools) {
   const screen = document.createElement("div");
   screen.className = "screen";
 
@@ -104,11 +108,11 @@ export function showMenuScreen(progress, actions) {
     (progress.bestFloor > 0 ? `   ${t("reached")}: ${progress.bestFloor}` : "") +
     (progress.wins > 0 ? `   ${t("victory")}: ${progress.wins}` : "");
 
+  screen.append(title, tagline, status, button(t("play"), actions.onPlay));
+
+  if (testTools) screen.append(floorPicker(testTools));
+
   screen.append(
-    title,
-    tagline,
-    status,
-    button(t("play"), actions.onPlay),
     button(t("lab"), actions.onLab),
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
@@ -116,6 +120,40 @@ export function showMenuScreen(progress, actions) {
     versionTag(),
   );
   present(screen);
+}
+
+/**
+ * A floor jump and a boss toggle, so any floor or boss can be reached in one tap instead of
+ * played through the whole run to get there.
+ * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
+ *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} testTools
+ */
+function floorPicker(testTools) {
+  const wrap = document.createElement("div");
+  wrap.className = "floor-picker";
+
+  const label = document.createElement("span");
+  label.className = "row-desc";
+  label.textContent = t("testFloor");
+  wrap.append(label);
+
+  const row = document.createElement("div");
+  row.className = "floor-picker-row";
+  for (let floor = 1; floor <= testTools.floorCount; floor++) {
+    const el = document.createElement("button");
+    el.className = floor === testTools.selectedFloor ? "btn btn-small btn-active" : "btn btn-small";
+    el.textContent = `${floor}`;
+    el.addEventListener("click", () => testTools.onSelectFloor(floor));
+    row.append(el);
+  }
+  const bossToggle = document.createElement("button");
+  bossToggle.className = testTools.bossMode ? "btn btn-small btn-active" : "btn btn-small";
+  bossToggle.textContent = t("testBoss");
+  bossToggle.addEventListener("click", testTools.onToggleBoss);
+  row.append(bossToggle);
+
+  wrap.append(row);
+  return wrap;
 }
 
 /**
