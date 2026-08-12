@@ -28,8 +28,6 @@ export const ROOM = {
   marginX: 14,
   marginTop: 74,
   marginBottom: 26,
-  /** Seconds a door blinks in the incoming enemy's colour before it spawns. */
-  telegraphTime: 0.6,
 };
 
 /**

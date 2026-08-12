@@ -1,16 +1,12 @@
 /**
  * A room: one screen, a set of spawn points, and the waves that come out of them.
  *
- * The contract with the player is telegraphy. An enemy never appears out of nowhere: its
- * spawn point blinks in that enemy's colour for a fixed lead time first, and only then does
- * the enemy walk in from the wall there. Spawn points still sit on a wall — the enemy still
- * enters from outside the room, not out of thin air — but that wall is no longer a handful of
- * fixed anchors: it is the whole top edge plus the upper stretch of both side walls, down to
- * just above the middle of the screen.
+ * Spawn points land anywhere along the top edge of the grid — no fixed anchors, no door
+ * graphic. The enemy appearing there and stepping in is the only telegraph now.
  */
 
 import { emit, EVENTS } from "../core/events.js";
-import { ROOM, MUSIC } from "../data/balance.js";
+import { MUSIC } from "../data/balance.js";
 import { pickWavePattern } from "../data/waves.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
@@ -92,16 +88,12 @@ export function createRoom(floor, roomIndex, type, rng) {
   clearPickups();
 
   // Floor 1 opens on two doors, not one — the opening room still gets a slightly gentler
-  // wave (see startWave), but never a single-door trickle. Every room after it, starting
-  // with the second room of floor 1, jumps straight to the four-door maximum: this is a
-  // deliberate difficulty floor, higher than plain per-floor scaling would give on floor 1,
-  // because a single easy room is enough of an introduction. Floors 2-5 keep the gentler
-  // minimum-two-doors rule they already had.
+  // wave (see startWave), but never a single-spawn trickle. Every other room jumps straight
+  // to the full spread: six simultaneous spawn points, twelve in an élite room.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
-  const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
   // No fixed anchors and no door shape drawn at all: any point along the top edge can spawn
-  // an enemy, which then walks in from just outside the arena boundary.
-  const doorCount = Math.min(4, baseDoors + (type === "elite" ? 2 : 0));
+  // an enemy, which then walks in from just inside the arena boundary.
+  const doorCount = isOpeningRoom ? 2 : type === "elite" ? 12 : 6;
   const slots = randomSpawnPoints(doorCount, rng);
   const isElite = type === "elite";
 
@@ -295,7 +287,7 @@ function waveSize(room) {
   // the *undoubled* base — stacking the general x2 on top of that as well would compound to
   // 6x instead of the intended 3x, which is what blew a single élite room's total headcount
   // out past what the room's alarm-then-fight structure can actually clear in time.
-  return room.type === "elite" ? Math.min(24, base * 3) : Math.min(24, base * 2);
+  return room.type === "elite" ? Math.min(60, base * 3) : Math.min(40, base * 2);
 }
 
 /**
@@ -334,27 +326,34 @@ function startWave(room, rng) {
   // One bar of lead-in, so the first arrival of a wave is never a surprise.
   const lead = MUSIC.beatsPerBar;
 
-  // Budgeted by actual enemy bodies, not by pick count: a groupSize enemy like the flanker
-  // puts several bodies on screen from one pick, so counting picks instead of bodies would
-  // let a run of trio-spawns blow straight through the wave-size formula.
+  // Budgeted by actual enemy bodies — except a groupSize archetype (the flanker trio, the
+  // invader swarm) doesn't debit the budget at all: it's a bonus encounter layered on top of
+  // the wave's normal headcount, not part of the tally. That exemption is uncapped by design,
+  // so a second, hard ceiling on total bodies exists purely as a safety valve — without it a
+  // run of bad luck could stack group spawns without limit, which is what turned a couple of
+  // élite rooms into fights the simulator could never actually finish.
+  const bodyCap = Math.max(count * 2, 40);
   let spawned = 0;
+  let bodies = 0;
   let i = 0;
-  while (spawned < count) {
+  while (spawned < count && bodies < bodyCap) {
     const slot = slots[i] ?? { beats: i * 2, door: i % room.doors.length };
     const enemyId = pickWaveEnemy(floor, rng);
     const groupSize = Math.max(1, Math.round(ENEMIES_BY_ID.get(enemyId)?.groupSize ?? 1));
     const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
     const door = room.doors[doorIndex];
 
-    // The archetype's own telegraph time remains the floor, whatever the tempo does.
-    const delay = Math.max(ROOM.telegraphTime, timeToBeat(lead + slot.beats));
+    // No minimum wait floor any more: a spawn fires exactly on its scheduled beat, with
+    // nothing forcing it to lag behind the tempo for synchronisation's sake.
+    const delay = timeToBeat(lead + slot.beats);
     room.pending.push({ enemyId, doorIndex, delay });
 
     // The door blinks from now until the last enemy assigned to it has emerged.
     door.telegraph = Math.max(door.telegraph, delay);
     door.color = colorFor(enemyId, floor);
 
-    spawned += groupSize;
+    if (groupSize === 1) spawned += 1;
+    bodies += groupSize;
     i++;
   }
 }
