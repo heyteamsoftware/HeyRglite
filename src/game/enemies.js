@@ -30,9 +30,9 @@ const FLANK_START_RADIUS = 170;
 const FLANK_SPIN_PER_UNIT_SPEED = 0.045;
 
 /**
- * Squadding: any plain "chase" enemy flying alone looks for another lone chaser — any type,
- * the two don't have to match — closes the distance to it instead of the player, and once
- * they meet, locks into a shared squad that finishes filling from whoever else is nearby and
+ * Squadding: any plain "chase" enemy flying alone looks for another lone chaser of the same
+ * archetype, closes the distance to it instead of the player, and once they meet, locks into
+ * a shared squad that finishes filling from whoever else of that same type is nearby and
  * squadless. A formed squad closes on the player together instead of as separate bodies.
  */
 const SQUAD_SEEK_RADIUS = 240;
@@ -743,9 +743,9 @@ function squadChase(e, target, dt) {
 }
 
 /**
- * Runs once per frame, before behaviours: pairs up lone "chase" enemies (any mix of types)
- * that wander within seeking range of each other, and lets squadless stragglers fill any
- * squad that still has open slots. A pair found within joining range locks in immediately;
+ * Runs once per frame, before behaviours: pairs up lone "chase" enemies of the same
+ * archetype that wander within seeking range of each other, and lets squadless stragglers of
+ * that same type fill any squad that still has open slots. A pair found within joining range locks in immediately;
  * one found further out gets this frame's whole movement step spent closing the gap instead
  * of moving toward the player, which is the visible "searching each other out" the player
  * asked for.
@@ -765,7 +765,9 @@ function updateSquads(dt) {
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const o = items[j];
-      if (o.behavior !== "chase") continue;
+      // Only a matching archetype can join this squad — a mixed pack read as noise rather
+      // than a coordinated unit.
+      if (o.behavior !== "chase" || o.id !== e.id) continue;
       const d = Math.hypot(o.x - e.x, o.y - e.y);
       if (o.squadId === 0) {
         if (d < bestDist) {

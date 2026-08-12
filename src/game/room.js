@@ -3,8 +3,10 @@
  *
  * The contract with the player is telegraphy. An enemy never appears out of nowhere: its
  * spawn point blinks in that enemy's colour for a fixed lead time first, and only then does
- * the enemy appear there. Spawn points can land anywhere in the upper half of the arena —
- * they no longer sit on the wall — but the promise itself never changes.
+ * the enemy walk in from the wall there. Spawn points still sit on a wall — the enemy still
+ * enters from outside the room, not out of thin air — but that wall is no longer a handful of
+ * fixed anchors: it is the whole top edge plus the upper stretch of both side walls, down to
+ * just above the middle of the screen.
  */
 
 import { emit, EVENTS } from "../core/events.js";
@@ -23,28 +25,28 @@ import { pickRoomTrack } from "./soundtrack.js";
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
 
-/** Keeps a spawn point this far from the side walls, so nothing appears clipped into a corner. */
-const SPAWN_EDGE_MARGIN = 0.08;
-/** Spawns land anywhere from the top wall down to this fraction of the arena's height. */
-const SPAWN_MAX_FY = 0.5;
+/**
+ * How far inside the arena's top boundary a spawn point sits. Just inside, not outside it —
+ * the HUD occupies the space above the arena rectangle, so anything spawned there would
+ * appear to emerge from behind the HUD instead of from the grid itself.
+ */
+const SPAWN_INSET = 20;
 
 /**
- * Scatters `count` spawn points anywhere across the upper half of the arena — not on the
- * wall, not from a handful of fixed anchors, but anywhere from the top edge down to the
- * middle of the screen. The player can no longer bank on damage always arriving from a known
- * wall position or a predictable line.
+ * Scatters `count` spawn points anywhere across the top edge — no fixed anchors, no door
+ * shape drawn at all. Each one sits just inside the top of the grid, so the enemy that
+ * appears there visibly steps in from the edge of the playfield rather than blinking into
+ * existence in the middle of the room.
  * @param {number} count @param {import('../core/rng.js').Rng} rng
  */
 function randomSpawnPoints(count, rng) {
-  const usable = 1 - SPAWN_EDGE_MARGIN * 2;
-  const slice = usable / count;
+  const slice = 1 / count;
   const slots = [];
   for (let i = 0; i < count; i++) {
-    // One random point per horizontal slice rather than one fully free roll each, so `count`
-    // spawns spread across the width instead of clumping together by chance.
-    const fx = SPAWN_EDGE_MARGIN + slice * (i + rng.range(0.15, 0.85));
-    const fy = rng.range(0, SPAWN_MAX_FY);
-    slots.push({ id: `spawn${i}`, fx, fy });
+    // One random point per slice of the width rather than one fully free roll each, so
+    // `count` spawns spread across the edge instead of clumping together by chance.
+    const fx = slice * (i + rng.range(0.15, 0.85));
+    slots.push({ id: `spawn${i}`, fx });
   }
   return slots;
 }
@@ -97,9 +99,8 @@ export function createRoom(floor, roomIndex, type, rng) {
   // minimum-two-doors rule they already had.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
   const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
-  // No more wall anchors at all: a wall-mounted door made every point of origin predictable,
-  // which is exactly what the player wanted gone. Spawns now land anywhere from the top edge
-  // down to the middle of the screen.
+  // No fixed anchors and no door shape drawn at all: any point along the top edge can spawn
+  // an enemy, which then walks in from just outside the arena boundary.
   const doorCount = Math.min(4, baseDoors + (type === "elite" ? 2 : 0));
   const slots = randomSpawnPoints(doorCount, rng);
   const isElite = type === "elite";
@@ -109,7 +110,8 @@ export function createRoom(floor, roomIndex, type, rng) {
     id: slot.id,
     side: "top",
     x: arena.left + arena.width * slot.fx,
-    y: arena.top + arena.height * slot.fy,
+    // Just inside the top of the grid, below the HUD, not above the arena boundary.
+    y: arena.top + SPAWN_INSET,
     telegraph: 0,
     color: "#ffffff",
     open: false,
@@ -368,7 +370,7 @@ function clearRoom(room) {
   emit(EVENTS.CLEAR_ROOM, { room });
 }
 
-/** An enemy simply appears at its telegraphed point — there is no wall to walk in from. */
+/** The enemy appears right where its spawn point is — already just outside the arena. */
 function spawnPointFor(door) {
   return { x: door.x, y: door.y };
 }

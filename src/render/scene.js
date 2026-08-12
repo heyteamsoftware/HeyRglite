@@ -212,68 +212,27 @@ function drawEliteAlarm(ctx, room, time) {
 }
 
 /**
- * Spawn points, and the blink that promises what is about to appear at them.
- *
- * These no longer sit on a wall — any point in the upper half of the arena can open — so
- * they are drawn as a floating diamond marker rather than a door plate flush against an edge.
- * The blink is still the game's contract with the player, drawn brightly on top of everything.
+ * The exit — the one spawn-side object still drawn: green, wide, and it breathes. Regular
+ * spawn points have no door graphic at all; the enemy walking in from just outside the
+ * arena boundary is the only telegraph now.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/room.js').Room} room
  * @param {number} time
  */
 function drawDoors(ctx, room, time) {
-  const MARKER_SIZE = 15;
   const THICKNESS = 7;
-
-  for (const door of room.doors) {
-    if (door.unlocked === false) {
-      // Bolted shut: a hard red strobe, out of sync with the music on purpose, so it reads
-      // as a threat instead of the usual friendly beat-telegraph.
-      const strobe = 0.4 + 0.6 * Math.abs(Math.sin(time * 10));
-      ctx.save();
-      ctx.globalAlpha = 0.5 + strobe * 0.4;
-      drawSpawnMarker(ctx, door, MARKER_SIZE, "#ff2d3d");
-      ctx.restore();
-      continue;
-    }
-
-    const blinking = door.telegraph > 0;
-    // The warning flashes on the beat, which is also when the enemy will appear. The player
-    // learns the timing from the music, not just from the light.
-    const pulse = blinking ? 0.35 + 0.65 * rhythm.pulse : 0.22;
-    ctx.save();
-    ctx.globalAlpha = pulse;
-    drawSpawnMarker(ctx, door, MARKER_SIZE, blinking ? door.color : "#3a4a63");
-    ctx.restore();
-  }
-
-  // The exit is the one spawn-side object still fixed to the wall — the player always knows
-  // exactly where to leave from, so it keeps the old door-plate look and reads differently
-  // from every spawn point: green, wider, and it breathes.
   const exit = room.exit;
-  if (exit.open) {
-    const breathe = 0.7 + 0.3 * Math.sin(time * 4);
-    ctx.save();
-    ctx.globalAlpha = breathe;
-    ctx.fillStyle = exit.color;
-    ctx.shadowColor = exit.color;
-    ctx.shadowBlur = 18;
-    ctx.fillRect(exit.x - 23, exit.y - THICKNESS / 2, 46, THICKNESS);
-    ctx.restore();
-    ring(ctx, exit.x, exit.y + 14, 20, "rgba(93, 255, 160, 0.35)", 1.5);
-  }
-}
+  if (!exit.open) return;
 
-/** Draws one floating diamond spawn marker. */
-function drawSpawnMarker(ctx, door, size, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(door.x, door.y - size / 2);
-  ctx.lineTo(door.x + size / 2, door.y);
-  ctx.lineTo(door.x, door.y + size / 2);
-  ctx.lineTo(door.x - size / 2, door.y);
-  ctx.closePath();
-  ctx.fill();
+  const breathe = 0.7 + 0.3 * Math.sin(time * 4);
+  ctx.save();
+  ctx.globalAlpha = breathe;
+  ctx.fillStyle = exit.color;
+  ctx.shadowColor = exit.color;
+  ctx.shadowBlur = 18;
+  ctx.fillRect(exit.x - 23, exit.y - THICKNESS / 2, 46, THICKNESS);
+  ctx.restore();
+  ring(ctx, exit.x, exit.y + 14, 20, "rgba(93, 255, 160, 0.35)", 1.5);
 }
 
 /** The floating joystick, drawn only while a finger is down. */
