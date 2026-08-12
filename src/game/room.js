@@ -253,14 +253,17 @@ function ensureDoorVariety(slots, doorCount) {
  */
 function waveSize(room) {
   const floor = room.floor;
+  // The whole game doubled its enemy counts across the board — the previous version was
+  // reading as too easy even after earlier difficulty passes.
   if (floor.index === 1 && room.roomIndex === 0) {
-    return Math.min(6, 2 + room.waveIndex);
+    return Math.min(12, (2 + room.waveIndex) * 2);
   }
   const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
-  // An élite wave is the payoff for surviving the alarm: 200% more enemies than a normal
-  // combat wave would throw, not just a few extra.
-  const scaled = room.type === "elite" ? base * 3 : base;
-  return Math.min(24, scaled);
+  // Élite keeps its own already-tuned "200% more than a normal wave" multiplier applied to
+  // the *undoubled* base — stacking the general x2 on top of that as well would compound to
+  // 6x instead of the intended 3x, which is what blew a single élite room's total headcount
+  // out past what the room's alarm-then-fight structure can actually clear in time.
+  return room.type === "elite" ? Math.min(24, base * 3) : Math.min(24, base * 2);
 }
 
 /**

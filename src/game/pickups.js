@@ -195,6 +195,20 @@ export function createPedestals(type, rng, floorIndex) {
     );
   }
 
+  if (type === "hub") {
+    // The one non-combat stop each floor gets: treasure, healing and the shop's three slots
+    // side by side, so a single room does the job that used to take four separate ones.
+    const shopSlots = 3;
+    const total = shopSlots + 2;
+    return [
+      pedestal("ability", spread(0, total), midY, { label: "TESORO" }),
+      pedestal("heal", spread(1, total), midY, { label: "DESCANSO" }),
+      ...Array.from({ length: shopSlots }, (_, i) =>
+        pedestal("shop", spread(i + 2, total), midY, { label: "" }),
+      ),
+    ];
+  }
+
   return [];
 }
 

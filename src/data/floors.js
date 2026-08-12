@@ -100,21 +100,11 @@ export const FLOORS = [
 ];
 
 /**
- * Room sequence for a floor, shuffled within blocks so the shape is familiar but the order
- * is not. The last entry is always the boss, which guarantees a valid path to it.
+ * Room sequence for a floor: fixed, not shuffled, and identical on every floor. Six rooms —
+ * an opening fight, two more combats, a single hub room that folds treasure, healing and the
+ * shop into one stop, an élite gauntlet, and the boss.
  */
-export const ROOM_SEQUENCE = [
-  "combat",
-  "combat",
-  "treasure",
-  "combat",
-  "shop",
-  "altar",
-  "combat",
-  "rest",
-  "elite",
-  "boss",
-];
+export const ROOM_SEQUENCE = ["combat", "combat", "combat", "hub", "elite", "boss"];
 
 /** Door anchors, expressed as fractions of the arena so they survive any aspect ratio. */
 export const DOOR_SLOTS = [

@@ -24,7 +24,13 @@ export function pickRoomTrack(floor, roomIndex, type, rng) {
 
   if (type === "elite") return MUSIC.eliteTrack;
   if (type === "boss") return MUSIC.bossTrack;
-  if (type === "treasure" || type === "shop" || type === "altar" || type === "rest") {
+  if (
+    type === "hub" ||
+    type === "treasure" ||
+    type === "shop" ||
+    type === "altar" ||
+    type === "rest"
+  ) {
     return MUSIC.pedestalTrack;
   }
   // Everything else is a regular combat room.
