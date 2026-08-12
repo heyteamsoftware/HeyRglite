@@ -402,12 +402,17 @@ function drawPickups(ctx, alpha, time) {
 
     // Three cues at once, because a first pass with only the diamond still read too much
     // like a bullet in motion: a body that is nearly white where bullets are saturated, an
-    // amber halo ring that no projectile has, and the spin.
+    // amber halo ring that no projectile has, and the spin. Kept semi-transparent throughout
+    // — gold sits out of reach until the room clears, and the washed-out look is what says
+    // "not yet" without needing a separate locked state to draw.
+    ctx.save();
+    ctx.globalAlpha = 0.55;
     ring(ctx, x, y + bob, 8, "rgba(255, 200, 61, 0.55)", 1.5);
     withGlow(ctx, "rgba(255, 200, 61, 0.7)", 12, () => {
       polygon(ctx, x, y + bob, 6, 4, "#fff3c4", spin);
     });
     polygon(ctx, x, y + bob, 2.6, 4, "#ffffff", spin);
+    ctx.restore();
   }
 }
 

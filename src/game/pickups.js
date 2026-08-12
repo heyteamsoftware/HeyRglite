@@ -60,17 +60,21 @@ export function updatePickups(run, dt) {
   const player = run.player;
   const magnet = player.stats.magnet;
   const items = pickups.items;
+  // Gold sits and waits while the fight is still on — it neither gets pulled in nor
+  // collected until the room's last enemy is dead, so it can't be swept up mid-fight.
+  const roomCleared = !run.room || run.room.state === "cleared";
 
   for (let i = 0; i < pickups.count; ) {
     const p = items[i];
     p.prevX = p.x;
     p.prevY = p.y;
+    const collectible = p.kind !== "gold" || roomCleared;
 
     const dx = player.x - p.x;
     const dy = player.y - p.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    if (distance < magnet) {
+    if (distance < magnet && collectible) {
       // Pull accelerates as it closes, so collection feels decisive rather than gradual.
       const pull = 90 + (1 - distance / magnet) * 420;
       p.vx += (dx / distance) * pull * dt;
@@ -86,9 +90,12 @@ export function updatePickups(run, dt) {
 
     p.x = Math.min(arena.right - 4, Math.max(arena.left + 4, p.x));
     p.y = Math.min(arena.bottom - 4, Math.max(arena.top + 4, p.y));
-    p.life -= dt;
+    // Gold waiting out the fight does not age: its life only starts counting down once the
+    // room clears and it actually becomes collectible, so a long fight can never let it
+    // expire before the player ever had a chance to pick it up.
+    if (collectible) p.life -= dt;
 
-    if (distance < player.stats.size + 8) {
+    if (distance < player.stats.size + 8 && collectible) {
       collect(run, p);
       pickups.release(i);
       continue;
