@@ -333,10 +333,11 @@ function enterRoom(run) {
   const type = run.plan[run.roomIndex] ?? "combat";
   run.room = createRoom(floor, run.roomIndex, type, run.rng);
 
-  // The player always walks in from the bottom of the room.
+  // The player walks in just below the room's centre, not all the way down at the bottom
+  // wall as before.
   const center = arenaCenter();
   run.player.x = center.x;
-  run.player.y = center.y * 1.55;
+  run.player.y = center.y * 1.15;
   run.player.prevX = run.player.x;
   run.player.prevY = run.player.y;
   run.player.velocityX = 0;

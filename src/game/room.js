@@ -1,9 +1,10 @@
 /**
- * A room: one screen, a set of doors, and the waves that come out of them.
+ * A room: one screen, a set of spawn points, and the waves that come out of them.
  *
  * The contract with the player is telegraphy. An enemy never appears out of nowhere: its
- * door blinks in that enemy's colour for a fixed lead time first, and only then does the
- * enemy walk out of it. Everything here exists to keep that promise.
+ * spawn point blinks in that enemy's colour for a fixed lead time first, and only then does
+ * the enemy appear there. Spawn points can land anywhere in the upper half of the arena —
+ * they no longer sit on the wall — but the promise itself never changes.
  */
 
 import { emit, EVENTS } from "../core/events.js";
@@ -22,24 +23,28 @@ import { pickRoomTrack } from "./soundtrack.js";
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
 
-/** Keeps a door's centre this far from the side walls, so nothing spawns clipped into a corner. */
-const DOOR_EDGE_MARGIN = 0.08;
+/** Keeps a spawn point this far from the side walls, so nothing appears clipped into a corner. */
+const SPAWN_EDGE_MARGIN = 0.08;
+/** Spawns land anywhere from the top wall down to this fraction of the arena's height. */
+const SPAWN_MAX_FY = 0.5;
 
 /**
- * Scatters `count` door positions across the arena's upper edge instead of picking among a
- * handful of fixed wall anchors — any point along the top can now open, so the player can no
- * longer bank on damage always arriving from one of a few known spots.
+ * Scatters `count` spawn points anywhere across the upper half of the arena — not on the
+ * wall, not from a handful of fixed anchors, but anywhere from the top edge down to the
+ * middle of the screen. The player can no longer bank on damage always arriving from a known
+ * wall position or a predictable line.
  * @param {number} count @param {import('../core/rng.js').Rng} rng
  */
-function randomTopDoors(count, rng) {
-  const usable = 1 - DOOR_EDGE_MARGIN * 2;
+function randomSpawnPoints(count, rng) {
+  const usable = 1 - SPAWN_EDGE_MARGIN * 2;
   const slice = usable / count;
   const slots = [];
   for (let i = 0; i < count; i++) {
-    // One random point per slice rather than one fully free roll each, so `count` doors
-    // spread across the wall instead of clumping by chance.
-    const fx = DOOR_EDGE_MARGIN + slice * (i + rng.range(0.15, 0.85));
-    slots.push({ id: `top${i}`, fx });
+    // One random point per horizontal slice rather than one fully free roll each, so `count`
+    // spawns spread across the width instead of clumping together by chance.
+    const fx = SPAWN_EDGE_MARGIN + slice * (i + rng.range(0.15, 0.85));
+    const fy = rng.range(0, SPAWN_MAX_FY);
+    slots.push({ id: `spawn${i}`, fx, fy });
   }
   return slots;
 }
@@ -92,11 +97,11 @@ export function createRoom(floor, roomIndex, type, rng) {
   // minimum-two-doors rule they already had.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
   const baseDoors = floor.index === 1 ? (isOpeningRoom ? 2 : 3) : Math.max(floor.doors, 2);
-  // A fixed set of five wall anchors made every door's position, and therefore every place
-  // damage could come from, predictable — the player asked for that predictability gone.
-  // Doors now land at random points across the whole upper edge instead.
+  // No more wall anchors at all: a wall-mounted door made every point of origin predictable,
+  // which is exactly what the player wanted gone. Spawns now land anywhere from the top edge
+  // down to the middle of the screen.
   const doorCount = Math.min(4, baseDoors + (type === "elite" ? 2 : 0));
-  const slots = randomTopDoors(doorCount, rng);
+  const slots = randomSpawnPoints(doorCount, rng);
   const isElite = type === "elite";
 
   /** @type {Door[]} */
@@ -104,13 +109,13 @@ export function createRoom(floor, roomIndex, type, rng) {
     id: slot.id,
     side: "top",
     x: arena.left + arena.width * slot.fx,
-    y: arena.top,
+    y: arena.top + arena.height * slot.fy,
     telegraph: 0,
     color: "#ffffff",
     open: false,
     isExit: false,
-    // An élite room's doors stay bolted shut, one after another, while the alarm plays —
-    // a normal room's doors have nothing to unlock and start ready.
+    // An élite room's spawn points stay bolted shut, one after another, while the alarm
+    // plays — a normal room's have nothing to unlock and start ready.
     unlocked: !isElite,
     unlockAt: isElite ? ((i + 1) / doorCount) * ELITE_ALARM_DURATION : 0,
   }));
@@ -363,15 +368,9 @@ function clearRoom(room) {
   emit(EVENTS.CLEAR_ROOM, { room });
 }
 
-/** Just inside the wall the door sits on, so enemies walk in rather than pop in. */
+/** An enemy simply appears at its telegraphed point — there is no wall to walk in from. */
 function spawnPointFor(door) {
-  const inset = 18;
-  // Top doors — the common case — spawn enemies a bit closer to the wall than the general
-  // inset, so they read as just having stepped through rather than already a stride into
-  // the room.
-  if (door.side === "top") return { x: door.x, y: door.y + inset * 0.55 };
-  if (door.side === "left") return { x: door.x + inset, y: door.y };
-  return { x: door.x - inset, y: door.y };
+  return { x: door.x, y: door.y };
 }
 
 /**
