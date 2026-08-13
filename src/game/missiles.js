@@ -1,11 +1,11 @@
 /**
- * Homing missiles: a rarer, room-wide enemy attack rather than one archetype's move.
- *
- * At most one is ever in flight. It steers toward the player at a limited turn rate — a
- * guided weapon, not a magnet — and leaves a trail as it flies. It always ends in an area
- * explosion: on touching the player, or on its own once its fuse runs out if the player
- * dodges it. The explosion is indiscriminate, hitting the player *and* every enemy in range,
- * so a dodged missile can be kited into a crowd and used against the room that fired it.
+ * Homing missiles: a room-wide scheduled attack (`tryLaunch`, at most one in flight from that
+ * source) plus the sentry archetype's own direct attack (`launchMissileFrom`, which can add
+ * more on top). Every missile steers toward the player at a limited turn rate — a guided
+ * weapon, not a magnet — and leaves a trail as it flies. It always ends in an area explosion:
+ * on touching the player, or on its own once its fuse runs out if the player dodges it. The
+ * explosion is indiscriminate, hitting the player *and* every enemy in range, so a dodged
+ * missile can be kited into a crowd and used against the room that fired it.
  */
 
 import { createPool } from "../core/pool.js";
@@ -119,12 +119,23 @@ function tryLaunch(run) {
   if (run.floorIndex < MIN_FLOOR || missiles.count > 0 || enemies.count === 0) return;
 
   const source = enemies.items[run.rng.int(0, enemies.count - 1)];
+  launchMissileFrom(source.x, source.y, run.player.x, run.player.y);
+}
+
+/**
+ * Fires one missile from an exact point toward a target — the sentry's own attack, called
+ * directly from its behaviour rather than through the room-wide scheduler above. Unlike
+ * `tryLaunch()` this does not check "at most one in flight": a room with several sentries is
+ * meant to be able to have several missiles out at once.
+ * @param {number} x @param {number} y @param {number} targetX @param {number} targetY
+ */
+export function launchMissileFrom(x, y, targetX, targetY) {
   const m = missiles.spawn();
-  m.x = source.x;
-  m.y = source.y;
-  m.prevX = m.x;
-  m.prevY = m.y;
-  const angle = Math.atan2(run.player.y - m.y, run.player.x - m.x);
+  m.x = x;
+  m.y = y;
+  m.prevX = x;
+  m.prevY = y;
+  const angle = Math.atan2(targetY - y, targetX - x);
   m.vx = Math.cos(angle) * MISSILE_SPEED;
   m.vy = Math.sin(angle) * MISSILE_SPEED;
 }

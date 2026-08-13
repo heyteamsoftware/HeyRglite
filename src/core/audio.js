@@ -234,6 +234,9 @@ const KILL_VARIANTS = {
   flanker: { duration: 0.09, gain: 0.06, cutoff: 3000, sweepTo: 450 },
   invader: { duration: 0.045, gain: 0.035, cutoff: 4500, sweepTo: 900 },
   eater: { duration: 0.13, gain: 0.08, cutoff: 1500, sweepTo: 180 },
+  sentry: { duration: 0.22, gain: 0.1, cutoff: 900, sweepTo: 100 },
+  mothershipMini: { duration: 0.3, gain: 0.13, cutoff: 600, sweepTo: 70 },
+  mothership: { duration: 0.4, gain: 0.16, cutoff: 450, sweepTo: 50 },
 };
 
 /**

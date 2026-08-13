@@ -24,9 +24,14 @@ export const WAVE_PATTERNS = [
     id: "pulse",
     name: "Pulso",
     minDoors: 1,
-    // One every two beats, walking around the doors. The plain, readable backbone.
+    // A pair every two beats, cycling through the doors — the plain, readable backbone, but
+    // never a single enemy alone: with the door count as high as it is now, one at a time let
+    // any strong enough weapon simply win every room.
     schedule: (count, doors) =>
-      Array.from({ length: count }, (_, i) => ({ beats: i * 2, door: i % doors })),
+      Array.from({ length: count }, (_, i) => ({
+        beats: Math.floor(i / 2) * 2,
+        door: i % doors,
+      })),
   },
 
   {
@@ -89,11 +94,14 @@ export const WAVE_PATTERNS = [
     id: "barrage",
     name: "Ráfaga",
     minDoors: 2,
-    // One enemy, every single beat, cycling through every door — "pim pam pim pam" with no
-    // rest between hits. The relentless, no-breathing-room pattern for when the room is
-    // meant to hurt.
+    // A pair, every single beat, cycling through every door — "pim pam pim pam" with no rest
+    // between hits. The relentless, no-breathing-room pattern for when the room is meant to
+    // hurt, and meant to hurt with more than one body at a time.
     schedule: (count, doors) =>
-      Array.from({ length: count }, (_, i) => ({ beats: i, door: i % doors })),
+      Array.from({ length: count }, (_, i) => ({
+        beats: Math.floor(i / 2),
+        door: i % doors,
+      })),
   },
 
   {
@@ -118,9 +126,10 @@ export const WAVE_PATTERNS = [
     minDoors: 1,
     // Off the beat, on the "and". Deliberately unsettling: everything else in the game lands
     // squarely on the beat, so this one reads as wrong-footed even before it is dangerous.
+    // Pairs rather than singles, same reasoning as pulse and barrage.
     schedule: (count, doors) =>
       Array.from({ length: count }, (_, i) => ({
-        beats: 0.5 + i * 1.5,
+        beats: 0.5 + Math.floor(i / 2) * 1.5,
         door: (i * 2) % doors,
       })),
   },

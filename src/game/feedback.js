@@ -6,6 +6,7 @@
  * file, which is what keeps the two testable apart.
  */
 
+import { Haptics } from "@capacitor/haptics";
 import { on, EVENTS } from "../core/events.js";
 import { sfx } from "../core/audio.js";
 import {
@@ -38,16 +39,30 @@ export function markUserGesture() {
 }
 
 /**
- * Fires the device's vibrator. Always guarded: the API is missing on desktop, throws in some
- * embedded webviews, and is silently ignored when the user has it disabled at the OS level.
- * @param {number|number[]} pattern
+ * Fires the device's vibrator through Capacitor's Haptics plugin, which calls the native
+ * Android vibrator directly. The plain web Vibration API (`navigator.vibrate`) this used to
+ * call is not implemented by Android's system WebView, so it silently did nothing on-device
+ * even though it worked fine in a desktop browser — this is what actually reaches the phone.
+ * Always guarded: the plugin is missing on unsupported platforms, and haptics may be off.
+ * @param {number|number[]} pattern a single duration in ms, or an alternating
+ *   vibrate/pause/vibrate/... pattern like the old Vibration API used
  */
 function vibrate(pattern) {
   if (!haptics || !gestureSeen) return;
-  try {
-    navigator.vibrate?.(pattern);
-  } catch {
-    // Not available. Nothing to do and nothing worth reporting.
+  const segments = Array.isArray(pattern) ? pattern : [pattern];
+  let delay = 0;
+  for (let i = 0; i < segments.length; i++) {
+    // Even indices are "on" segments, odd indices are pauses between them.
+    if (i % 2 === 0) {
+      const duration = segments[i];
+      const at = delay;
+      setTimeout(() => {
+        Haptics.vibrate({ duration }).catch(() => {
+          // Not available on this platform. Nothing to do and nothing worth reporting.
+        });
+      }, at);
+    }
+    delay += segments[i];
   }
 }
 

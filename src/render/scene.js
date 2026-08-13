@@ -30,6 +30,7 @@ import {
   drawShape,
   polygon,
   withGlow,
+  lerpColor,
 } from "./draw.js";
 import { drawPlayerBody } from "./player_render.js";
 import { drawBoss } from "./boss_render.js";
@@ -536,7 +537,14 @@ function drawEnemies(ctx, alpha) {
     // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
     // on its own travelled speed instead of snapping to face the player like every other shape.
     const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
-    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : e.color, rotation);
+    // The mothership has no health bar worth reading at its size — it reddens with damage
+    // instead, its own base colour bleeding toward red as its health drops.
+    let bodyColor = e.color;
+    if (e.behavior === "mothership" && !hit) {
+      const hurtRatio = 1 - e.health / e.maxHealth;
+      bodyColor = lerpColor(e.color, "#ff2d2d", hurtRatio);
+    }
+    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : bodyColor, rotation);
 
     // A granted shield has to be visible, or killing the shielder first makes no sense.
     if (e.shield > 0) {

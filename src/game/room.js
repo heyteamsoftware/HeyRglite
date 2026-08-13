@@ -1,8 +1,9 @@
 /**
  * A room: one screen, a set of spawn points, and the waves that come out of them.
  *
- * Spawn points land anywhere along the top edge of the grid — no fixed anchors, no door
- * graphic. The enemy appearing there and stepping in is the only telegraph now.
+ * Spawn points land anywhere along the top, left or right edge of the grid — never the
+ * bottom, which stays the player's one safe approach — no fixed anchors, no door graphic.
+ * The enemy appearing there and stepping in is the only telegraph now.
  */
 
 import { emit, EVENTS } from "../core/events.js";
@@ -21,30 +22,48 @@ import { pickRoomTrack } from "./soundtrack.js";
 /** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
 const NEXT_WAVE_THRESHOLD = 0.3;
 
+/** Chance a plain combat room also gets a smaller mothership on top of its normal waves. */
+const MOTHERSHIP_MINI_CHANCE = 0.25;
+
 /**
- * How far inside the arena's top boundary a spawn point sits. Just inside, not outside it —
- * the HUD occupies the space above the arena rectangle, so anything spawned there would
- * appear to emerge from behind the HUD instead of from the grid itself.
+ * How far inside the arena boundary a spawn point sits. Just inside, not outside it — the
+ * HUD occupies the space above the arena rectangle, so anything spawned there would appear
+ * to emerge from behind the HUD instead of from the grid itself.
  */
 const SPAWN_INSET = 20;
 
 /**
- * Scatters `count` spawn points anywhere across the top edge — no fixed anchors, no door
- * shape drawn at all. Each one sits just inside the top of the grid, so the enemy that
- * appears there visibly steps in from the edge of the playfield rather than blinking into
- * existence in the middle of the room.
+ * Scatters `count` spawn points anywhere across the top, left or right edge of the grid —
+ * never the bottom, which stays the one direction the player never has to watch. No fixed
+ * anchors, no door shape drawn at all: the enemy appearing there and stepping in is the only
+ * telegraph. Walking the three open sides as one continuous perimeter (rather than picking a
+ * side per point) keeps `count` spawns spread evenly around the room instead of clumping on
+ * whichever side chance favours.
  * @param {number} count @param {import('../core/rng.js').Rng} rng
  */
 function randomSpawnPoints(count, rng) {
-  const slice = 1 / count;
+  const leftLen = arena.height;
+  const topLen = arena.width;
+  const rightLen = arena.height;
+  const total = leftLen + topLen + rightLen;
+  const slice = total / count;
   const slots = [];
   for (let i = 0; i < count; i++) {
-    // One random point per slice of the width rather than one fully free roll each, so
-    // `count` spawns spread across the edge instead of clumping together by chance.
-    const fx = slice * (i + rng.range(0.15, 0.85));
-    slots.push({ id: `spawn${i}`, fx });
+    // One random point per slice of the perimeter rather than one fully free roll each, so
+    // `count` spawns spread around the three open sides instead of clumping by chance.
+    const t = (slice * (i + rng.range(0.15, 0.85))) % total;
+    slots.push({ id: `spawn${i}`, ...pointOnPerimeter(t, leftLen, topLen, rightLen) });
   }
   return slots;
+}
+
+/** Maps a distance walked along the open (non-bottom) perimeter to a side and position on it. */
+function pointOnPerimeter(t, leftLen, topLen, rightLen) {
+  if (t < leftLen) return { side: "left", fx: 0, fy: t / leftLen };
+  t -= leftLen;
+  if (t < topLen) return { side: "top", fx: t / topLen, fy: 0 };
+  t -= topLen;
+  return { side: "right", fx: 1, fy: t / rightLen };
 }
 
 /** How long an élite room blares its warning before its doors start unlocking. */
@@ -90,8 +109,9 @@ export function createRoom(floor, roomIndex, type, rng) {
   // wave (see startWave), but never a single-spawn trickle. Every other room jumps straight
   // to the full spread: six simultaneous spawn points, twelve in an élite room.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
-  // No fixed anchors and no door shape drawn at all: any point along the top edge can spawn
-  // an enemy, which then walks in from just inside the arena boundary.
+  // No fixed anchors and no door shape drawn at all: any point along the top, left or right
+  // edge can spawn an enemy, which then walks in from just inside the arena boundary. Never
+  // the bottom — that stays the one direction a fully-geared player could otherwise ignore.
   const doorCount = isOpeningRoom ? 2 : type === "elite" ? 12 : 6;
   const slots = randomSpawnPoints(doorCount, rng);
   const isElite = type === "elite";
@@ -99,10 +119,17 @@ export function createRoom(floor, roomIndex, type, rng) {
   /** @type {Door[]} */
   const doors = slots.map((slot, i) => ({
     id: slot.id,
-    side: "top",
-    x: arena.left + arena.width * slot.fx,
-    // Just inside the top of the grid, below the HUD, not above the arena boundary.
-    y: arena.top + SPAWN_INSET,
+    side: slot.side,
+    x:
+      slot.side === "left"
+        ? arena.left + SPAWN_INSET
+        : slot.side === "right"
+          ? arena.right - SPAWN_INSET
+          : arena.left + arena.width * slot.fx,
+    y:
+      slot.side === "top"
+        ? arena.top + SPAWN_INSET
+        : arena.top + arena.height * slot.fy,
     telegraph: 0,
     color: "#ffffff",
     open: false,
@@ -171,6 +198,15 @@ export function createRoom(floor, roomIndex, type, rng) {
 
   // Non-combat rooms open immediately; they have nothing to clear.
   if (room.state === "cleared") room.exit.open = true;
+
+  // The mothership stands apart from the wave budget entirely: an élite room always gets the
+  // full one, hovering in from above the instant the room exists rather than waiting on the
+  // wave scheduler, and a plain combat room has a smaller chance of a weaker one instead.
+  if (isElite) {
+    spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 90, floor.healthScale);
+  } else if (type === "combat" && rng.chance(MOTHERSHIP_MINI_CHANCE)) {
+    spawnEnemy("mothershipMini", arena.left + arena.width * 0.5, arena.top + 70, floor.healthScale);
+  }
 
   return room;
 }

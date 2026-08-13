@@ -160,8 +160,12 @@ export function createRun(
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
   // than free rewards.
   on(EVENTS.KILL, (payload) => {
-    const value = 1 + Math.floor(run.floorIndex * 0.6);
-    dropPickup("gold", payload.x, payload.y, value, rng.next);
+    // Not every kill pays out any more — about a quarter drop nothing at all, so gold reads
+    // as loot from a kill rather than a guaranteed tax on every single one.
+    if (rng.chance(0.75)) {
+      const value = 1 + Math.floor(run.floorIndex * 0.6);
+      dropPickup("gold", payload.x, payload.y, value, rng.next);
+    }
     // Scavenger turns some of that payout into healing instead.
     if (run.player.stats.scavenge > 0 && rng.chance(run.player.stats.scavenge)) {
       dropPickup("heal", payload.x, payload.y, 6, rng.next);
@@ -259,11 +263,16 @@ export function pedestalAvailable(run, item) {
   switch (item.kind) {
     case "heal":
       return run.player.health < run.player.stats.maxHealth;
-    case "shop":
+    case "shop": {
+      // Buying one shop slot spends the visit: the other two lock immediately, so the shop
+      // is a single pick among three rather than "buy everything you can afford."
+      const bought = run.room?.pedestals.some((p) => p.kind === "shop" && p.taken);
+      if (bought) return false;
       // A healing slot is worthless at full health, and a shop the player cannot afford
       // must not hold up the autopilot.
       if (!item.abilityId && run.player.health >= run.player.stats.maxHealth) return false;
       return run.gold >= item.cost;
+    }
     case "altar":
       // Refused when the sacrifice would leave the player too fragile to survive it.
       return run.player.stats.maxHealth - item.healthCost >= 20;

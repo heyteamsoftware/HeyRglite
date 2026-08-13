@@ -13,9 +13,18 @@ import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena, confine } from "./arena.js";
 import { enemyShots, fire, playerShots } from "./projectiles.js";
 import { nearestGoldPickup, eatPickup } from "./pickups.js";
+import { launchMissileFrom } from "./missiles.js";
 
 /** Beats per full lateral sway cycle for the keepDistance weave. */
 const STRAFE_CYCLE_BEATS = 2;
+/** How close to a wall the sentry hugs it, in units beyond its own half-extent. */
+const SENTRY_WALL_MARGIN = 6;
+/** Seconds between one sentry missile and the next. */
+const SENTRY_FIRE_INTERVAL = 7;
+/** Seconds between one mothership spawn and the next. */
+const MOTHERSHIP_SPAWN_INTERVAL = 3.2;
+/** How far the mothership hovers below the top wall. */
+const MOTHERSHIP_HOVER_Y = 70;
 
 /** Radians per second the flanker trio's spiral angle sweeps. */
 const FLANK_ANGULAR_SPEED = 0.8;
@@ -703,6 +712,76 @@ const BEHAVIORS = {
     e.x += e.vx * dt;
     e.y += e.vy * dt;
     e.facing = Math.atan2(dy, dx);
+  },
+
+  /**
+   * The sentry: a small tank that hugs whichever wall it is nearest and slides along it,
+   * firing homing missiles on its own clock. It never enters the room proper, which is the
+   * point — it forces the player to keep tracking the edges instead of only the middle, and
+   * its missiles are what actually punish standing still to focus a different target.
+   */
+  sentry(e, target, dt) {
+    const distLeft = e.x - arena.left;
+    const distRight = arena.right - e.x;
+    const distTop = e.y - arena.top;
+    const distBottom = arena.bottom - e.y;
+    const minDist = Math.min(distLeft, distRight, distTop, distBottom);
+    const margin = e.size + SENTRY_WALL_MARGIN;
+
+    // Snap onto whichever wall is nearest, then slide along it. A per-enemy phase offset
+    // keeps a room full of sentries from sliding in lockstep.
+    const phase = (rhythm.beat / STRAFE_CYCLE_BEATS) * TAU + e.beatOffset * (TAU / 3);
+    const slide = Math.sin(phase) * e.speed * dt;
+    if (minDist === distTop || minDist === distBottom) {
+      e.y = minDist === distTop ? arena.top + margin : arena.bottom - margin;
+      e.x = clamp(e.x + slide, arena.left + margin, arena.right - margin);
+    } else {
+      e.x = minDist === distLeft ? arena.left + margin : arena.right - margin;
+      e.y = clamp(e.y + slide, arena.top + margin, arena.bottom - margin);
+    }
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+    e.cooldown -= dt;
+    if (e.cooldown <= 0) {
+      e.cooldown = SENTRY_FIRE_INTERVAL;
+      launchMissileFrom(e.x, e.y, target.x, target.y);
+    }
+  },
+
+  /**
+   * The mothership: a stationary bulk that hovers near the top wall and never chases —
+   * instead it drifts side to side and steadily launches small triangle swarmlings, so the
+   * player has to keep clearing what it spawns instead of only watching it. It never fires at
+   * the player directly; its own health bar reddening as it takes damage is the only warning
+   * it needs, since everything it sends is telegraphed by the swarmling spawns themselves.
+   */
+  mothership(e, target, dt) {
+    const homeY = arena.top + e.size + MOTHERSHIP_HOVER_Y;
+    e.y += (homeY - e.y) * Math.min(1, dt * 1.5);
+    const phase = (rhythm.beat / STRAFE_CYCLE_BEATS) * TAU + e.beatOffset * (TAU / 3);
+    e.x = clamp(
+      e.x + Math.sin(phase) * e.speed * dt,
+      arena.left + e.size + 10,
+      arena.right - e.size - 10,
+    );
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+    e.cooldown -= dt;
+    if (e.cooldown <= 0) {
+      e.cooldown = MOTHERSHIP_SPAWN_INTERVAL;
+      // Same health-scale ratio the splitter uses for its children, so a mothership on a
+      // later floor sends out swarmlings that are still a real threat.
+      const scale = e.maxHealth / Math.max(1, ENEMIES_BY_ID.get(e.id)?.health ?? 1);
+      e.phase += 1.7;
+      const angle = e.phase;
+      const offset = e.size + 10;
+      spawnEnemy(
+        "swarmling",
+        e.x + Math.cos(angle) * offset,
+        e.y + Math.sin(angle) * offset,
+        scale,
+      );
+    }
   },
 };
 

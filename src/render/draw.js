@@ -3,7 +3,21 @@
  * stays consistent and there are no external assets to ship.
  */
 
-import { TAU } from "../core/math.js";
+import { TAU, lerp } from "../core/math.js";
+
+/**
+ * Blends two `#rrggbb` colours. Used for things that redden with damage rather than just
+ * flashing white on a hit, like the mothership.
+ * @param {string} from @param {string} to @param {number} t 0 = from, 1 = to
+ */
+export function lerpColor(from, to, t) {
+  const a = parseInt(from.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+  const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+  const bl = Math.round(lerp(a & 255, b & 255, t));
+  return `rgb(${r}, ${g}, ${bl})`;
+}
 
 /**
  * Runs a draw callback with a glow, then restores the context.
