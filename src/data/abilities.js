@@ -640,6 +640,112 @@ const LEGENDARY = [
       s.blackHole = (s.blackHole ?? 0) + 1;
     },
   }),
+  ability({
+    id: "wpn_whip", name: "Látigo Giratorio", desc: "Barrido cuerpo a cuerpo de 360°",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "spikes",
+    apply: (s) => {
+      s.weapon = "whip";
+      s.range *= 0.3; s.damage *= 2.4; s.fireRate *= 1.6;
+      s.spread = 1.6; s.pierce += 99; s.projectileSpeed *= 3; s.projectileSize += 4;
+    },
+  }),
+  ability({
+    id: "wpn_chain", name: "Cadena Eléctrica", desc: "Cada disparo salta entre varios enemigos",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "tendrils",
+    apply: (s) => {
+      s.weapon = "chain";
+      s.chainCount += 5; s.chainDamage = Math.max(s.chainDamage, 0.6);
+      s.damage *= 0.75; s.fireRate *= 1.1; s.range *= 0.9;
+    },
+  }),
+  ability({
+    id: "wpn_mine", name: "Mina Sísmica", desc: "Cargas lentas que detonan en área al tocar",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shell",
+    apply: (s) => {
+      s.weapon = "mine";
+      s.projectileSpeed *= 0.05; s.damage *= 0.6; s.fireRate *= 0.45; s.pierce += 1;
+      s.explosionRadius = Math.max(s.explosionRadius, 80);
+      s.explosionDamage += 55;
+    },
+  }),
+  ability({
+    id: "wpn_ricochet", name: "Perdigones Rebotantes", desc: "Se multiplican rebotando en las paredes",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
+    apply: (s) => {
+      s.weapon = "ricochet";
+      s.projectiles += 3; s.bounce += 8; s.spread = Math.max(s.spread, 0.5);
+      s.damage *= 0.85; s.fireRate *= 0.9;
+    },
+  }),
+  ability({
+    id: "wpn_focus", name: "Lente de Precisión", desc: "Cadencia menor, críticos devastadores",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "eye",
+    apply: (s) => {
+      s.weapon = "focus";
+      s.critChance += 0.4; s.critMultiplier += 1.3;
+      s.fireRate *= 0.75; s.range *= 1.3; s.damage *= 1.1;
+    },
+  }),
+  ability({
+    id: "wpn_barrage", name: "Batería de Artillería", desc: "Cada disparo dispara toda una salva detrás",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
+    apply: (s) => {
+      s.weapon = "barrage";
+      s.burst += 5; s.echo += 3; s.damage *= 0.65; s.fireRate *= 0.55;
+    },
+  }),
+  ability({
+    id: "wpn_vampire", name: "Colmillo Sanguijuela", desc: "Roba vida con cada golpe",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "wings",
+    apply: (s) => {
+      s.weapon = "vampire";
+      s.lifesteal += 0.3; s.damage *= 1.35; s.fireRate *= 0.85; s.projectileSpeed *= 1.1;
+    },
+  }),
+  ability({
+    id: "wpn_drones", name: "Enjambre de Drones", desc: "El disparo propio da paso a drones autónomos",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "orbit",
+    apply: (s) => {
+      s.weapon = "drones";
+      s.drones += 4; s.damage *= 0.6; s.fireRate *= 0.5;
+    },
+  }),
+  ability({
+    id: "wpn_tracer", name: "Rayo Trazador", desc: "Disparos rápidos y débiles que persiguen sin fallar",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "eye",
+    apply: (s) => {
+      s.weapon = "tracer";
+      s.homing = Math.max(s.homing, 1); s.pierce += 2;
+      s.fireRate *= 2.4; s.damage *= 0.45; s.projectileSpeed *= 1.5;
+    },
+  }),
+  ability({
+    id: "wpn_thorns", name: "Corona de Espinas", desc: "Descargas radiales periódicas más frecuentes",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "spikes",
+    apply: (s) => {
+      s.weapon = "thorns";
+      s.nova += 3; s.damage *= 0.7; s.fireRate *= 0.8;
+    },
+  }),
+  ability({
+    id: "wpn_detonator", name: "Detonador en Cadena", desc: "Cada salto de la cadena también explota",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
+    apply: (s) => {
+      s.weapon = "detonator";
+      s.chainCount += 3; s.chainDamage = Math.max(s.chainDamage, 0.5);
+      s.explosionRadius = Math.max(s.explosionRadius, 40); s.explosionDamage += 18;
+      s.damage *= 0.7; s.fireRate *= 0.8;
+    },
+  }),
+  ability({
+    id: "wpn_fusion", name: "Cañón de Fusión", desc: "Un solo disparo colosal, carga lenta",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
+    apply: (s) => {
+      s.weapon = "fusion";
+      s.projectiles = 1; s.damage *= 6.5; s.pierce += 99;
+      s.projectileSize += 6; s.fireRate *= 0.16; s.range *= 2.2;
+    },
+  }),
 ];
 
 /** @type {Ability[]} */
