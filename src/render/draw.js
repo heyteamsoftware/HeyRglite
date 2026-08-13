@@ -92,6 +92,14 @@ export function drawShape(ctx, shape, x, y, size, color, rotation = 0) {
     case "hexagon":
       polygon(ctx, x, y, size * 1.15, 6, color, rotation);
       break;
+    case "oval": {
+      // A flattened, wide ellipse — the mothership's saucer silhouette.
+      ctx.beginPath();
+      ctx.ellipse(x, y, size * 1.7, size * 0.85, rotation, 0, TAU);
+      ctx.fillStyle = color;
+      ctx.fill();
+      break;
+    }
     case "cross": {
       const arm = size * 0.42;
       ctx.fillStyle = color;

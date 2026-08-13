@@ -546,6 +546,24 @@ function drawEnemies(ctx, alpha) {
     }
     drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : bodyColor, rotation);
 
+    // The sentry's tell: a small turret barrel on top of the tank body, tracking the player
+    // independently of the body's own facing — this is what actually reads as "aiming at
+    // you" rather than just a hexagon that happens to sit near the wall.
+    if (e.behavior === "sentry") {
+      // e.facing is already recomputed toward the player every step by the sentry's own
+      // behaviour, so it doubles as the barrel's aim without needing the player position here.
+      const barrelAngle = e.facing;
+      const length = e.size * 1.5;
+      const width = e.size * 0.34;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(barrelAngle);
+      ctx.fillStyle = "#d8e8c8";
+      ctx.fillRect(0, -width / 2, length, width);
+      ctx.restore();
+      circle(ctx, x, y, e.size * 0.45, "#3a4a2e");
+    }
+
     // A granted shield has to be visible, or killing the shielder first makes no sense.
     if (e.shield > 0) {
       ring(ctx, x, y, e.size + 4, "rgba(126, 166, 255, 0.7)", 2);

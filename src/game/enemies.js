@@ -25,6 +25,8 @@ const SENTRY_FIRE_INTERVAL = 7;
 const MOTHERSHIP_SPAWN_INTERVAL = 3.2;
 /** How far the mothership hovers below the top wall. */
 const MOTHERSHIP_HOVER_Y = 70;
+/** How fast (radians/sec) a flying enemy can turn onto a new heading — never a snap. */
+const FLIGHT_TURN_RATE = 6;
 
 /** Radians per second the flanker trio's spiral angle sweeps. */
 const FLANK_ANGULAR_SPEED = 0.8;
@@ -176,6 +178,8 @@ function createEnemy() {
     temperament: "aggressive",
     /** An evasive enemy that clustered up with two others of its own kind and charges now. */
     emboldened: false,
+    /** Fixed left/right bias for the "sidestep" behaviour's flanking curve: 1 or -1. */
+    flankSide: 1,
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
@@ -206,6 +210,7 @@ function resetEnemy(e) {
   e.spinAngle = 0;
   e.temperament = "aggressive";
   e.emboldened = false;
+  e.flankSide = 1;
   e.invadePhase = "formation";
   e.invadeTimer = INVADE_FORMATION_TIME;
   e.burnDps = 0;
@@ -278,6 +283,9 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   e.prevX = x;
   e.prevY = y;
   e.temperament = pickTemperament(x, y);
+  // Same deterministic-hash trick as the temperament, just a different pair of constants, so
+  // it stays independent of it rather than always landing on the same side together.
+  e.flankSide = Math.sin(x * 39.34 + y * 11.13) >= 0 ? 1 : -1;
   e.maxHealth = data.health * healthScale;
   e.health = e.maxHealth;
   e.speed = data.speed;
@@ -325,6 +333,34 @@ const BEHAVIORS = {
     } else {
       aggressiveChase(e, target, dt);
     }
+  },
+
+  /**
+   * Never a straight line at the player: aims at a point out to one side of them instead, the
+   * offset shrinking as it closes in, so the approach reads as curving around to arrive from
+   * behind rather than beelining head-on. `flankSide` is fixed per enemy at spawn, so it
+   * commits to one side instead of wavering.
+   */
+  sidestep(e, target, dt) {
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+
+    const perpX = -dy / distance;
+    const perpY = dx / distance;
+    // Wide out at range, straight in once close — the curve is the whole point at the start
+    // of the approach, but it still has to actually arrive.
+    const curve = clamp(distance / 260, 0, 1);
+    const aimX = target.x + perpX * e.flankSide * 90 * curve;
+    const aimY = target.y + perpY * e.flankSide * 90 * curve;
+
+    const adx = aimX - e.x;
+    const ady = aimY - e.y;
+    const adist = Math.hypot(adx, ady) || 1;
+    steerVelocity(e, (adx / adist) * e.speed, (ady / adist) * e.speed, dt);
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.facing = Math.atan2(dy, dx);
   },
 
   /**
@@ -681,9 +717,13 @@ const BEHAVIORS = {
     const dx = slotX - e.x;
     const dy = anchorY - e.y;
     const distance = Math.hypot(dx, dy) || 1;
-    const step = Math.min(distance, e.speed * 1.4 * dt);
-    e.x += (dx / distance) * step;
-    e.y += (dy / distance) * step;
+    const desiredSpeed = Math.min(distance / dt, e.speed * 1.4);
+    // The formation's own target point wobbles every frame, so without a turn-rate cap here
+    // this is exactly the sharp direction flip that was the actual complaint — the row itself
+    // still sways as one body, but each member now banks toward its slot instead of snapping.
+    steerVelocity(e, (dx / distance) * desiredSpeed, (dy / distance) * desiredSpeed, dt);
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
     e.facing = Math.atan2(target.y - e.y, target.x - e.x);
   },
 
@@ -756,8 +796,10 @@ const BEHAVIORS = {
    * it needs, since everything it sends is telegraphed by the swarmling spawns themselves.
    */
   mothership(e, target, dt) {
+    // Spawned just inside the top edge, it glides down to its hover point slowly, like a UFO
+    // settling into position, rather than simply appearing there already in place.
     const homeY = arena.top + e.size + MOTHERSHIP_HOVER_Y;
-    e.y += (homeY - e.y) * Math.min(1, dt * 1.5);
+    e.y += (homeY - e.y) * Math.min(1, dt * 0.6);
     const phase = (rhythm.beat / STRAFE_CYCLE_BEATS) * TAU + e.beatOffset * (TAU / 3);
     e.x = clamp(
       e.x + Math.sin(phase) * e.speed * dt,
@@ -786,17 +828,39 @@ const BEHAVIORS = {
 };
 
 /** Aggressive: faster than baseline, straight at the player. */
+/**
+ * Turns an enemy's current heading toward a desired velocity at a capped angular rate,
+ * instead of snapping straight onto it. Every "flying" archetype reads as banking around
+ * rather than teleporting its facing, which is what a target that itself darts around (a
+ * wobbling swarm, a curving flank) needs to not look broken.
+ * @param {Enemy} e @param {number} desiredVX @param {number} desiredVY @param {number} dt
+ * @param {number} [turnRate]
+ */
+function steerVelocity(e, desiredVX, desiredVY, dt, turnRate = FLIGHT_TURN_RATE) {
+  const speed = Math.hypot(desiredVX, desiredVY);
+  if (speed < 0.001) return;
+  const desired = Math.atan2(desiredVY, desiredVX);
+  const current = e.vx === 0 && e.vy === 0 ? desired : Math.atan2(e.vy, e.vx);
+  let delta = desired - current;
+  while (delta > Math.PI) delta -= TAU;
+  while (delta < -Math.PI) delta += TAU;
+  const maxTurn = turnRate * dt;
+  const turned = current + clamp(delta, -maxTurn, maxTurn);
+  e.vx = Math.cos(turned) * speed;
+  e.vy = Math.sin(turned) * speed;
+}
+
 function aggressiveChase(e, target, dt) {
   const dx = target.x - e.x;
   const dy = target.y - e.y;
   const distance = Math.hypot(dx, dy) || 1;
   const speed = e.speed * TEMPERAMENT_SPEED.aggressive;
-  e.vx = (dx / distance) * speed;
-  e.vy = (dy / distance) * speed;
+  steerVelocity(e, (dx / distance) * speed, (dy / distance) * speed, dt);
   e.x += e.vx * dt;
   e.y += e.vy * dt;
-  // Facing matters for armoured chasers: it decides which side is protected.
-  e.facing = Math.atan2(dy, dx);
+  // Facing follows the actual (steered) heading, not the raw target direction, so the shape
+  // doesn't snap to face a new way faster than the body is actually turning.
+  e.facing = Math.atan2(e.vy, e.vx);
 }
 
 /** Dodger: slower on approach, but flinches out of the way of nearby incoming player fire. */
@@ -818,11 +882,17 @@ function dodgerChase(e, target, dt) {
   }
 
   const speed = e.speed * TEMPERAMENT_SPEED.dodger * (dodging ? DODGE_BURST_MULTIPLIER : 1);
-  e.vx = moveX * speed;
-  e.vy = moveY * speed;
+  // A dodge burst is allowed to snap — that flinch is meant to read as sudden — but the
+  // ordinary approach still banks like everything else.
+  if (dodging) {
+    e.vx = moveX * speed;
+    e.vy = moveY * speed;
+  } else {
+    steerVelocity(e, moveX * speed, moveY * speed, dt);
+  }
   e.x += e.vx * dt;
   e.y += e.vy * dt;
-  e.facing = Math.atan2(dy, dx);
+  e.facing = Math.atan2(e.vy, e.vx);
 }
 
 /**
@@ -836,11 +906,10 @@ function evasiveChase(e, target, dt) {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
     const speed = e.speed * EVASIVE_CHARGE_MULTIPLIER;
-    e.vx = (dx / distance) * speed;
-    e.vy = (dy / distance) * speed;
+    steerVelocity(e, (dx / distance) * speed, (dy / distance) * speed, dt);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
-    e.facing = Math.atan2(dy, dx);
+    e.facing = Math.atan2(e.vy, e.vx);
     return;
   }
 
@@ -865,8 +934,7 @@ function evasiveChase(e, target, dt) {
   }
 
   const speed = e.speed * TEMPERAMENT_SPEED.evasive;
-  e.vx = moveX * speed;
-  e.vy = moveY * speed;
+  steerVelocity(e, moveX * speed, moveY * speed, dt);
   e.x += e.vx * dt;
   e.y += e.vy * dt;
   // Still faces the player, e.g. for armoured variants that might use this temperament later.
@@ -981,18 +1049,35 @@ export function updateEnemies(target, dt) {
       if (e.dashTimer <= 0) e.dashPhase = "";
     } else if (e.frozenTime <= 0) {
       const behavior = BEHAVIORS[e.behavior] ?? BEHAVIORS.chase;
+      // The sentry and the mothership stay predictable on purpose — a wall-hugging turret or
+      // a hovering spawner reading as "aggressive" or "evasive" wouldn't mean anything.
+      // Every other basic archetype carries its temperament into whatever it already does.
+      const temperamented = e.behavior !== "sentry" && e.behavior !== "mothership";
 
       // Everything surges slightly on the beat and eases off between them, so the whole
       // room moves with the music rather than only the enemies that were written to.
       // Only speed is scaled, never dt: scaling dt would drag the attack cooldowns along
       // with it and pull the shots back off the grid they were just quantised onto.
       const baseSpeed = e.speed;
-      e.speed = baseSpeed * (0.86 + 0.42 * rhythm.pulse);
+      let speed = baseSpeed * (0.86 + 0.42 * rhythm.pulse);
+      if (temperamented) speed *= TEMPERAMENT_SPEED[e.temperament] ?? 1;
+      e.speed = speed;
 
       // Chill scales the step, so a slowed enemy covers less ground without its logic
       // needing to know anything about status effects.
       behavior(e, target, dt * e.slow);
       e.speed = baseSpeed;
+
+      // A dodger's flinch away from incoming fire layers on top of whatever its own
+      // behaviour already did, for every archetype except "chase" (which already handles the
+      // dodge internally, since it has to blend it into a single movement direction).
+      if (temperamented && e.temperament === "dodger" && e.behavior !== "chase") {
+        const dodge = dodgeVector(e);
+        if (dodge.x !== 0 || dodge.y !== 0) {
+          e.x += dodge.x * DODGE_STRENGTH * baseSpeed * dt;
+          e.y += dodge.y * DODGE_STRENGTH * baseSpeed * dt;
+        }
+      }
     }
 
     // A behaviour can end its own life, as the bomber does when it detonates. Reaping here

@@ -25,6 +25,9 @@ const NEXT_WAVE_THRESHOLD = 0.3;
 /** Chance a plain combat room also gets a smaller mothership on top of its normal waves. */
 const MOTHERSHIP_MINI_CHANCE = 0.25;
 
+/** Chance a combat room is a themed "special combat" — every wave drawn from one archetype. */
+const SPECIAL_COMBAT_CHANCE = 0.2;
+
 /**
  * How far inside the arena boundary a spawn point sits. Just inside, not outside it — the
  * HUD occupies the space above the arena rectangle, so anything spawned there would appear
@@ -116,6 +119,20 @@ export function createRoom(floor, roomIndex, type, rng) {
   const slots = randomSpawnPoints(doorCount, rng);
   const isElite = type === "elite";
 
+  // A themed room: every wave draws from exactly one archetype instead of the floor's whole
+  // pool. Never the opening room (still meant to be a gentle, varied first look) and never
+  // sentry, which is excluded from the roll entirely — a room that is nothing but wall-hugging
+  // missile turrets would be a chore, not a theme.
+  let special = false;
+  let specialEnemyId = "";
+  if (type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)) {
+    const candidates = floor.enemies.filter((id) => id !== "sentry");
+    if (candidates.length > 0) {
+      special = true;
+      specialEnemyId = rng.pick(candidates);
+    }
+  }
+
   /** @type {Door[]} */
   const doors = slots.map((slot, i) => ({
     id: slot.id,
@@ -186,6 +203,10 @@ export function createRoom(floor, roomIndex, type, rng) {
     alarmDuration: isElite ? ELITE_ALARM_DURATION : 0,
     /** Name of the rhythm pattern the current wave is playing. Shown in the HUD. */
     patternName: "",
+    /** True for a themed "special combat" room — see `specialEnemyId`. */
+    special,
+    /** The one archetype every wave draws from, when `special` is true. */
+    specialEnemyId,
     /** The soundtrack this room plays, and the tempo everything in it is timed against. */
     track: pickRoomTrack(floor, roomIndex, type, rng),
     /**
@@ -202,10 +223,12 @@ export function createRoom(floor, roomIndex, type, rng) {
   // The mothership stands apart from the wave budget entirely: an élite room always gets the
   // full one, hovering in from above the instant the room exists rather than waiting on the
   // wave scheduler, and a plain combat room has a smaller chance of a weaker one instead.
+  // Spawned right at the top edge, just inside it, so its own behaviour's slow glide down to
+  // its hover point reads as a UFO descending into the room rather than appearing in place.
   if (isElite) {
-    spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 90, floor.healthScale);
+    spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 38, floor.healthScale);
   } else if (type === "combat" && rng.chance(MOTHERSHIP_MINI_CHANCE)) {
-    spawnEnemy("mothershipMini", arena.left + arena.width * 0.5, arena.top + 70, floor.healthScale);
+    spawnEnemy("mothershipMini", arena.left + arena.width * 0.5, arena.top + 28, floor.healthScale);
   }
 
   return room;
@@ -344,6 +367,17 @@ function pickWaveEnemy(floor, rng) {
   return pool[pool.length - 1];
 }
 
+/** How many sentries — spread across the whole edge, each with its own missile — a room allows at once. */
+const MAX_SENTRIES_PER_ROOM = 2;
+
+/** Sentries already alive or already queued this room, across every wave so far. */
+function countSentries(room) {
+  let n = 0;
+  for (let i = 0; i < enemies.count; i++) if (enemies.items[i].id === "sentry") n++;
+  for (const p of room.pending) if (p.enemyId === "sentry") n++;
+  return n;
+}
+
 /** Queues one wave's worth of telegraphed spawns. */
 function startWave(room, rng) {
   room.waveIndex++;
@@ -373,7 +407,13 @@ function startWave(room, rng) {
   let i = 0;
   while (spawned < count && bodies < bodyCap) {
     const slot = slots[i] ?? { beats: i * 2, door: i % room.doors.length };
-    const enemyId = pickWaveEnemy(floor, rng);
+    let enemyId = room.special ? room.specialEnemyId : pickWaveEnemy(floor, rng);
+    // A room this size can end up with sentries watching every wall at once — capped so a
+    // couple of them stay a real, trackable threat instead of turning into a crossfire.
+    if (enemyId === "sentry" && countSentries(room) >= MAX_SENTRIES_PER_ROOM) {
+      for (let retry = 0; retry < 6 && enemyId === "sentry"; retry++) enemyId = pickWaveEnemy(floor, rng);
+      if (enemyId === "sentry") enemyId = floor.enemies.find((id) => id !== "sentry") ?? enemyId;
+    }
     const groupSize = Math.max(1, Math.round(ENEMIES_BY_ID.get(enemyId)?.groupSize ?? 1));
     const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
     const door = room.doors[doorIndex];

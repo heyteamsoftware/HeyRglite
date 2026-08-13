@@ -132,8 +132,12 @@ export function renderHud(run, showPause = true) {
   // pedestals are drawn, but naming it removes any doubt about what the thing in the middle
   // is going to do.
   if (run.room) {
-    const label = ROOM_LABELS[run.room.type] ?? run.room.floor.name;
-    const color = ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
+    // A themed room overrides the usual floor-name label — it is the one thing worth
+    // announcing about this particular combat room before the player even sees a wave.
+    const label = run.room.special
+      ? "COMBATE ESPECIAL"
+      : ROOM_LABELS[run.room.type] ?? run.room.floor.name;
+    const color = run.room.special ? "#ff9a5c" : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
     text(ctx, label, left, top + barHeight + 14, 11, color, "left");
 
     // The rhythm pattern currently arriving, while it is still arriving. Naming it teaches

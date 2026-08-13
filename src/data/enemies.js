@@ -38,7 +38,7 @@
 export const ENEMIES = [
   {
     id: "chaser",
-    behavior: "chase",
+    behavior: "sidestep",
     health: 30,
     speed: 62,
     contactDamage: 8,
@@ -217,7 +217,7 @@ export const ENEMIES = [
     contactDamage: 12,
     size: 22,
     color: "#5c5470",
-    shape: "hexagon",
+    shape: "oval",
   },
   {
     id: "mothership",
@@ -227,7 +227,7 @@ export const ENEMIES = [
     contactDamage: 16,
     size: 34,
     color: "#463f5c",
-    shape: "hexagon",
+    shape: "oval",
   },
   {
     id: "flanker",
