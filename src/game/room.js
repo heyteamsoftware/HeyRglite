@@ -2,8 +2,10 @@
  * A room: one screen, a set of spawn points, and the waves that come out of them.
  *
  * Spawn points land anywhere along the top, left or right edge of the grid — never the
- * bottom, which stays the player's one safe approach — no fixed anchors, no door graphic.
- * The enemy appearing there and stepping in is the only telegraph now.
+ * bottom, which stays the player's one safe approach — with no fixed anchors and no door
+ * graphic. The contract with the player survives the doors going away: every arrival is still
+ * scheduled a beat or more ahead and still announced, as a closing ring in the incoming
+ * enemy's colour rather than as a blinking door.
  */
 
 import { emit, EVENTS } from "../core/events.js";
@@ -77,12 +79,9 @@ const ELITE_ALARM_DURATION = 2.4;
  * @property {string} id
  * @property {string} side
  * @property {number} x @property {number} y
- * @property {number} telegraph  seconds of blink left, 0 when idle
- * @property {string} color      colour of the enemy about to emerge
+ * @property {string} [color]  used only by the exit, which is the one door still drawn
  * @property {boolean} isExit
  * @property {boolean} open
- * @property {boolean} unlocked  false while an élite room's alarm still has this door bolted
- * @property {number} unlockAt   seconds into the alarm at which this door unlocks
  */
 
 /**
@@ -147,14 +146,8 @@ export function createRoom(floor, roomIndex, type, rng) {
       slot.side === "top"
         ? arena.top + SPAWN_INSET
         : arena.top + arena.height * slot.fy,
-    telegraph: 0,
-    color: "#ffffff",
     open: false,
     isExit: false,
-    // An élite room's spawn points stay bolted shut, one after another, while the alarm
-    // plays — a normal room's have nothing to unlock and start ready.
-    unlocked: !isElite,
-    unlockAt: isElite ? ((i + 1) / doorCount) * ELITE_ALARM_DURATION : 0,
   }));
 
   // The exit is always the top centre of the wall, so the player never hunts for it.
@@ -164,12 +157,9 @@ export function createRoom(floor, roomIndex, type, rng) {
     side: "top",
     x: arena.left + arena.width * 0.5,
     y: arena.top,
-    telegraph: 0,
     color: "#5dffa0",
     open: false,
     isExit: true,
-    unlocked: true,
-    unlockAt: 0,
   };
 
   // An élite room no longer piles on an extra wave on top of its bigger ones — the tripled
@@ -226,7 +216,11 @@ export function createRoom(floor, roomIndex, type, rng) {
   // Spawned right at the top edge, just inside it, so its own behaviour's slow glide down to
   // its hover point reads as a UFO descending into the room rather than appearing in place.
   if (isElite) {
-    spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 38, floor.healthScale);
+    const ship = spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 38, floor.healthScale);
+    // The alarm holds the wave scheduler back, but enemies keep acting through it — so
+    // without this the mothership was already dropping swarmlings while the "brace yourself"
+    // warning was still playing. It still descends during the alarm; it just holds its fire.
+    if (ship) ship.cooldown = ELITE_ALARM_DURATION;
   } else if (type === "combat" && rng.chance(MOTHERSHIP_MINI_CHANCE)) {
     spawnEnemy("mothershipMini", arena.left + arena.width * 0.5, arena.top + 28, floor.healthScale);
   }
@@ -243,10 +237,6 @@ export function createRoom(floor, roomIndex, type, rng) {
  * @param {number} dt
  */
 export function updateRoom(room, rng, dt) {
-  for (const door of room.doors) {
-    if (door.telegraph > 0) door.telegraph = Math.max(0, door.telegraph - dt);
-  }
-
   if (room.state !== "fighting") return;
 
   // A boss room is cleared when the boss dies, whatever else is on screen.
@@ -258,14 +248,10 @@ export function updateRoom(room, rng, dt) {
     return;
   }
 
-  // The élite alarm holds every door shut and unlocks them one by one while it plays, so the
-  // player gets a beat to brace before anything can come through.
+  // The élite alarm holds the whole wave scheduler back while it plays, so the player gets a
+  // beat to brace before anything can come through.
   if (room.alarmTime > 0) {
     room.alarmTime = Math.max(0, room.alarmTime - dt);
-    const elapsed = room.alarmDuration - room.alarmTime;
-    for (const door of room.doors) {
-      if (!door.unlocked && elapsed >= door.unlockAt) door.unlocked = true;
-    }
     return;
   }
 
@@ -304,12 +290,10 @@ export function updateRoom(room, rng, dt) {
 /**
  * Guarantees a wave actually uses more than one door when the room has more than one.
  *
- * A rhythm pattern picks doors somewhat freely — the Triplet pattern in particular repeats
- * the same door for a group of three — so on a small wave it can collapse to a single door
- * by chance. From the room's second door onward that reads as broken telegraphy: a door that
- * exists and never opens. This does not special-case a floor number; a floor-1 room simply
- * only ever has one door to begin with, so the guarantee is a no-op there and applies to
- * every floor from the point doors start coming in twos.
+ * A rhythm pattern picks spawn points somewhat freely — the Triplet pattern in particular
+ * repeats the same one for a group of three — so on a small wave it can collapse to a single
+ * point by chance. That reads as broken telegraphy: a room that visibly opened several spawn
+ * points and only ever uses one. The guarantee is a no-op for a single-point room.
  * @param {{beats:number, door:number}[]} slots
  * @param {number} doorCount
  */
@@ -416,18 +400,19 @@ function startWave(room, rng) {
     }
     const groupSize = Math.max(1, Math.round(ENEMIES_BY_ID.get(enemyId)?.groupSize ?? 1));
     const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
-    const door = room.doors[doorIndex];
 
     // No minimum wait floor any more: a spawn fires exactly on its scheduled beat, with
     // nothing forcing it to lag behind the tempo for synchronisation's sake.
     const delay = timeToBeat(lead + slot.beats);
     room.pending.push({ enemyId, doorIndex, delay });
 
-    // The door blinks from now until the last enemy assigned to it has emerged.
-    door.telegraph = Math.max(door.telegraph, delay);
-    door.color = colorFor(enemyId, floor);
-
-    if (groupSize === 1) spawned += 1;
+    // A group archetype normally rides free on the budget: a flanker trio or an invader swarm
+    // is a bonus encounter layered on a wave of individuals, not part of its headcount. That
+    // only holds while the wave is drawing from a mixed pool. In a themed room where *every*
+    // pick is the same group archetype there are no individuals for it to be a bonus on top
+    // of, so `spawned` never moved and only the body cap ended the loop — a "special combat"
+    // room of invaders opened with forty bodies at once. There, the group pays its own way.
+    if (groupSize === 1 || room.special) spawned += groupSize;
     bodies += groupSize;
     i++;
   }
@@ -444,17 +429,9 @@ function clearRoom(room) {
   emit(EVENTS.CLEAR_ROOM, { room });
 }
 
-/** The enemy appears right where its spawn point is — already just outside the arena. */
+/** The enemy appears exactly where its telegraphed spawn point is, just inside the wall. */
 function spawnPointFor(door) {
   return { x: door.x, y: door.y };
-}
-
-/**
- * Colour a door blinks with. Read straight from the enemy catalogue, so the telegraph can
- * never drift from what actually comes out.
- */
-function colorFor(enemyId, floor) {
-  return ENEMIES_BY_ID.get(enemyId)?.color ?? floor.tint;
 }
 
 /**

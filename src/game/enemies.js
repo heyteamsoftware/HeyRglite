@@ -398,8 +398,7 @@ const BEHAVIORS = {
     moveX /= moveLength;
     moveY /= moveLength;
 
-    e.vx = moveX * e.speed;
-    e.vy = moveY * e.speed;
+    steerVelocity(e, moveX * e.speed, moveY * e.speed, dt);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
     e.facing = Math.atan2(dy, dx);
@@ -548,9 +547,10 @@ const BEHAVIORS = {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    // Always retreating, which is what makes it a positioning problem.
-    e.vx = (-dx / distance) * e.speed;
-    e.vy = (-dy / distance) * e.speed;
+    // Always retreating, which is what makes it a positioning problem. Steered rather than
+    // snapped: the flee direction flips the instant the player crosses to its other side, and
+    // an unsteered flip is exactly the hard direction change nothing that flies may make.
+    steerVelocity(e, (-dx / distance) * e.speed, (-dy / distance) * e.speed, dt);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
 
@@ -664,8 +664,9 @@ const BEHAVIORS = {
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
     const move = distance < e.auraRadius ? -1 : 0.35;
-    e.x += (dx / distance) * e.speed * move * dt;
-    e.y += (dy / distance) * e.speed * move * dt;
+    steerVelocity(e, (dx / distance) * e.speed * move, (dy / distance) * e.speed * move, dt);
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
 
     e.cooldown -= dt;
     if (e.cooldown > 0) return;
@@ -747,8 +748,9 @@ const BEHAVIORS = {
       return;
     }
 
-    e.vx = (dx / distance) * e.speed;
-    e.vy = (dy / distance) * e.speed;
+    // Steered: the nearest coin can change from one frame to the next as others are eaten or
+    // collected, and snapping onto each new one read as teleporting its heading.
+    steerVelocity(e, (dx / distance) * e.speed, (dy / distance) * e.speed, dt);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
     e.facing = Math.atan2(dy, dx);
@@ -827,7 +829,6 @@ const BEHAVIORS = {
   },
 };
 
-/** Aggressive: faster than baseline, straight at the player. */
 /**
  * Turns an enemy's current heading toward a desired velocity at a capped angular rate,
  * instead of snapping straight onto it. Every "flying" archetype reads as banking around
@@ -850,11 +851,19 @@ function steerVelocity(e, desiredVX, desiredVY, dt, turnRate = FLIGHT_TURN_RATE)
   e.vy = Math.sin(turned) * speed;
 }
 
+/**
+ * Aggressive: straight at the player.
+ *
+ * `e.speed` already carries this enemy's temperament multiplier — updateEnemies applies it
+ * once, for every archetype — so none of the three temperament movers below may apply it a
+ * second time. Doing so squared it: an aggressive chaser ran at 1.56x instead of 1.25x and a
+ * dodger crawled at 0.56x instead of 0.75x.
+ */
 function aggressiveChase(e, target, dt) {
   const dx = target.x - e.x;
   const dy = target.y - e.y;
   const distance = Math.hypot(dx, dy) || 1;
-  const speed = e.speed * TEMPERAMENT_SPEED.aggressive;
+  const speed = e.speed;
   steerVelocity(e, (dx / distance) * speed, (dy / distance) * speed, dt);
   e.x += e.vx * dt;
   e.y += e.vy * dt;
@@ -881,7 +890,9 @@ function dodgerChase(e, target, dt) {
     moveY /= mag;
   }
 
-  const speed = e.speed * TEMPERAMENT_SPEED.dodger * (dodging ? DODGE_BURST_MULTIPLIER : 1);
+  // The burst multiplier is the dodge's own bonus and stacks on top; the temperament's own
+  // multiplier is already baked into e.speed by updateEnemies.
+  const speed = e.speed * (dodging ? DODGE_BURST_MULTIPLIER : 1);
   // A dodge burst is allowed to snap — that flinch is meant to read as sudden — but the
   // ordinary approach still banks like everything else.
   if (dodging) {
@@ -933,7 +944,7 @@ function evasiveChase(e, target, dt) {
     moveY = Math.sin(e.facing + Math.PI / 2) * 0.4;
   }
 
-  const speed = e.speed * TEMPERAMENT_SPEED.evasive;
+  const speed = e.speed;
   steerVelocity(e, moveX * speed, moveY * speed, dt);
   e.x += e.vx * dt;
   e.y += e.vy * dt;
@@ -994,22 +1005,37 @@ function pickTemperament(x, y) {
 function updateEvasiveCourage() {
   const items = enemies.items;
   const n = enemies.count;
+  const radiusSq = EVASIVE_COURAGE_RADIUS * EVASIVE_COURAGE_RADIUS;
+
   for (let i = 0; i < n; i++) {
     const e = items[i];
-    if (e.temperament !== "evasive" || e.emboldened) continue;
+    // Only "chase" enemies ever read `emboldened` — it is evasiveChase that acts on it. A
+    // shooter or a sentry that happened to roll the evasive temperament was being flagged
+    // every frame for a flag it never looks at.
+    if (e.behavior !== "chase" || e.temperament !== "evasive" || e.emboldened) continue;
 
-    /** @type {any[]} */
-    const cluster = [e];
+    // Counted rather than collected: this runs for every evasive enemy every frame, and the
+    // old version allocated a fresh cluster array each time round.
+    let nearby = 1;
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const o = items[j];
-      if (o.temperament !== "evasive") continue;
+      if (o.behavior !== "chase" || o.temperament !== "evasive") continue;
       const dx = o.x - e.x;
       const dy = o.y - e.y;
-      if (dx * dx + dy * dy <= EVASIVE_COURAGE_RADIUS * EVASIVE_COURAGE_RADIUS) cluster.push(o);
+      if (dx * dx + dy * dy <= radiusSq) nearby++;
     }
-    if (cluster.length >= EVASIVE_COURAGE_COUNT) {
-      for (const member of cluster) member.emboldened = true;
+    if (nearby < EVASIVE_COURAGE_COUNT) continue;
+
+    // The whole cluster takes courage together, so a second pass flips the neighbours too.
+    e.emboldened = true;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const o = items[j];
+      if (o.behavior !== "chase" || o.temperament !== "evasive") continue;
+      const dx = o.x - e.x;
+      const dy = o.y - e.y;
+      if (dx * dx + dy * dy <= radiusSq) o.emboldened = true;
     }
   }
 }
@@ -1304,15 +1330,6 @@ export function findNearestEnemy(x, y, range) {
   return best;
 }
 
-/** Picks a spawn point just inside the arena edge, away from the player. */
-export function edgeSpawnPoint(rng) {
-  const inset = 24;
-  const side = rng.int(0, 2);
-  if (side === 0) return { x: rng.range(arena.left + inset, arena.right - inset), y: arena.top + inset };
-  if (side === 1) return { x: arena.left + inset, y: rng.range(arena.top + inset, arena.bottom - inset) };
-  return { x: arena.right - inset, y: rng.range(arena.top + inset, arena.bottom - inset) };
-}
-
 export function clearEnemies() {
   enemies.clear();
 }
@@ -1397,9 +1414,4 @@ export function updateDashers(target, floorIndex, rng, dt) {
   const aimAngle = directAngle + swing;
   chosen.dashAimX = Math.cos(aimAngle);
   chosen.dashAimY = Math.sin(aimAngle);
-}
-
-/** Clamps a health value into a sane band. Used by the simulator's invariant checks. */
-export function sanitizeHealth(value, max) {
-  return clamp(value, 0, max);
 }

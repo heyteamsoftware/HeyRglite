@@ -145,7 +145,9 @@ export function launchMissileFrom(x, y, targetX, targetY) {
  * shared `explode()` used by player abilities, plus the player directly if in range.
  */
 function detonate(run, x, y) {
-  explode(run, x, y, MISSILE_BLAST_RADIUS, MISSILE_DAMAGE);
+  // The one blast that destroys loot: an enemy weapon wrecking the room, not the player's own
+  // explosive build deleting the gold it just earned.
+  explode(run, x, y, MISSILE_BLAST_RADIUS, MISSILE_DAMAGE, true);
 
   const player = run.player;
   const dist = Math.hypot(player.x - x, player.y - y);

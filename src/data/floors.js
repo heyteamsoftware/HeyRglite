@@ -152,12 +152,3 @@ export const ROOM_SEQUENCE = [
   "elite",
   "boss",
 ];
-
-/** Door anchors, expressed as fractions of the arena so they survive any aspect ratio. */
-export const DOOR_SLOTS = [
-  { id: "topCenter", fx: 0.5, fy: 0, side: "top" },
-  { id: "topLeft", fx: 0.22, fy: 0, side: "top" },
-  { id: "topRight", fx: 0.78, fy: 0, side: "top" },
-  { id: "leftMid", fx: 0, fy: 0.42, side: "left" },
-  { id: "rightMid", fx: 1, fy: 0.42, side: "right" },
-];

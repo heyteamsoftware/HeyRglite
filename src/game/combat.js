@@ -298,11 +298,20 @@ function chainFrom(run, x, y, damage, source) {
   }
 }
 
-/** Area damage centred on a point. Used by detonation and singularity. */
-export function explode(run, x, y, radius, damage) {
+/**
+ * Area damage centred on a point. Used by detonation, singularity and the enemy missile.
+ *
+ * `destroysLoot` is off by default and only the enemy missile turns it on. The player's own
+ * explosive builds run through this same function on *every kill*, so destroying loot
+ * unconditionally meant an explosive weapon deleted the gold it had just earned — with the
+ * Seismic Mine's 80-unit radius that is essentially the entire payout of the room.
+ * @param {import('./run.js').Run} run
+ * @param {number} x @param {number} y @param {number} radius @param {number} damage
+ * @param {boolean} [destroysLoot]
+ */
+export function explode(run, x, y, radius, damage, destroysLoot = false) {
   run.effects?.blast?.(x, y, radius);
-  // Loot caught in the blast doesn't survive it either.
-  destroyPickupsInRadius(x, y, radius);
+  if (destroysLoot) destroyPickupsInRadius(x, y, radius);
   const radiusSq = radius * radius;
   for (let i = 0; i < enemies.count; ) {
     const e = enemies.items[i];

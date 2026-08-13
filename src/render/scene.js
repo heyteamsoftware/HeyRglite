@@ -213,23 +213,23 @@ function drawEliteAlarm(ctx, room, time) {
 }
 
 /**
- * The exit — the one spawn-side object still drawn: green, wide, and it breathes. Regular
- * spawn points have no door graphic at all; the enemy walking in from just outside the
- * arena boundary is the only telegraph now.
+ * The exit, and nothing else. Spawn points are deliberately invisible: no door, no marker and
+ * no warning — an enemy simply arrives.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/room.js').Room} room
  * @param {number} time
  */
 function drawDoors(ctx, room, time) {
   const THICKNESS = 7;
+
   const exit = room.exit;
   if (!exit.open) return;
 
   const breathe = 0.7 + 0.3 * Math.sin(time * 4);
   ctx.save();
   ctx.globalAlpha = breathe;
-  ctx.fillStyle = exit.color;
-  ctx.shadowColor = exit.color;
+  ctx.fillStyle = exit.color ?? "#5dffa0";
+  ctx.shadowColor = exit.color ?? "#5dffa0";
   ctx.shadowBlur = 18;
   ctx.fillRect(exit.x - 23, exit.y - THICKNESS / 2, 46, THICKNESS);
   ctx.restore();
