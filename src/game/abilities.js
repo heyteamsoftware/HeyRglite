@@ -100,8 +100,6 @@ export function createStats() {
     choiceCount: 3,
     /** Chance an enemy drops a heal on death. */
     scavenge: 0,
-    /** How many upcoming rooms are revealed. */
-    scout: 0,
     /** Gold the run opens with, from the Lab's Pocket upgrade. */
     startingGold: 0,
     /** Chance of opening a run with a free random ability. */

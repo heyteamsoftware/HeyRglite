@@ -37,7 +37,7 @@ export const FLOORS = [
   },
   {
     index: 2,
-    name: "MUTACIÓN",
+    name: "MUTACION",
     tint: "#243a2b",
     floorColor: "#0a1410",
     enemies: [
@@ -108,7 +108,7 @@ export const FLOORS = [
   },
   {
     index: 5,
-    name: "NÚCLEO",
+    name: "NUCLEO",
     tint: "#3d2233",
     floorColor: "#160a12",
     enemies: [
@@ -146,8 +146,10 @@ export const ROOM_SEQUENCE = [
   "combat",
   "combat",
   "combat",
+  // Treasure and rest are the same room now: an ability pedestal and a healing pedestal
+  // side by side, and taking either one locks the other — one visit, one choice, instead of
+  // two separate rooms for what was always the same kind of decision.
   "treasure",
-  "rest",
   "shop",
   "elite",
   "boss",

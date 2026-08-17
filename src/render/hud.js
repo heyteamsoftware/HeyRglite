@@ -7,11 +7,10 @@ import { viewport } from "../core/viewport.js";
 import { clamp } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { text } from "./draw.js";
-import { drawBossBar } from "./boss_render.js";
 
-/** Room names as the player sees them. Combat rooms show the floor's name instead. */
+/** Room names as the player sees them. A plain combat room gets no label at all. */
 const ROOM_LABELS = {
-  elite: "ÉLITE",
+  elite: "ELITE",
   boss: "JEFE",
   treasure: "TESORO",
   shop: "TIENDA",
@@ -35,7 +34,7 @@ const ROOM_LABEL_COLORS = {
  * The drawn icon is deliberately small — the HUD is already crowded — but the tap target it
  * reports is much larger than what is drawn, which is what actually matters for a thumb.
  */
-const PAUSE_BUTTON = { size: 15, hitRadius: 26 };
+const PAUSE_BUTTON = { size: 24, hitRadius: 30 };
 
 /** @returns {{x:number, y:number}} the pause button's centre, in logical units */
 export function pauseButtonCenter() {
@@ -86,64 +85,65 @@ export function renderHud(run, showPause = true) {
   const safe = viewport.safe;
   const top = 16 + safe.top;
   const left = 16 + safe.left;
-  const right = viewport.width - 16 - safe.right - (showPause ? 34 : 0);
+  const right = viewport.width - 16 - safe.right;
 
+  // Top row: position and planet on the left, gold and the pause button on the right — both
+  // the position and the pause button bigger than anything else up here, since this is the
+  // one line the player should be able to read at a glance mid-fight.
   if (showPause) drawPauseButton(ctx);
+  const position = run.tutorial ? "TUTORIAL" : `${run.floorIndex}-${run.roomIndex + 1}`;
+  text(ctx, position, left, top + 6, 22, COLORS.text, "left");
+  if (run.room && !run.tutorial) {
+    // The floor's own name stands in for an actual planet name for now — a fixed roster of
+    // original planet names per floor is a planned follow-up, not yet written.
+    text(ctx, `Planeta ${run.room.floor.name}`, left + 62, top + 6, 13, COLORS.muted, "left");
+  }
+  const goldRight = right - PAUSE_BUTTON.size - 20;
+  text(ctx, `${run.gold}`, goldRight, top + 6, 14, "#ffc83d", "right");
 
-  // Health bar.
-  const barWidth = (right - left) * 0.55;
-  const barHeight = 12;
+  // Health bar: the full width of the screen, always — the single most important line in the
+  // HUD gets the space to match, rather than sharing a corner with everything else.
+  const barTop = top + 30;
+  const barHeight = 20;
   const ratio = clamp(run.player.health / run.player.stats.maxHealth, 0, 1);
 
   ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
-  ctx.fillRect(left, top, barWidth, barHeight);
+  ctx.fillRect(left, barTop, right - left, barHeight);
   ctx.fillStyle = ratio > 0.3 ? COLORS.ally : COLORS.hostile;
-  ctx.fillRect(left, top, barWidth * ratio, barHeight);
+  ctx.fillRect(left, barTop, (right - left) * ratio, barHeight);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
   ctx.lineWidth = 1;
-  ctx.strokeRect(left, top, barWidth, barHeight);
+  ctx.strokeRect(left, barTop, right - left, barHeight);
 
   text(
     ctx,
     `${Math.ceil(run.player.health)}`,
-    left + 6,
-    top + barHeight / 2,
-    10,
-    COLORS.text,
-    "left",
+    left + (right - left) / 2,
+    barTop + barHeight / 2,
+    15,
+    "#000000",
+    "center",
   );
 
-  // A boss owns the top of the screen while it lives.
-  if (run.room?.boss) drawBossBar(ctx, run.room.boss);
-
-  // Where the player is, in the fewest characters that still say it.
-  const position = `${run.floorIndex}-${run.roomIndex + 1}`;
-  text(ctx, position, right, top + barHeight / 2, 13, COLORS.text, "right");
-
-  // Gold, in the same amber the coins use, so the connection is obvious without a label.
-  text(ctx, `${run.gold}`, right, top + barHeight + 14, 12, "#ffc83d", "right");
-
-  const minutes = Math.floor(run.time / 60);
-  const seconds = Math.floor(run.time % 60);
-  const clock = `${minutes}:${String(seconds).padStart(2, "0")}`;
-  text(ctx, `${clock}   ${run.kills}`, right, top + barHeight + 30, 11, COLORS.muted, "right");
-
-  // What kind of room this is. A shop and a treasure room look nothing alike once the
-  // pedestals are drawn, but naming it removes any doubt about what the thing in the middle
-  // is going to do.
-  if (run.room) {
-    // A themed room overrides the usual floor-name label — it is the one thing worth
-    // announcing about this particular combat room before the player even sees a wave.
-    const label = run.room.special
-      ? "COMBATE ESPECIAL"
-      : ROOM_LABELS[run.room.type] ?? run.room.floor.name;
-    const color = run.room.special ? "#ff9a5c" : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
-    text(ctx, label, left, top + barHeight + 14, 11, color, "left");
-
-    // The rhythm pattern currently arriving, while it is still arriving. Naming it teaches
-    // the player to recognise the phrase by ear on the next room.
-    if (run.room.state === "fighting" && run.room.patternName) {
-      text(ctx, run.room.patternName, left, top + barHeight + 30, 10, COLORS.muted, "left");
+  // What kind of room this is — only when it's actually worth calling out (a plain combat
+  // room says nothing). Sits in the HUD strip below the bar, never inside the arena itself:
+  // the in-arena versions of this and the wave-pattern name were what the player asked to
+  // have removed, not the indicator altogether.
+  if (run.room && !run.tutorial) {
+    const label = run.room.rescue
+      ? "RESCATA AL CRUCERO"
+      : run.room.special
+        ? "COMBATE ESPECIAL"
+        : run.room.type === "boss" && run.room.boss
+          ? `JEFE - ${run.room.boss.name}`
+          : ROOM_LABELS[run.room.type];
+    if (label) {
+      const color = run.room.rescue
+        ? COLORS.ally
+        : run.room.special
+          ? "#ff9a5c"
+          : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
+      text(ctx, label, left, barTop + barHeight + 16, 12, color, "left");
     }
   }
 }

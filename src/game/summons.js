@@ -10,6 +10,7 @@ import { TAU } from "../core/math.js";
 import { enemies, findNearestEnemy, damageEnemy } from "./enemies.js";
 import { playerShots, enemyShots, fire } from "./projectiles.js";
 import { explode } from "./combat.js";
+import { PLAYER_BASE } from "../data/balance.js";
 
 /** Fresh summon state for a run. */
 export function createSummons() {
@@ -47,7 +48,7 @@ export function syncSummons(summons, stats) {
     angle: (i / Math.max(1, stats.interceptors ?? 1)) * TAU,
     cooldown: 0,
   }));
-  resize(summons.clones, stats.clones ?? 0, () => ({ x: 0, y: 0 }));
+  resize(summons.clones, stats.clones ?? 0, () => ({ x: 0, y: 0, cooldown: 0 }));
 
   // Orbs are re-spaced whenever their count changes, so they never bunch up on one side.
   const orbCount = summons.orbs.length;
@@ -74,7 +75,7 @@ export function updateSummons(run, dt) {
   updateDrones(run, summons, s, dt);
   updateTurrets(run, summons, s, dt);
   updateInterceptors(run, summons, dt);
-  updateClones(run, summons, dt);
+  updateClones(run, summons, s, dt);
   updateAura(run, summons, s, dt);
   updateNova(run, summons, s, dt);
   updateBlackHole(run, summons, s, dt);
@@ -219,9 +220,25 @@ function updateInterceptors(run, summons, dt) {
   }
 }
 
-/** Clones mirror the player's position and are drawn as ghosts; they fire via the drone path. */
-function updateClones(run, summons, dt) {
+/**
+ * Clones mirror the player's position, drawn as ghosts, and copy the player's own shots at
+ * 40% damage — independently targeted, not literal copies of the player's volleys, since a
+ * clone standing somewhere else has to aim from where it actually is.
+ */
+function updateClones(run, summons, s, dt) {
   const player = run.player;
+  // A legendary weapon transform is a completely different gun, not a stat bonus — a clone
+  // copying a Railgun's or Sniper's numbers wholesale would double the one thing a legendary
+  // is supposed to be a single, deliberate choice about. With one active, the clone falls
+  // back to the same baseline shot every clone has always had; every ordinary stat bonus
+  // (Lab upgrades, generic damage/rate abilities) still comes through as normal.
+  const legendary = Boolean(s.weapon);
+  const damage = legendary ? PLAYER_BASE.damage : s.damage;
+  const fireRate = legendary ? PLAYER_BASE.fireRate : s.fireRate;
+  const range = legendary ? PLAYER_BASE.range : s.range;
+  const projectileSpeed = legendary ? PLAYER_BASE.projectileSpeed : s.projectileSpeed;
+  const projectileSize = legendary ? 3 : s.projectileSize;
+
   for (let i = 0; i < summons.clones.length; i++) {
     const clone = summons.clones[i];
     const offset = (i % 2 === 0 ? 1 : -1) * (30 + i * 8);
@@ -229,6 +246,31 @@ function updateClones(run, summons, dt) {
     const targetY = player.y + 18;
     clone.x += (targetX - clone.x) * Math.min(1, dt * 6);
     clone.y += (targetY - clone.y) * Math.min(1, dt * 6);
+
+    clone.cooldown -= dt;
+    if (clone.cooldown > 0) continue;
+
+    const targetIndex = findNearestEnemy(clone.x, clone.y, range);
+    if (targetIndex < 0) continue;
+
+    clone.cooldown = 1 / Math.max(0.3, fireRate);
+    const target = enemies.items[targetIndex];
+    const dx = target.x - clone.x;
+    const dy = target.y - clone.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const shot = fire(
+      playerShots,
+      clone.x,
+      clone.y,
+      (dx / distance) * projectileSpeed,
+      (dy / distance) * projectileSpeed,
+      damage * 0.4,
+      range / projectileSpeed,
+      "#9de8ff",
+      projectileSize * 0.85,
+    );
+    shot.originX = clone.x;
+    shot.originY = clone.y;
   }
 }
 

@@ -11,11 +11,14 @@ import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
 import { updateBoss } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
-import { clearEnemies, updateEnemies, updateDashers, resetDashers } from "./enemies.js";
+import { clearEnemies, updateEnemies, updateDashers, resetDashers, spawnEnemy } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
+import { updateAsteroids } from "./asteroids.js";
+import { updateCruiser, CRUISER_DEPART_DURATION } from "./cruiser.js";
+import { createAllySquad, triggerAllySquad, updateAllySquad } from "./allies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
-import { arenaCenter } from "./arena.js";
+import { arena, arenaCenter } from "./arena.js";
 import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
 import { createSummons, updateSummons, syncSummons, replantTurrets } from "./summons.js";
 import {
@@ -26,10 +29,14 @@ import {
   nearestPickup,
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
+import { MUSIC } from "../data/balance.js";
 import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
 
-/** Seconds the screen holds between rooms, so a transition reads as a transition. */
-const TRANSITION_TIME = 0.45;
+/**
+ * Seconds the screen holds between rooms — a lightspeed dash forward and a screen wipe, long
+ * enough to actually read as a jump rather than a blink.
+ */
+export const TRANSITION_TIME = 0.6;
 
 /**
  * @param {number} [seed]
@@ -40,6 +47,8 @@ const TRANSITION_TIME = 0.45;
  * @param {number} [startFloor] which floor the run opens on, for testing a specific floor's
  *   content directly instead of playing up to it
  * @param {boolean} [startAtBoss] skip straight to startFloor's boss room
+ * @param {string} [forceRoomVariant] development only: forces every combat room's sub-roll —
+ *   'special' | 'rescue' | 'mothershipSwarm' — see createRoom() in room.js
  */
 export function createRun(
   seed,
@@ -48,6 +57,7 @@ export function createRun(
   forceRoomType = "",
   startFloor = 1,
   startAtBoss = false,
+  forceRoomVariant = "",
 ) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
@@ -72,11 +82,12 @@ export function createRun(
     /** @type {{id:string, stacks:number}[]} */
     acquired: [],
     summons: createSummons(),
+    allySquad: createAllySquad(),
     weapon: {
       cooldown: 0,
       /** Queued repeat volleys from Burst and Echo. */
       echoes:
-        /** @type {{delay:number, aimX:number, aimY:number, damage:number, distance:number}[]} */ ([]),
+        /** @type {{delay:number, aimX:number, aimY:number, damage:number, distance:number, unlimited:boolean}[]} */ ([]),
     },
     floorIndex: Math.min(Math.max(startFloor, 1), FLOOR_COUNT),
     roomIndex: 0,
@@ -84,8 +95,24 @@ export function createRun(
     plan: [],
     /** Development-only room type override. Empty in a real build. */
     forceRoomType: "",
+    /** Development-only combat sub-roll override — see createRoom() in room.js. */
+    forceRoomVariant: "",
     /** @type {import('./room.js').Room|null} */
     room: null,
+    /** True while playing the one-off tutorial room — see `enterTutorial()`. */
+    tutorial: false,
+    /**
+     * The tutorial's own step-by-step progress: move, then kill one at a time up to a
+     * halfway pickup, then the rest. Null outside the tutorial.
+     * @type {{phase:'move'|'kill'|'collect'|'done', startX:number, startY:number,
+     *   kills:number, enemyAlive:boolean, pickupGiven:boolean}|null}
+     */
+    tutorialState: null,
+    /** `acquired` as it was right before the tutorial started, restored once it ends — the
+     * practice pickup at its halfway point teaches the choice screen but never actually
+     * carries into the real run. */
+    /** @type {{id:string, stacks:number}[]} */
+    tutorialBaseAcquired: [],
     time: 0,
     kills: 0,
     gold: 0,
@@ -146,16 +173,21 @@ export function createRun(
   // The reward loop belongs to the run, not to the interface. The UI only presents what the
   // run has already decided, which is what lets the headless simulator exercise the same path.
   //
-  // A cleared combat room does not pop the choice screen on the spot — that read as the
-  // fight ending and the game abruptly interrupting itself. Instead it drops one red orb;
-  // walking into it (the autopilot does this on its own, same as any other pickup) is what
-  // actually triggers the choice, so the reward has a moment of its own instead of arriving
-  // as an instant reflex to the last kill.
-  on(EVENTS.CLEAR_ROOM, () => dropAbilityOrb(run));
+  // Every qualifying combat-type clear (regular, élite or themed/rescue) pays out an ability
+  // orb — restored back to one per room after the every-other-clear halving was tried and
+  // found to just slow the run down without making it meaningfully harder.
+  on(EVENTS.CLEAR_ROOM, () => {
+    const room = run.room;
+    if (!room) return;
+    const rewardEligible = room.type === "combat" || room.type === "elite";
+    if (!rewardEligible) return;
+    dropAbilityOrb(run);
+  });
   on(EVENTS.ABILITY_ORB, () => {
     if (run.room) run.room.abilityOrbPending = false;
     offerChoice(run);
   });
+  on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
 
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
   // than free rewards.
@@ -170,9 +202,16 @@ export function createRun(
     if (run.player.stats.scavenge > 0 && rng.chance(run.player.stats.scavenge)) {
       dropPickup("heal", payload.x, payload.y, 6, rng.next);
     }
+    // The tutorial's own script: every kill during its "kill" phase counts toward the ten
+    // it asks for, and frees up the next single spawn.
+    if (run.tutorial && run.tutorialState?.phase === "kill") {
+      run.tutorialState.kills++;
+      run.tutorialState.enemyAlive = false;
+    }
   });
 
   run.forceRoomType = forceRoomType;
+  run.forceRoomVariant = forceRoomVariant;
   run.plan = applyForcedType(run, generateFloorPlan(rng, run.floorIndex));
   // Jumping straight to the boss for testing: every other room in the plan is simply
   // skipped, landing directly on the last slot, which is always the boss.
@@ -199,6 +238,15 @@ function applyForcedType(run, plan) {
 function dropAbilityOrb(run) {
   if (!run.room) return;
   run.room.abilityOrbPending = true;
+  // The rescue cruiser leaves its own reward behind as it jumps out, at its own position —
+  // everywhere else, the orb drops from the middle of the room as usual.
+  const cruiser = run.room.cruiser;
+  if (cruiser && cruiser.alive) {
+    cruiser.departing = true;
+    cruiser.departTimer = CRUISER_DEPART_DURATION;
+    dropPickup("ability", cruiser.x, cruiser.y, 0, run.rng.next);
+    return;
+  }
   const center = arenaCenter();
   dropPickup("ability", center.x, center.y, 0, run.rng.next);
 }
@@ -261,8 +309,23 @@ function autoTarget(run) {
 export function pedestalAvailable(run, item) {
   if (item.taken) return false;
   switch (item.kind) {
-    case "heal":
+    case "heal": {
+      // The merged treasure/rest room: taking the ability pedestal locks the healing one and
+      // vice versa, the same one-pick-among-several pattern the shop already uses below.
+      const takenOther = run.room?.pedestals.some(
+        (p) => (p.kind === "heal" || p.kind === "ability") && p.taken,
+      );
+      if (takenOther) return false;
+      if (run.gold < item.cost) return false;
       return run.player.health < run.player.stats.maxHealth;
+    }
+    case "ability": {
+      const takenOther = run.room?.pedestals.some(
+        (p) => (p.kind === "heal" || p.kind === "ability") && p.taken,
+      );
+      if (takenOther) return false;
+      return run.gold >= item.cost;
+    }
     case "shop": {
       // Buying one shop slot spends the visit: the other two lock immediately, so the shop
       // is a single pick among three rather than "buy everything you can afford."
@@ -295,6 +358,7 @@ function usePedestal(run) {
 
   switch (item.kind) {
     case "heal": {
+      run.gold -= item.cost;
       const healed = Math.min(
         run.player.stats.maxHealth * 0.4,
         run.player.stats.maxHealth - run.player.health,
@@ -306,6 +370,7 @@ function usePedestal(run) {
       run.gold += item.cost;
       break;
     case "ability":
+      run.gold -= item.cost;
       offerChoice(run);
       break;
     case "altar": {
@@ -353,7 +418,7 @@ export function rerollChoices(run) {
 function enterRoom(run) {
   const floor = getFloor(run.floorIndex);
   const type = run.plan[run.roomIndex] ?? "combat";
-  run.room = createRoom(floor, run.roomIndex, type, run.rng);
+  run.room = createRoom(floor, run.roomIndex, type, run.rng, run.forceRoomVariant);
 
   // The player walks in just below the room's centre, not all the way down at the bottom
   // wall as before.
@@ -374,6 +439,141 @@ function enterRoom(run) {
   stockShop(run, run.room);
   replantTurrets(run.summons);
   emit(EVENTS.ENTER_ROOM, { run, room: run.room });
+}
+
+/**
+ * Builds the tutorial's own room entirely by hand, deliberately not going through
+ * `createRoom()` — that function's normal wave scheduler and mothership roll are exactly what
+ * used to leak a whole crowd of enemies into what was supposed to be a one-at-a-time fight.
+ * This has just enough shape for the renderer and HUD (which both read a normal Room) and
+ * nothing that could ever schedule a spawn on its own; `updateTutorial()` is the only thing
+ * that ever adds an enemy to it.
+ * @param {import('../data/floors.js').FloorData} floor
+ * @returns {import('./room.js').Room}
+ */
+function createTutorialRoom(floor) {
+  return /** @type {any} */ ({
+    floor,
+    roomIndex: 0,
+    type: "combat",
+    doors: [],
+    exit: {
+      id: "exit",
+      side: "top",
+      x: arena.left + arena.width * 0.5,
+      y: arena.top + 70,
+      color: "#5dffa0",
+      open: false,
+      isExit: true,
+    },
+    boss: null,
+    pedestals: [],
+    state: "fighting",
+    waveCount: 0,
+    waveIndex: 0,
+    waveSize: 0,
+    pending: [],
+    startDelay: 0,
+    alarmTime: 0,
+    alarmDuration: 0,
+    patternName: "",
+    special: false,
+    specialEnemyId: "",
+    mothershipSpawns: [],
+    // The tutorial keeps the main menu's own track playing rather than switching to a combat
+    // one — it's still the calm, unpressured lead-in the menu already set the tone with.
+    track: MUSIC.mainMenuTrack,
+    abilityOrbPending: false,
+    rescue: false,
+    cruiser: null,
+  });
+}
+
+/**
+ * Swaps the just-entered real floor 1, room 1 for the tutorial's own hand-built room instead
+ * — called right after `createRun()`, so everything else about the run (stats, seed, summons)
+ * is already set up normally. Clearing this room later hands the player the real room 1 it
+ * temporarily replaced (see `advance()`).
+ * @param {Run} run
+ */
+export function enterTutorial(run) {
+  run.tutorial = true;
+  clearEnemies();
+  run.room = createTutorialRoom(getFloor(run.floorIndex));
+  const center = arenaCenter();
+  run.player.x = center.x;
+  run.player.y = center.y * 1.15;
+  run.player.prevX = run.player.x;
+  run.player.prevY = run.player.y;
+  setBpm(run.room.track.bpm);
+
+  run.tutorialBaseAcquired = run.acquired.map((entry) => ({ ...entry }));
+  run.tutorialState = {
+    phase: "move",
+    startX: run.player.x,
+    startY: run.player.y,
+    kills: 0,
+    enemyAlive: false,
+    pickupGiven: false,
+  };
+
+  emit(EVENTS.ENTER_ROOM, { run, room: run.room });
+}
+
+/** How far the player has to actually move before the tutorial calls "move" learned. */
+const TUTORIAL_MOVE_DISTANCE = 40;
+/** Enemies killed before the run is handed off to the real floor 1. */
+const TUTORIAL_TOTAL_KILLS = 10;
+/** The one practice pickup arrives here, halfway through. */
+const TUTORIAL_HALFWAY_KILLS = 5;
+
+/**
+ * Advances the tutorial's own script instead of the normal wave scheduler: move, then kill
+ * one enemy at a time (never more than one alive, so it never reads as difficult), a pickup
+ * at the halfway point, then the rest, then the exit opens.
+ * @param {Run} run
+ * @param {number} dt
+ */
+function updateTutorial(run, dt) {
+  const s = run.tutorialState;
+  const room = run.room;
+  if (!s || !room) return;
+
+  if (s.phase === "move") {
+    const dx = run.player.x - s.startX;
+    const dy = run.player.y - s.startY;
+    if (Math.hypot(dx, dy) > TUTORIAL_MOVE_DISTANCE) s.phase = "kill";
+    return;
+  }
+
+  if (s.phase === "kill") {
+    if (s.enemyAlive) return;
+    if (s.kills >= TUTORIAL_TOTAL_KILLS) {
+      s.phase = "done";
+      room.state = "cleared";
+      room.exit.open = true;
+      for (const door of room.doors) door.open = true;
+      return;
+    }
+    // A flag rather than `kills === TUTORIAL_HALFWAY_KILLS`: once collected, this phase
+    // returns to "kill" with `kills` still sitting at 5, and an equality check would fire
+    // again on the very next frame — dropping another orb before the 6th enemy ever spawned,
+    // over and over, which is exactly what used to read as upgrades never stopping.
+    if (!s.pickupGiven && s.kills >= TUTORIAL_HALFWAY_KILLS) {
+      s.phase = "collect";
+      s.pickupGiven = true;
+      dropAbilityOrb(run);
+      return;
+    }
+    const center = arenaCenter();
+    spawnEnemy("chaser", center.x, center.y - 220, 1);
+    s.enemyAlive = true;
+    return;
+  }
+
+  if (s.phase === "collect" && !room.abilityOrbPending) {
+    s.phase = "kill";
+  }
 }
 
 /** Gold price of an ability, by rarity, before discounts. */
@@ -406,7 +606,7 @@ function stockShop(run, room) {
     if (!ability) {
       // Nothing left worth selling, so the slot sells healing instead of standing empty.
       item.abilityId = null;
-      item.label = "CURACIÓN";
+      item.label = "CURACION";
       item.rarity = "common";
       item.cost = Math.round(30 * depth * discount);
       continue;
@@ -442,10 +642,15 @@ export function updateRun(run, dt) {
   run.time += dt;
   updatePlayer(run.player, dt, autoTarget(run));
 
-  // The boss acts before the room checks whether it is dead, so a killing blow resolves in
-  // the same step it lands.
-  if (run.room?.boss) updateBoss(run.room.boss, run, dt);
-  if (run.room) updateRoom(run.room, run.rng, dt);
+  // The boss holds still through its own "3, 2, 1, BOSS FIGHT" intro — it does not act until
+  // that line has actually finished. Acts before the room checks whether it is dead the rest
+  // of the time, so a killing blow resolves in the same step it lands.
+  if (run.room?.boss) {
+    if (run.room.bossIntroTime > 0) run.room.bossIntroTime = Math.max(0, run.room.bossIntroTime - dt);
+    else updateBoss(run.room.boss, run, dt);
+  }
+  if (run.tutorial) updateTutorial(run, dt);
+  else if (run.room) updateRoom(run.room, run.rng, dt);
 
   // Enemies read the player's position after it has moved this step, so they never chase
   // a stale target. Dashers are scheduled first, so a newly-picked dasher's overlay is
@@ -454,6 +659,9 @@ export function updateRun(run, dt) {
   updateDashers(run.player, run.floorIndex, run.rng, dt);
   updateEnemies(run.player, dt);
   updateMissiles(run, dt);
+  updateAsteroids(run.rng, dt);
+  updateCruiser(run, dt);
+  updateAllySquad(run, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   run.kills += updateCombat(run, dt);
@@ -475,11 +683,29 @@ export function updateRun(run, dt) {
   if (run.room && !run.room.abilityOrbPending && isPlayerAtExit(run.room, run.player)) {
     run.transition = TRANSITION_TIME;
     clearProjectiles();
+    emit(EVENTS.ROOM_TRANSITION, {});
   }
 }
 
 /** Moves to the next room, or the next floor, or ends the game in victory. */
 function advance(run) {
+  // The tutorial's one room isn't actually a counted room in the plan — clearing it discards
+  // itself and drops the player into the real floor 1, room 1, exactly as if they had just
+  // pressed play. Rewinding to -1 lets the increment just below do that landing for free.
+  if (run.tutorial) {
+    run.tutorial = false;
+    run.tutorialState = null;
+    run.roomIndex = -1;
+    // The practice pickup at the tutorial's halfway point taught the choice screen, but it
+    // was never meant to carry into the real run — stripped back to whatever the class
+    // started with, and the stat sheet recalculated to match.
+    run.acquired = run.tutorialBaseAcquired;
+    recalcStats(run.player, run.acquired, run.metaLevels, run.classId, 0);
+    run.player.health = run.player.stats.maxHealth;
+    run.player.shield = run.player.stats.shieldMax;
+    syncSummons(run.summons, run.player.stats);
+  }
+
   run.roomIndex++;
 
   if (run.roomIndex >= run.plan.length) {

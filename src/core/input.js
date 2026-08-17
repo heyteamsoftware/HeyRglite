@@ -1,16 +1,16 @@
 /**
- * One-finger input: a fixed-position joystick built on Pointer Events, so the same code
- * drives a finger on Android and a mouse in the desktop browser during development.
+ * One-finger input: a floating joystick built on Pointer Events, so the same code drives a
+ * finger on Android and a mouse in the desktop browser during development.
  *
- * The stick's base sits at a fixed spot near the bottom-centre of the screen and is drawn
- * there at all times, pressed or not — it does not spawn wherever the finger first lands.
- * The player can still touch anywhere on screen to drive it (dragging from across the screen
- * still works, so reachability never suffers), but the vector is always measured from that
- * one fixed point. The intent is a home position the thumb learns to return to, the same way
- * a physical controller's stick never moves.
+ * The stick spawns wherever the finger actually touches down, clamped just enough to stay
+ * fully on screen, rather than pinned to one fixed spot — so a fight happening away from the
+ * bottom of the screen doesn't force the thumb back down there just to keep moving. While no
+ * finger is down, an idle base is still drawn at a fixed home near the bottom-centre, purely
+ * so the screen always shows where a touch will land if the player doesn't care where.
  */
 
 import { toLogicalPoint, logicalPerCssPixel, viewport } from "./viewport.js";
+import { clamp } from "./math.js";
 
 /** Joystick radius in CSS pixels, so it feels the same on every screen density. */
 const RADIUS_CSS_PX = 55;
@@ -29,7 +29,8 @@ export const input = {
   y: 0,
   /** Magnitude of the stick, 0..1. */
   magnitude: 0,
-  /** The stick's fixed base, in logical units. Recomputed each frame; never moves with a touch. */
+  /** Where the stick's base actually is right now, in logical units — set fresh on every
+   *  press to wherever the finger landed (clamped on-screen), and held there until release. */
   originX: 0,
   originY: 0,
   /** Current finger position in logical units, for rendering the knob. */
@@ -97,11 +98,14 @@ function handleDown(e) {
   pressMoved = false;
 
   const p = toLogicalPoint(e.clientX, e.clientY);
-  const home = joystickHome();
-  input.radius = RADIUS_CSS_PX * logicalPerCssPixel();
+  const radius = RADIUS_CSS_PX * logicalPerCssPixel();
+  input.radius = radius;
   input.active = true;
-  input.originX = home.x;
-  input.originY = home.y;
+  // Spawns right where the finger landed, only pulled in enough that the ring itself never
+  // clips off the edge of the screen or under the safe-area notch.
+  const safe = viewport.safe;
+  input.originX = clamp(p.x, safe.left + radius, viewport.width - safe.right - radius);
+  input.originY = clamp(p.y, safe.top + radius, viewport.height - safe.bottom - radius);
   input.pointerX = p.x;
   input.pointerY = p.y;
   pressStartX = p.x;

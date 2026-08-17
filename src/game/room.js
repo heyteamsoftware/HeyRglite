@@ -15,6 +15,8 @@ import { ENEMIES_BY_ID } from "../data/enemies.js";
 import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
 import { resetMissiles } from "./missiles.js";
+import { resetAsteroids } from "./asteroids.js";
+import { createCruiser } from "./cruiser.js";
 import { createBoss } from "./bosses.js";
 import { timeToBeat } from "../core/rhythm.js";
 import { clearProjectiles, clearEnemyShots } from "./projectiles.js";
@@ -25,10 +27,22 @@ import { pickRoomTrack } from "./soundtrack.js";
 const NEXT_WAVE_THRESHOLD = 0.3;
 
 /** Chance a plain combat room also gets a smaller mothership on top of its normal waves. */
-const MOTHERSHIP_MINI_CHANCE = 0.25;
+const MOTHERSHIP_MINI_CHANCE = 0.1;
 
 /** Chance a combat room is a themed "special combat" — every wave drawn from one archetype. */
 const SPECIAL_COMBAT_CHANCE = 0.2;
+
+/** Chance a plain combat room is instead a "Rescata al crucero" room. Rare, and its own thing. */
+const RESCUE_CHANCE = 0.06;
+
+/** Of the rooms that roll special, the chance it's a 3-mothership swarm instead of a themed wave pool. */
+const MOTHERSHIP_SWARM_CHANCE = 0.25;
+
+/** Seconds after a room opens before any mothership (mini, full or swarm) actually arrives. */
+const MOTHERSHIP_SPAWN_DELAY = 10;
+
+/** Seconds the titan spends visibly arriving through hyperspace before it can be hit. */
+export const MOTHERSHIP_TITAN_WARP_DELAY = 2.4;
 
 /**
  * How far inside the arena boundary a spawn point sits. Just inside, not outside it — the
@@ -75,6 +89,14 @@ function pointOnPerimeter(t, leftLen, topLen, rightLen) {
 const ELITE_ALARM_DURATION = 2.4;
 
 /**
+ * Seconds the "3, 2, 1, BOSS FIGHT" announcer line takes — the boss holds still and does
+ * nothing until this runs out, so the fight never actually starts while the line is still
+ * playing. Matches the recorded clip's own length; the room only knows this as a fixed count
+ * of simulated seconds, not the real audio, which is what keeps it deterministic.
+ */
+export const BOSS_INTRO_DURATION = 4.3;
+
+/**
  * @typedef {object} Door
  * @property {string} id
  * @property {string} side
@@ -97,12 +119,16 @@ const ELITE_ALARM_DURATION = 2.4;
  * @param {number} roomIndex 0-based position within the floor
  * @param {string} type room type from ROOM_SEQUENCE
  * @param {import('../core/rng.js').Rng} rng
+ * @param {string} [forceVariant] development only: forces a combat room's sub-roll —
+ *   'special' | 'rescue' | 'mothershipSwarm' — instead of leaving it to chance, so that
+ *   variant can be reached directly for testing.
  */
-export function createRoom(floor, roomIndex, type, rng) {
+export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
   clearEnemies();
   clearProjectiles();
   resetDashers();
   resetMissiles();
+  resetAsteroids();
   // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
   // arena before leaving.
   clearPickups();
@@ -124,11 +150,45 @@ export function createRoom(floor, roomIndex, type, rng) {
   // missile turrets would be a chore, not a theme.
   let special = false;
   let specialEnemyId = "";
-  if (type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)) {
-    const candidates = floor.enemies.filter((id) => id !== "sentry");
-    if (candidates.length > 0) {
+  // A rarer variant of the theme: not one archetype repeated through the wave pool, but three
+  // mini motherships dropped in together, each on its own delayed arrival.
+  let mothershipSwarm = false;
+  // "Rescata al crucero": an allied ship fighting alongside the player for the room, checked
+  // first and independently of the themed roll above so the two never land in the same room.
+  let rescue = false;
+
+  if (forceVariant && type === "combat") {
+    // A forced variant skips both the opening-room guard and the rng roll entirely — it is
+    // only ever set from the test menu, where reaching the room immediately is the point.
+    if (forceVariant === "rescue") {
+      rescue = true;
+    } else if (forceVariant === "mothershipSwarm") {
       special = true;
-      specialEnemyId = rng.pick(candidates);
+      mothershipSwarm = true;
+      specialEnemyId = "mothershipMini";
+    } else if (forceVariant === "special") {
+      const candidates = floor.enemies.filter((id) => id !== "sentry");
+      if (candidates.length > 0) {
+        special = true;
+        specialEnemyId = rng.pick(candidates);
+      }
+    }
+  } else {
+    rescue = type === "combat" && !isOpeningRoom && rng.chance(RESCUE_CHANCE);
+    if (!rescue && type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)) {
+      const candidates = floor.enemies.filter((id) => id !== "sentry");
+      if (candidates.length > 0) {
+        special = true;
+        specialEnemyId = rng.pick(candidates);
+        // The swarm room (and the titan that follows it) is a real fight now, not floor 1's
+        // problem: three ships each with their own cannon, doubled swarmling output, then a
+        // titan with two cannons and missiles besides — an ungeared opening-floor player has
+        // nothing to meet that with.
+        if (floor.index > 1 && rng.chance(MOTHERSHIP_SWARM_CHANCE)) {
+          mothershipSwarm = true;
+          specialEnemyId = "mothershipMini";
+        }
+      }
     }
   }
 
@@ -150,21 +210,24 @@ export function createRoom(floor, roomIndex, type, rng) {
     isExit: false,
   }));
 
-  // The exit is always the top centre of the wall, so the player never hunts for it.
+  // The exit is always top-centre, so the player never hunts for it — but pulled down off the
+  // wall itself and into the combat zone proper, since a black hole reads as a hazard in the
+  // room rather than a threshold on its edge.
   /** @type {Door} */
   const exit = {
     id: "exit",
     side: "top",
     x: arena.left + arena.width * 0.5,
-    y: arena.top,
+    y: arena.top + 70,
     color: "#5dffa0",
     open: false,
     isExit: true,
   };
 
   // An élite room no longer piles on an extra wave on top of its bigger ones — the tripled
-  // per-wave headcount below is already the entire point of the difficulty spike.
-  const waveCount = type === "boss" ? 0 : rng.int(floor.waves[0], floor.waves[1]);
+  // per-wave headcount below is already the entire point of the difficulty spike. A mothership
+  // swarm room is the mothership trio and nothing else, so it skips the wave pool entirely.
+  const waveCount = type === "boss" || mothershipSwarm ? 0 : rng.int(floor.waves[0], floor.waves[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
@@ -191,12 +254,16 @@ export function createRoom(floor, roomIndex, type, rng) {
     /** Countdown for the élite security-alarm intro; 0 for every other room type. */
     alarmTime: isElite ? ELITE_ALARM_DURATION : 0,
     alarmDuration: isElite ? ELITE_ALARM_DURATION : 0,
+    /** Countdown before the boss actually starts acting — 0 for every other room type. */
+    bossIntroTime: type === "boss" ? BOSS_INTRO_DURATION : 0,
     /** Name of the rhythm pattern the current wave is playing. Shown in the HUD. */
     patternName: "",
     /** True for a themed "special combat" room — see `specialEnemyId`. */
     special,
     /** The one archetype every wave draws from, when `special` is true. */
     specialEnemyId,
+    /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Motherships not yet arrived. */
+    mothershipSpawns: [],
     /** The soundtrack this room plays, and the tempo everything in it is timed against. */
     track: pickRoomTrack(floor, roomIndex, type, rng),
     /**
@@ -205,24 +272,53 @@ export function createRoom(floor, roomIndex, type, rng) {
      * straight past it to the door.
      */
     abilityOrbPending: false,
+    /** True for a "Rescata al crucero" room — see `cruiser`. */
+    rescue,
+    /** @type {ReturnType<typeof createCruiser>|null} The allied ship, only in a rescue room. */
+    cruiser: rescue
+      ? createCruiser(arena.left + arena.width * 0.5 - 70, arena.top + arena.height * 0.35)
+      : null,
+    /** True for the 3-mothership swarm room — see the titan-trigger check in `updateRoom()`. */
+    mothershipSwarm,
+    /** Set once the titan has been queued, so its arrival is only ever triggered the one time. */
+    titanTriggered: false,
   };
 
   // Non-combat rooms open immediately; they have nothing to clear.
   if (room.state === "cleared") room.exit.open = true;
 
   // The mothership stands apart from the wave budget entirely: an élite room always gets the
-  // full one, hovering in from above the instant the room exists rather than waiting on the
-  // wave scheduler, and a plain combat room has a smaller chance of a weaker one instead.
-  // Spawned right at the top edge, just inside it, so its own behaviour's slow glide down to
-  // its hover point reads as a UFO descending into the room rather than appearing in place.
+  // full one, and a plain combat room has a smaller chance of a weaker one instead. Neither
+  // arrives at room start — both queue up and only actually spawn MOTHERSHIP_SPAWN_DELAY
+  // seconds in, giving the player a beat of normal combat before a UFO shows up overhead.
   if (isElite) {
-    const ship = spawnEnemy("mothership", arena.left + arena.width * 0.5, arena.top + 38, floor.healthScale);
-    // The alarm holds the wave scheduler back, but enemies keep acting through it — so
-    // without this the mothership was already dropping swarmlings while the "brace yourself"
-    // warning was still playing. It still descends during the alarm; it just holds its fire.
-    if (ship) ship.cooldown = ELITE_ALARM_DURATION;
-  } else if (type === "combat" && rng.chance(MOTHERSHIP_MINI_CHANCE)) {
-    spawnEnemy("mothershipMini", arena.left + arena.width * 0.5, arena.top + 28, floor.healthScale);
+    room.mothershipSpawns.push({
+      enemyId: "mothership",
+      x: arena.left + arena.width * 0.5,
+      y: arena.top + 38,
+      timer: MOTHERSHIP_SPAWN_DELAY,
+    });
+  } else if (mothershipSwarm) {
+    // Three, spread evenly across the top so they don't spawn stacked on each other.
+    const fractions = [0.25, 0.5, 0.75];
+    for (const fx of fractions) {
+      room.mothershipSpawns.push({
+        enemyId: "mothershipMini",
+        x: arena.left + arena.width * fx,
+        y: arena.top + 28,
+        timer: MOTHERSHIP_SPAWN_DELAY,
+      });
+    }
+  } else if (type === "combat" && floor.index > 1 && rng.chance(MOTHERSHIP_MINI_CHANCE)) {
+    // Floor 1 stays free of the bonus mini-mothership: with its own cannon and double spawn
+    // rate now, it is a real fight, not the light bonus it used to be, and an ungeared
+    // opening-floor player needs at least one floor to have something to face it with.
+    room.mothershipSpawns.push({
+      enemyId: "mothershipMini",
+      x: arena.left + arena.width * 0.5,
+      y: arena.top + 28,
+      timer: MOTHERSHIP_SPAWN_DELAY,
+    });
   }
 
   return room;
@@ -238,6 +334,17 @@ export function createRoom(floor, roomIndex, type, rng) {
  */
 export function updateRoom(room, rng, dt) {
   if (room.state !== "fighting") return;
+
+  // Mothership arrivals run on their own clock, independent of the alarm, the wave scheduler
+  // and everything else below — a queued ship counts down and drops in the instant its timer
+  // expires, whatever else the room is doing at that moment.
+  for (let i = room.mothershipSpawns.length - 1; i >= 0; i--) {
+    const spawn = room.mothershipSpawns[i];
+    spawn.timer -= dt;
+    if (spawn.timer > 0) continue;
+    spawnEnemy(spawn.enemyId, spawn.x, spawn.y, room.floor.healthScale);
+    room.mothershipSpawns.splice(i, 1);
+  }
 
   // A boss room is cleared when the boss dies, whatever else is on screen.
   if (room.boss) {
@@ -257,7 +364,11 @@ export function updateRoom(room, rng, dt) {
 
   if (room.startDelay > 0) {
     room.startDelay -= dt;
-    if (room.startDelay <= 0) startWave(room, rng);
+    // A waveCount of 0 means "no wave pool" (the mothership swarm room, which fights
+    // entirely through its own delayed-spawn queue) — without this guard the first wave
+    // fired regardless of waveCount and threw a full wave's worth of `specialEnemyId` in on
+    // top of the queued ships.
+    if (room.startDelay <= 0 && room.waveCount > 0) startWave(room, rng);
     return;
   }
 
@@ -281,6 +392,24 @@ export function updateRoom(room, rng, dt) {
     if (remaining <= Math.floor(room.waveSize * NEXT_WAVE_THRESHOLD)) {
       startWave(room, rng);
     }
+    return;
+  }
+
+  // A wave-less room (a boss room aside) is a mothership swarm: don't call it cleared while
+  // its ships are still queued up and yet to arrive.
+  if (room.mothershipSpawns.length > 0) return;
+
+  // The swarm room's finale: once the three minis are down and nothing else is queued, the
+  // titan itself arrives — queued the same way any mothership is, so its own warp-in delay
+  // (see the renderer, which watches for this exact enemyId) plays before it's actually hit.
+  if (room.mothershipSwarm && !room.titanTriggered && remaining === 0) {
+    room.titanTriggered = true;
+    room.mothershipSpawns.push({
+      enemyId: "mothershipTitan",
+      x: arena.left + arena.width * 0.5,
+      y: arena.top + 60,
+      timer: MOTHERSHIP_TITAN_WARP_DELAY,
+    });
     return;
   }
 

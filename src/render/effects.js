@@ -9,6 +9,7 @@
 import { createPool } from "../core/pool.js";
 import { TAU, clamp } from "../core/math.js";
 import { viewport } from "../core/viewport.js";
+import { fontString } from "./draw.js";
 
 /* ---------------- Particles ---------------- */
 
@@ -119,6 +120,17 @@ export function burst(x, y, count, color, options = {}) {
  */
 export function fragment(x, y, color, size) {
   burst(x, y, 8, color, { speed: 150, size: size * 0.45, life: 0.55, kind: "shard" });
+}
+
+/**
+ * A wisp of smoke: slow, soft, long-lived compared to a spark. Used both for a slow-moving
+ * ship's trail and for the near-death haze on motherships, bosses and the ally cruiser.
+ * @param {number} x @param {number} y
+ * @param {{count?:number, speed?:number, size?:number, life?:number}} [options]
+ */
+export function smoke(x, y, options = {}) {
+  const { count = 1, speed = 14, size = 5, life = 1.1 } = options;
+  burst(x, y, count, "rgba(190, 190, 200, 0.5)", { speed, spread: TAU, size, life, kind: "spark" });
 }
 
 /** An expanding ring, for explosions and shockwaves. */
@@ -246,7 +258,7 @@ export function drawEffects(ctx) {
   for (const n of damageNumbers) {
     ctx.save();
     ctx.globalAlpha = clamp(n.life / 0.7, 0, 1);
-    ctx.font = `700 ${n.crit ? 17 : 12}px "Segoe UI", system-ui, sans-serif`;
+    ctx.font = fontString("700", n.crit ? 17 : 12);
     ctx.textAlign = "center";
     ctx.fillStyle = n.crit ? "#fff2a8" : "#e8eef5";
     ctx.fillText(String(Math.round(n.value)), n.x, n.y);

@@ -63,12 +63,12 @@ const OFFENSIVE = [
     apply: (s, n) => { s.damage *= 1 + 0.18 * n; },
   }),
   ability({
-    id: "heavy_core", name: "Núcleo Denso", desc: "+35% de daño, −12% de cadencia",
+    id: "heavy_core", name: "Nucleo Denso", desc: "+35% de daño, −12% de cadencia",
     category: "offense", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.damage *= 1 + 0.35 * n; s.fireRate *= Math.pow(0.88, n); },
   }),
   ability({
-    id: "quick_trigger", name: "Gatillo Rápido", desc: "+15% de cadencia",
+    id: "quick_trigger", name: "Gatillo Rapido", desc: "+15% de cadencia",
     category: "offense", rarity: "common", maxStacks: 5,
     apply: (s, n) => { s.fireRate *= 1 + 0.15 * n; },
   }),
@@ -78,37 +78,37 @@ const OFFENSIVE = [
     apply: (s, n) => { s.fireRate *= 1 + 0.4 * n; s.damage *= Math.pow(0.85, n); },
   }),
   ability({
-    id: "keen_eye", name: "Ojo Certero", desc: "+8% de probabilidad crítica",
+    id: "keen_eye", name: "Ojo Certero", desc: "+8% de probabilidad critica",
     category: "offense", rarity: "common", maxStacks: 5, mutation: "eye",
     apply: (s, n) => { s.critChance += 0.08 * n; },
   }),
   ability({
-    id: "deep_cut", name: "Corte Profundo", desc: "+0,5 al multiplicador crítico",
+    id: "deep_cut", name: "Corte Profundo", desc: "+0,5 al multiplicador critico",
     category: "offense", rarity: "rare", maxStacks: 4,
     apply: (s, n) => { s.critMultiplier += 0.5 * n; },
   }),
   ability({
-    id: "executioner", name: "Verdugo", desc: "Los críticos ejecutan por debajo del 12% de vida",
+    id: "executioner", name: "Verdugo", desc: "Los criticos ejecutan por debajo del 12% de vida",
     category: "offense", rarity: "epic", maxStacks: 1, requires: ["keen_eye"],
     apply: (s) => { s.executeThreshold = Math.max(s.executeThreshold, 0.12); },
   }),
   ability({
-    id: "long_barrel", name: "Cañón Largo", desc: "+20% de alcance",
+    id: "long_barrel", name: "Cañon Largo", desc: "+20% de alcance",
     category: "offense", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.range *= 1 + 0.2 * n; },
   }),
   ability({
-    id: "short_barrel", name: "Cañón Recortado", desc: "−25% de alcance, +45% de daño",
+    id: "short_barrel", name: "Cañon Recortado", desc: "−25% de alcance, +45% de daño",
     category: "offense", rarity: "rare", maxStacks: 2, excludes: ["long_barrel"],
     apply: (s, n) => { s.range *= Math.pow(0.75, n); s.damage *= 1 + 0.45 * n; },
   }),
   ability({
-    id: "velocity", name: "Aceleración", desc: "+25% de velocidad de proyectil",
+    id: "velocity", name: "Aceleracion", desc: "+25% de velocidad de proyectil",
     category: "offense", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.projectileSpeed *= 1 + 0.25 * n; },
   }),
   ability({
-    id: "heavy_shot", name: "Proyectil Pesado", desc: "Proyectiles más grandes, +15% de daño, −15% de velocidad",
+    id: "heavy_shot", name: "Proyectil Pesado", desc: "Proyectiles mas grandes, +15% de daño, −15% de velocidad",
     category: "offense", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.projectileSize += 1.2 * n; s.damage *= 1 + 0.15 * n; s.projectileSpeed *= Math.pow(0.85, n); },
   }),
@@ -138,7 +138,7 @@ const OFFENSIVE = [
     apply: (s, n) => { s.steady = (s.steady ?? 0) + 0.5 * n; },
   }),
   ability({
-    id: "glass_cannon", name: "Cañón de Cristal", desc: "+80% de daño, −40% de vida máxima",
+    id: "glass_cannon", name: "Cañon de Cristal", desc: "+80% de daño, −40% de vida maxima",
     category: "offense", rarity: "epic", maxStacks: 1, mutation: "crystal",
     apply: (s) => { s.damage *= 1.8; s.maxHealth *= 0.6; },
   }),
@@ -185,17 +185,17 @@ const PATTERNS = [
     apply: (s, n) => { s.projectiles += n; s.spread *= 1 + 0.9 * n; },
   }),
   ability({
-    id: "tight_group", name: "Agrupación Cerrada", desc: "Cierra el abanico y +20% de daño",
+    id: "tight_group", name: "Agrupacion Cerrada", desc: "Cierra el abanico y +20% de daño",
     category: "pattern", rarity: "rare", maxStacks: 2, requires: ["split_shot"], excludes: ["wide_fan"],
     apply: (s, n) => { s.spread *= Math.pow(0.45, n); s.damage *= 1 + 0.2 * n; },
   }),
   ability({
-    id: "rear_guard", name: "Retaguardia", desc: "Dispara también hacia atrás",
+    id: "rear_guard", name: "Retaguardia", desc: "Dispara tambien hacia atras",
     category: "pattern", rarity: "rare", maxStacks: 2, mutation: "cannons",
     apply: (s, n) => { s.backShots += n; },
   }),
   ability({
-    id: "flanks", name: "Flancos", desc: "Dispara también a los lados",
+    id: "flanks", name: "Flancos", desc: "Dispara tambien a los lados",
     category: "pattern", rarity: "rare", maxStacks: 2, mutation: "cannons",
     apply: (s, n) => { s.sideShots += n; },
   }),
@@ -205,7 +205,7 @@ const PATTERNS = [
     apply: (s) => { s.diagonalShots += 1; },
   }),
   ability({
-    id: "piercing", name: "Perforación", desc: "Los proyectiles atraviesan +1 enemigo",
+    id: "piercing", name: "Perforacion", desc: "Los proyectiles atraviesan +1 enemigo",
     category: "pattern", rarity: "rare", maxStacks: 4, mutation: "spikes",
     apply: (s, n) => { s.pierce += n; },
   }),
@@ -220,7 +220,7 @@ const PATTERNS = [
     apply: (s, n) => { s.homing = Math.min(0.9, s.homing + 0.28 * n); },
   }),
   ability({
-    id: "burst_fire", name: "Ráfaga", desc: "+1 disparo por ráfaga, −10% de cadencia",
+    id: "burst_fire", name: "Rafaga", desc: "+1 disparo por rafaga, −10% de cadencia",
     category: "pattern", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.burst += n; s.fireRate *= Math.pow(0.9, n); },
   }),
@@ -230,7 +230,7 @@ const PATTERNS = [
     apply: (s, n) => { s.echo += n; },
   }),
   ability({
-    id: "boomerang", name: "Bumerán", desc: "Los proyectiles vuelven hacia ti al agotar su alcance",
+    id: "boomerang", name: "Bumeran", desc: "Los proyectiles vuelven hacia ti al agotar su alcance",
     category: "pattern", rarity: "epic", maxStacks: 1,
     apply: (s) => { s.boomerang = true; },
   }),
@@ -267,32 +267,32 @@ const ELEMENTAL = [
     apply: (s, n) => { s.chill = Math.min(0.8, s.chill + 0.18 * n); },
   }),
   ability({
-    id: "deep_freeze", name: "Congelación", desc: "12% de probabilidad de congelar durante 1,2 s",
+    id: "deep_freeze", name: "Congelacion", desc: "12% de probabilidad de congelar durante 1,2 s",
     category: "elemental", rarity: "epic", maxStacks: 3, requires: ["frost"],
     apply: (s, n) => { s.freezeChance += 0.12 * n; },
   }),
   ability({
-    id: "chain_lightning", name: "Cadena Eléctrica", desc: "Los impactos saltan a +1 enemigo",
+    id: "chain_lightning", name: "Cadena Electrica", desc: "Los impactos saltan a +1 enemigo",
     category: "elemental", rarity: "epic", maxStacks: 4, mutation: "core",
     apply: (s, n) => { s.chainCount += n; s.chainDamage = Math.max(s.chainDamage, 0.45); },
   }),
   ability({
-    id: "conductive", name: "Conductivo", desc: "Las cadenas hacen un 80% más de daño",
+    id: "conductive", name: "Conductivo", desc: "Las cadenas hacen un 80% mas de daño",
     category: "elemental", rarity: "rare", maxStacks: 3, requires: ["chain_lightning"],
     apply: (s, n) => { s.chainDamage += 0.8 * n * 0.45; },
   }),
   ability({
-    id: "acid", name: "Ácido", desc: "Los enemigos alcanzados reciben +20% de daño",
+    id: "acid", name: "Acido", desc: "Los enemigos alcanzados reciben +20% de daño",
     category: "elemental", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.acid = (s.acid ?? 0) + 0.2 * n; },
   }),
   ability({
-    id: "detonation", name: "Detonación", desc: "Los enemigos explotan al morir",
+    id: "detonation", name: "Detonacion", desc: "Los enemigos explotan al morir",
     category: "elemental", rarity: "rare", maxStacks: 4, mutation: "flame",
     apply: (s, n) => { s.explosionRadius = Math.max(s.explosionRadius, 34 + 8 * n); s.explosionDamage += 5 * n; },
   }),
   ability({
-    id: "void_mark", name: "Marca del Vacío", desc: "Ejecuta por debajo del 8% de vida",
+    id: "void_mark", name: "Marca del Vacio", desc: "Ejecuta por debajo del 8% de vida",
     category: "elemental", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.executeThreshold = Math.max(s.executeThreshold, 0.08 * n); },
   }),
@@ -309,12 +309,12 @@ const ELEMENTAL = [
 
 const DEFENSIVE = [
   ability({
-    id: "vitality", name: "Vitalidad", desc: "+25 de vida máxima",
+    id: "vitality", name: "Vitalidad", desc: "+25 de vida maxima",
     category: "defense", rarity: "common", maxStacks: 6,
     apply: (s, n) => { s.maxHealth += 25 * n; },
   }),
   ability({
-    id: "titan", name: "Titán", desc: "+70% de vida, −15% de velocidad, cuerpo mayor",
+    id: "titan", name: "Titan", desc: "+70% de vida, −15% de velocidad, cuerpo mayor",
     category: "defense", rarity: "epic", maxStacks: 1, mutation: "titan",
     apply: (s) => { s.maxHealth *= 1.7; s.speed *= 0.85; s.size *= 1.5; },
   }),
@@ -324,7 +324,7 @@ const DEFENSIVE = [
     apply: (s) => { s.size *= 0.7; s.speed *= 1.15; s.maxHealth *= 0.85; },
   }),
   ability({
-    id: "plating", name: "Blindaje", desc: "+8% de reducción de daño",
+    id: "plating", name: "Blindaje", desc: "+8% de reduccion de daño",
     category: "defense", rarity: "common", maxStacks: 5, mutation: "shell",
     apply: (s, n) => { s.armor += 0.08 * n; },
   }),
@@ -334,7 +334,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.shieldMax += 25 * n; s.shieldRecharge = Math.max(s.shieldRecharge, 5); },
   }),
   ability({
-    id: "fast_charge", name: "Recarga Rápida", desc: "El escudo se recarga el doble de rápido",
+    id: "fast_charge", name: "Recarga Rapida", desc: "El escudo se recarga el doble de rapido",
     category: "defense", rarity: "rare", maxStacks: 2, requires: ["shield"],
     apply: (s, n) => { s.shieldRecharge += 5 * n; },
   }),
@@ -344,12 +344,12 @@ const DEFENSIVE = [
     apply: (s, n) => { s.thorns += 12 * n; },
   }),
   ability({
-    id: "static_discharge", name: "Descarga", desc: "Al romperse el escudo, libera una onda eléctrica",
+    id: "static_discharge", name: "Descarga", desc: "Al romperse el escudo, libera una onda electrica",
     category: "defense", rarity: "epic", maxStacks: 1, requires: ["shield"],
     apply: (s) => { s.shieldBurst = true; },
   }),
   ability({
-    id: "evasion", name: "Evasión", desc: "+10% de probabilidad de esquivar",
+    id: "evasion", name: "Evasion", desc: "+10% de probabilidad de esquivar",
     category: "defense", rarity: "rare", maxStacks: 4,
     apply: (s, n) => { s.dodge += 0.1 * n; },
   }),
@@ -364,7 +364,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.lifesteal += 0.015 * n; },
   }),
   ability({
-    id: "regeneration", name: "Regeneración", desc: "+0,8 de vida por segundo",
+    id: "regeneration", name: "Regeneracion", desc: "+0,8 de vida por segundo",
     category: "defense", rarity: "rare", maxStacks: 4,
     apply: (s, n) => { s.regen += 0.8 * n; },
   }),
@@ -374,7 +374,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.revives += n; },
   }),
   ability({
-    id: "long_mercy", name: "Clemencia", desc: "+50% de duración de la invulnerabilidad",
+    id: "long_mercy", name: "Clemencia", desc: "+50% de duracion de la invulnerabilidad",
     category: "defense", rarity: "common", maxStacks: 3,
     apply: (s, n) => { s.invulnerability *= 1 + 0.5 * n; },
   }),
@@ -384,7 +384,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.armor += 0.2 * n; s.speed *= Math.pow(0.8, n); },
   }),
   ability({
-    id: "blood_pact", name: "Pacto de Sangre", desc: "−25% de vida máxima, +30% de cadencia y daño",
+    id: "blood_pact", name: "Pacto de Sangre", desc: "−25% de vida maxima, +30% de cadencia y daño",
     category: "defense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.maxHealth *= Math.pow(0.75, n); s.fireRate *= 1 + 0.3 * n; s.damage *= 1 + 0.3 * n; },
   }),
@@ -401,7 +401,7 @@ const UTILITY = [
     apply: (s, n) => { s.speed *= 1 + 0.12 * n; },
   }),
   ability({
-    id: "magnet", name: "Imán", desc: "+70% de radio de recogida",
+    id: "magnet", name: "Iman", desc: "+70% de radio de recogida",
     category: "utility", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.magnet *= 1 + 0.7 * n; },
   }),
@@ -426,17 +426,12 @@ const UTILITY = [
     apply: (s, n) => { s.rerolls += n; },
   }),
   ability({
-    id: "wider_choice", name: "Abanico de Opciones", desc: "+1 opción al elegir recompensa",
+    id: "wider_choice", name: "Abanico de Opciones", desc: "+1 opcion al elegir recompensa",
     category: "utility", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.choiceCount += n; },
   }),
   ability({
-    id: "scout", name: "Explorador", desc: "Revela el tipo de las dos salas siguientes",
-    category: "utility", rarity: "common", maxStacks: 1,
-    apply: (s) => { s.scout = 2; },
-  }),
-  ability({
-    id: "scavenger", name: "Carroñero", desc: "Los enemigos sueltan curación de vez en cuando",
+    id: "scavenger", name: "Carroñero", desc: "Los enemigos sueltan curacion de vez en cuando",
     category: "utility", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.scavenge = (s.scavenge ?? 0) + 0.05 * n; },
   }),
@@ -458,7 +453,7 @@ const SUMMONS = [
     apply: (s, n) => { s.orbs += n; s.orbDamage = Math.max(s.orbDamage, 8); },
   }),
   ability({
-    id: "heavy_orb", name: "Orbe Pesado", desc: "Los orbes hacen el triple de daño y giran más lento",
+    id: "heavy_orb", name: "Orbe Pesado", desc: "Los orbes hacen el triple de daño y giran mas lento",
     category: "summon", rarity: "epic", maxStacks: 2, requires: ["orb"],
     apply: (s, n) => { s.orbDamage *= 1 + 2 * n; s.orbSpeed = (s.orbSpeed ?? 1) * Math.pow(0.7, n); },
   }),
@@ -483,12 +478,12 @@ const SUMMONS = [
     apply: (s, n) => { s.auraRadius *= 1 + 0.6 * n; },
   }),
   ability({
-    id: "nova", name: "Nova", desc: "Una onda expansiva periódica",
+    id: "nova", name: "Nova", desc: "Una onda expansiva periodica",
     category: "summon", rarity: "epic", maxStacks: 3, mutation: "corona",
     apply: (s, n) => { s.nova = (s.nova ?? 0) + n; },
   }),
   ability({
-    id: "black_hole", name: "Agujero Negro", desc: "Atrae periódicamente a los enemigos hacia un punto",
+    id: "black_hole", name: "Agujero Negro", desc: "Atrae periodicamente a los enemigos hacia un punto",
     category: "summon", rarity: "epic", maxStacks: 2, mutation: "shadow",
     apply: (s, n) => { s.blackHole = (s.blackHole ?? 0) + n; },
   }),
@@ -510,12 +505,12 @@ const SUMMONS = [
 
 const MUTATIONS = [
   ability({
-    id: "mut_spikes", name: "Púas", desc: "Espinas y perforación",
+    id: "mut_spikes", name: "Puas", desc: "Espinas y perforacion",
     category: "mutation", rarity: "rare", maxStacks: 3, mutation: "spikes",
     apply: (s, n) => { s.thorns += 8 * n; s.pierce += n; },
   }),
   ability({
-    id: "mut_eye", name: "Ojo Vigilante", desc: "Crítico y alcance",
+    id: "mut_eye", name: "Ojo Vigilante", desc: "Critico y alcance",
     category: "mutation", rarity: "rare", maxStacks: 3, mutation: "eye",
     apply: (s, n) => { s.critChance += 0.05 * n; s.range *= 1 + 0.1 * n; },
   }),
@@ -525,12 +520,12 @@ const MUTATIONS = [
     apply: (s, n) => { s.speed *= 1 + 0.1 * n; s.dodge += 0.06 * n; },
   }),
   ability({
-    id: "mut_core", name: "Núcleo Ardiente", desc: "Aura y cadena eléctrica",
+    id: "mut_core", name: "Nucleo Ardiente", desc: "Aura y cadena electrica",
     category: "mutation", rarity: "epic", maxStacks: 2, mutation: "core",
     apply: (s, n) => { s.auraRadius = Math.max(s.auraRadius, 48); s.auraDamage += 4 * n; s.chainCount += n; s.chainDamage = Math.max(s.chainDamage, 0.4); },
   }),
   ability({
-    id: "mut_shell", name: "Caparazón", desc: "Armadura y vida",
+    id: "mut_shell", name: "Caparazon", desc: "Armadura y vida",
     category: "mutation", rarity: "rare", maxStacks: 3, mutation: "shell",
     apply: (s, n) => { s.armor += 0.06 * n; s.maxHealth += 15 * n; },
   }),
@@ -545,7 +540,7 @@ const MUTATIONS = [
     apply: (s, n) => { s.dodge += 0.1 * n; s.speed *= 1 + 0.08 * n; s.maxHealth *= Math.pow(0.92, n); },
   }),
   ability({
-    id: "mut_tendrils", name: "Tentáculos", desc: "Veneno y robo de vida",
+    id: "mut_tendrils", name: "Tentaculos", desc: "Veneno y robo de vida",
     category: "mutation", rarity: "epic", maxStacks: 2, mutation: "tendrils",
     apply: (s, n) => { s.poison += 2 * n; s.lifesteal += 0.01 * n; },
   }),
@@ -555,7 +550,7 @@ const MUTATIONS = [
     apply: (s, n) => { s.nova = (s.nova ?? 0) + n; s.luck += 0.15 * n; },
   }),
   ability({
-    id: "mut_double", name: "Cuerpo Doble", desc: "Un clon y más vida",
+    id: "mut_double", name: "Cuerpo Doble", desc: "Un clon y mas vida",
     category: "mutation", rarity: "epic", maxStacks: 1, mutation: "double",
     apply: (s) => { s.clones = (s.clones ?? 0) + 1; s.maxHealth += 20; },
   }),
@@ -585,7 +580,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_minigun", name: "Metralleta", desc: "Cadencia altísima con dispersión",
+    id: "wpn_minigun", name: "Metralleta", desc: "Cadencia altisima con dispersion",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
     apply: (s) => {
       s.weapon = "minigun";
@@ -594,7 +589,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_laser", name: "Láser Continuo", desc: "Un haz constante que atraviesa todo",
+    id: "wpn_laser", name: "Laser Continuo", desc: "Un haz constante que atraviesa todo",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
     apply: (s) => {
       s.weapon = "laser";
@@ -612,7 +607,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_swarm", name: "Enjambre", desc: "Muchos proyectiles guiados y débiles",
+    id: "wpn_swarm", name: "Enjambre", desc: "Muchos proyectiles guiados y debiles",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "tendrils",
     apply: (s) => {
       s.weapon = "swarm";
@@ -641,7 +636,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_whip", name: "Látigo Giratorio", desc: "Barrido cuerpo a cuerpo de 360°",
+    id: "wpn_whip", name: "Latigo Giratorio", desc: "Barrido cuerpo a cuerpo de 360°",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "spikes",
     apply: (s) => {
       s.weapon = "whip";
@@ -650,7 +645,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_chain", name: "Cadena Eléctrica", desc: "Cada disparo salta entre varios enemigos",
+    id: "wpn_chain", name: "Cadena Electrica", desc: "Cada disparo salta entre varios enemigos",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "tendrils",
     apply: (s) => {
       s.weapon = "chain";
@@ -659,7 +654,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_mine", name: "Mina Sísmica", desc: "Cargas lentas que detonan en área al tocar",
+    id: "wpn_mine", name: "Mina Sismica", desc: "Cargas lentas que detonan en area al tocar",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shell",
     apply: (s) => {
       s.weapon = "mine";
@@ -678,7 +673,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_focus", name: "Lente de Precisión", desc: "Cadencia menor, críticos devastadores",
+    id: "wpn_focus", name: "Lente de Precision", desc: "Cadencia menor, criticos devastadores",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "eye",
     apply: (s) => {
       s.weapon = "focus";
@@ -687,7 +682,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_barrage", name: "Batería de Artillería", desc: "Cada disparo dispara toda una salva detrás",
+    id: "wpn_barrage", name: "Bateria de Artilleria", desc: "Cada disparo dispara toda una salva detras",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
     apply: (s) => {
       s.weapon = "barrage";
@@ -703,7 +698,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_drones", name: "Enjambre de Drones", desc: "El disparo propio da paso a drones autónomos",
+    id: "wpn_drones", name: "Enjambre de Drones", desc: "El disparo propio da paso a drones autonomos",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "orbit",
     apply: (s) => {
       s.weapon = "drones";
@@ -711,7 +706,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_tracer", name: "Rayo Trazador", desc: "Disparos rápidos y débiles que persiguen sin fallar",
+    id: "wpn_tracer", name: "Rayo Trazador", desc: "Disparos rapidos y debiles que persiguen sin fallar",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "eye",
     apply: (s) => {
       s.weapon = "tracer";
@@ -720,7 +715,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_thorns", name: "Corona de Espinas", desc: "Descargas radiales periódicas más frecuentes",
+    id: "wpn_thorns", name: "Corona de Espinas", desc: "Descargas radiales periodicas mas frecuentes",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "spikes",
     apply: (s) => {
       s.weapon = "thorns";
@@ -728,7 +723,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_detonator", name: "Detonador en Cadena", desc: "Cada salto de la cadena también explota",
+    id: "wpn_detonator", name: "Detonador en Cadena", desc: "Cada salto de la cadena tambien explota",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
     apply: (s) => {
       s.weapon = "detonator";
@@ -738,7 +733,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_fusion", name: "Cañón de Fusión", desc: "Un solo disparo colosal, carga lenta",
+    id: "wpn_fusion", name: "Cañon de Fusion", desc: "Un solo disparo colosal, carga lenta",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
     apply: (s) => {
       s.weapon = "fusion";

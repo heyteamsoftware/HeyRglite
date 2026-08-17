@@ -92,7 +92,7 @@ export const WAVE_PATTERNS = [
 
   {
     id: "barrage",
-    name: "Ráfaga",
+    name: "Rafaga",
     minDoors: 2,
     // A pair, every single beat, cycling through every door — "pim pam pim pam" with no rest
     // between hits. The relentless, no-breathing-room pattern for when the room is meant to
@@ -106,7 +106,7 @@ export const WAVE_PATTERNS = [
 
   {
     id: "downbeat",
-    name: "Compás",
+    name: "Compas",
     minDoors: 2,
     // Every door at once, on the first beat of each bar. Nothing between. The most brutal
     // pattern and the easiest to read, which is a fair trade.
@@ -122,7 +122,7 @@ export const WAVE_PATTERNS = [
 
   {
     id: "syncopated",
-    name: "Síncopa",
+    name: "Sincopa",
     minDoors: 1,
     // Off the beat, on the "and". Deliberately unsettling: everything else in the game lands
     // squarely on the beat, so this one reads as wrong-footed even before it is dangerous.

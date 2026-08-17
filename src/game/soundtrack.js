@@ -16,13 +16,9 @@ import { MUSIC } from "../data/balance.js";
  * @returns {{bpm:number, url:string}}
  */
 export function pickRoomTrack(floor, roomIndex, type, rng) {
-  // The very first room of the entire run is *not* randomised: main.js starts playing
-  // MUSIC.openingTracks[0] on the player's very first touch, well before a run even exists,
-  // so the run's opening room has to agree with that exact choice rather than roll its own —
-  // otherwise the track would visibly swap the instant the run began.
-  if (floor.index === 1 && roomIndex === 0) return MUSIC.openingTracks[0];
-
-  if (type === "elite") return MUSIC.eliteTrack;
+  // main_menu.mp3 belongs to the main menu alone — the run's opening room draws from the
+  // regular combat pool like any other combat room, rather than inheriting the menu's track.
+  if (type === "elite") return rng.pick(MUSIC.eliteTracks);
   if (type === "boss") return MUSIC.bossTrack;
   if (type === "treasure" || type === "shop" || type === "altar" || type === "rest") {
     return MUSIC.pedestalTrack;

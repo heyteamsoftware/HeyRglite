@@ -6,11 +6,10 @@
  * guess which of the two they are looking at.
  */
 
-import { viewport } from "../core/viewport.js";
-import { TAU, clamp } from "../core/math.js";
-import { COLORS } from "../data/balance.js";
+import { TAU } from "../core/math.js";
 import { arena } from "../game/arena.js";
-import { circle, ring, polygon, text, withGlow } from "./draw.js";
+import { circle, ring, polygon, withGlow, lerpColor } from "./draw.js";
+import { smoke } from "./effects.js";
 
 /**
  * @param {CanvasRenderingContext2D} ctx
@@ -22,10 +21,34 @@ export function drawBoss(ctx, boss, time) {
 
   drawHazards(ctx, boss, time);
 
+  // No health bar any more — the boss's own body reddens as it takes damage, the same
+  // language every other enemy already uses, near-death adding a fast pulse on top. Every
+  // custom body function below reads `boss.color`, so the tint is swapped in for the one
+  // draw call and restored right after, rather than threading a colour argument through five
+  // separate body-drawing functions.
+  const originalColor = boss.color;
+  if (!(boss.flash > 0)) {
+    const hurtRatio = 1 - boss.health / boss.maxHealth;
+    let tinted = lerpColor(originalColor, "#ff2d2d", hurtRatio);
+    if (hurtRatio > 0.82) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.02);
+      tinted = lerpColor(tinted, "#ff2d2d", pulse);
+    }
+    if (hurtRatio > 0.6 && Math.random() < 0.35) {
+      smoke(boss.x + (Math.random() - 0.5) * boss.radius, boss.y + (Math.random() - 0.5) * boss.radius, {
+        size: boss.radius * 0.25,
+        life: 1,
+      });
+    }
+    boss.color = tinted;
+  }
+
   // Each boss draws its own body; the shared parts follow.
   const custom = BODY[boss.id];
   if (custom) custom(ctx, boss, time);
   else circle(ctx, boss.x, boss.y, boss.radius, boss.flash > 0 ? "#ffffff" : boss.color);
+
+  boss.color = originalColor;
 
   drawParts(ctx, boss, time);
 }
@@ -224,36 +247,4 @@ function drawMirrorForm(ctx, x, y, boss, pulsing, time) {
   } else {
     circle(ctx, x, y, boss.radius * 0.24, "#2a0d3d");
   }
-}
-
-/**
- * The boss health bar, pinned under the safe area at the top of the screen.
- * @param {CanvasRenderingContext2D} ctx
- * @param {import('../game/bosses.js').Boss} boss
- */
-export function drawBossBar(ctx, boss) {
-  if (boss.dead) return;
-  const safe = viewport.safe;
-  const left = 20 + safe.left;
-  const width = viewport.width - 40 - safe.left - safe.right;
-  const y = 42 + safe.top;
-  const ratio = clamp(boss.health / boss.maxHealth, 0, 1);
-
-  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-  ctx.fillRect(left, y, width, 9);
-  ctx.fillStyle = boss.color;
-  ctx.fillRect(left, y, width * ratio, 9);
-
-  // Phase dividers, so the player can see how close the next shift is.
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.6)";
-  ctx.lineWidth = 2;
-  for (let i = 1; i < boss.phaseCount; i++) {
-    const x = left + (width * i) / boss.phaseCount;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x, y + 9);
-    ctx.stroke();
-  }
-
-  text(ctx, boss.name, viewport.width / 2, y - 9, 11, COLORS.text);
 }

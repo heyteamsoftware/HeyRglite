@@ -110,6 +110,69 @@ export function buildLabScreen(save, actions) {
   return screen;
 }
 
+/** One boss per floor, in floor order — matches data/floors.js's `boss` field. */
+const TEST_BOSSES = [
+  { floor: 1, label: "EL CENTINELA" },
+  { floor: 2, label: "EL ENJAMBRE" },
+  { floor: 3, label: "EL ESPEJO" },
+  { floor: 4, label: "EL RELOJERO" },
+  { floor: 5, label: "EL DEVORADOR" },
+];
+
+/** Every forceable room type/variant combination, paired with the text key for its label. */
+const TEST_ROOMS = [
+  { forceRoomType: "combat", forceRoomVariant: "", textKey: "testCombat" },
+  { forceRoomType: "elite", forceRoomVariant: "", textKey: "testElite" },
+  { forceRoomType: "treasure", forceRoomVariant: "", textKey: "testTreasure" },
+  { forceRoomType: "shop", forceRoomVariant: "", textKey: "testShop" },
+  { forceRoomType: "altar", forceRoomVariant: "", textKey: "testAltar" },
+  { forceRoomType: "combat", forceRoomVariant: "special", textKey: "testSpecial" },
+  { forceRoomType: "combat", forceRoomVariant: "rescue", textKey: "testRescue" },
+  { forceRoomType: "combat", forceRoomVariant: "mothershipSwarm", textKey: "testSwarm" },
+];
+
+/**
+ * The test menu: one tap to reach any room type/variant or any boss directly, with a build
+ * already handed out so the room is actually worth looking at instead of a fresh, empty kit.
+ * @param {{ onStartRoom: (forceRoomType: string, forceRoomVariant: string) => void,
+ *   onStartBoss: (floor: number) => void, onBack: () => void }} actions
+ */
+export function buildTestScreen(actions) {
+  const { screen, body } = shell(t("testScreens"), actions.onBack);
+
+  const roomsHeading = document.createElement("p");
+  roomsHeading.className = "row-desc";
+  roomsHeading.textContent = t("testRoomsHeading");
+  body.append(roomsHeading);
+
+  const roomsRow = document.createElement("div");
+  roomsRow.className = "floor-picker-row";
+  for (const room of TEST_ROOMS) {
+    roomsRow.append(
+      button(
+        t(/** @type {Parameters<typeof t>[0]} */ (room.textKey)),
+        () => actions.onStartRoom(room.forceRoomType, room.forceRoomVariant),
+        "btn btn-small",
+      ),
+    );
+  }
+  body.append(roomsRow);
+
+  const bossesHeading = document.createElement("p");
+  bossesHeading.className = "row-desc";
+  bossesHeading.textContent = t("testBossesHeading");
+  body.append(bossesHeading);
+
+  const bossesRow = document.createElement("div");
+  bossesRow.className = "floor-picker-row";
+  for (const boss of TEST_BOSSES) {
+    bossesRow.append(button(boss.label, () => actions.onStartBoss(boss.floor), "btn btn-small"));
+  }
+  body.append(bossesRow);
+
+  return screen;
+}
+
 /**
  * Class selection. Locked classes are shown with the boss that unlocks them, because that
  * is the reason to keep playing.
@@ -208,7 +271,7 @@ export function buildCodexScreen(save, actions) {
 /**
  * Settings. Everything here is a toggle, and every toggle does something.
  * @param {import('../core/storage.js').SaveData} save
- * @param {{ onBack: () => void, onChange: () => void }} actions
+ * @param {{ onBack: () => void, onChange: () => void, onReset: () => void }} actions
  */
 export function buildSettingsScreen(save, actions) {
   const { screen, body } = shell(t("settings"), actions.onBack);
@@ -264,6 +327,34 @@ export function buildSettingsScreen(save, actions) {
     ),
   );
   body.append(langRow);
+
+  // A visual break before the two standalone actions below — neither is a toggle, so they
+  // don't belong in the row layout above.
+  const divider = document.createElement("div");
+  divider.className = "panel-divider";
+  body.append(divider);
+
+  body.append(
+    button(
+      t("resetData"),
+      () => {
+        // A native confirm rather than a second custom screen: this is a rare, destructive,
+        // one-shot action, exactly what confirm() is for.
+        if (window.confirm(t("resetConfirm"))) actions.onReset();
+      },
+      "btn btn-danger",
+    ),
+  );
+
+  body.append(
+    button(
+      t("donate"),
+      () => {
+        window.open("https://paypal.me/aidanciyo", "_blank");
+      },
+      "btn",
+    ),
+  );
 
   return screen;
 }

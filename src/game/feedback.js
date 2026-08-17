@@ -8,7 +8,7 @@
 
 import { Haptics } from "@capacitor/haptics";
 import { on, EVENTS } from "../core/events.js";
-import { sfx } from "../core/audio.js";
+import { sfx, playVoice, BOSS_VOICE_VOLUME } from "../core/audio.js";
 import {
   burst,
   fragment,
@@ -184,6 +184,55 @@ export function attachFeedback(run) {
     sfx.door();
   });
 
+  on(EVENTS.ROOM_TRANSITION, () => {
+    sfx.warp();
+    vibrate([20, 40, 30, 40, 80]);
+  });
+
+  on(EVENTS.MOTHERSHIP_DEATH, ({ x, y, color, size }) => {
+    // Three staggered blasts instead of one — big enough that a mothership going down never
+    // reads as just another kill, and it takes anything caught in the radius with it.
+    const r = size ?? 22;
+    shockwave(x, y, r * 1.6, color ?? COLORS.hostile);
+    fragment(x, y, color ?? COLORS.hostile, r * 1.8);
+    sfx.explosion();
+    setTimeout(() => shockwave(x, y, r * 2.4, "#fff3c4"), 110);
+    setTimeout(() => shockwave(x, y, r * 3.2, color ?? COLORS.hostile), 230);
+    addShake(10);
+    vibrate([30, 50, 30, 50, 60]);
+  });
+
+  on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
+    // The squad's own line, the instant they've actually stopped — not the moment the
+    // player picked up the orb, which would talk over their own entrance.
+    playVoice("audio/vo/allies_arrive.mp3");
+  });
+
+  on(EVENTS.ALLY_SQUAD_BOMB, ({ x, y }) => {
+    // A wide, bright wash across the whole room rather than one localised explosion — this
+    // is a screen-clearing event, and the effect should read that way at a glance.
+    shockwave(x, y, 140, "#fff3c4");
+    burst(x, y, 60, "#fff3c4", { speed: 380, size: 4, life: 0.7 });
+    sfx.explosion();
+    setTimeout(() => shockwave(x, y, 220, COLORS.ally), 100);
+    setTimeout(() => sfx.explosion(), 90);
+    addShake(14);
+    vibrate([30, 40, 30, 40, 30, 40, 80]);
+  });
+
+  on(EVENTS.CRUISER_DEATH, ({ x, y }) => {
+    // A big detonation, same order of magnitude as a mothership's, distinct from the quiet
+    // shrink-and-streak it plays when it leaves under its own power at the end of the fight.
+    shockwave(x, y, 60, COLORS.ally);
+    fragment(x, y, COLORS.ally, 50);
+    burst(x, y, 36, "#fff3c4", { speed: 260, size: 3.6, life: 0.6 });
+    sfx.explosion();
+    setTimeout(() => shockwave(x, y, 90, "#fff3c4"), 110);
+    setTimeout(() => shockwave(x, y, 120, COLORS.ally), 230);
+    addShake(9);
+    vibrate([30, 50, 30, 50, 60]);
+  });
+
   on(EVENTS.BOSS_DEATH, ({ x, y, color, radius }) => {
     // The single biggest payoff in the game: a boss actually going down. Three staggered
     // shockwave rings and a wide fragment/burst scaled off the boss's own radius, so a bigger
@@ -195,6 +244,7 @@ export function attachFeedback(run) {
     setTimeout(() => shockwave(x, y, r * 3.2, "#fff3c4"), 120);
     setTimeout(() => shockwave(x, y, r * 4.2, color ?? COLORS.hostile), 260);
     sfx.bossDeath();
+    playVoice("audio/vo/boss_death.mp3", undefined, BOSS_VOICE_VOLUME);
     addShake(18);
     addHitstop(0.1);
     vibrate([40, 60, 40, 60, 200]);

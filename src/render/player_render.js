@@ -8,7 +8,7 @@
  *    about where the player can be hit.
  */
 
-import { TAU } from "../core/math.js";
+import { TAU, lerp } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { square, circle, ring, polygon, withGlow } from "./draw.js";
 
@@ -51,10 +51,13 @@ export function drawPlayerBody(ctx, player, x, y, time) {
 
   // The body itself. Always a square, always the same colour: it is the anchor that makes
   // every other layer read as an addition rather than a different character.
-  withGlow(ctx, COLORS.allyGlow, 16, () => {
-    square(ctx, x, y, half, COLORS.ally);
+  withGlow(ctx, COLORS.playerGlow, 16, () => {
+    square(ctx, x, y, half, COLORS.player);
   });
   square(ctx, x, y, half * 0.45, "#ffffff");
+  drawAimTurret(ctx, x, y, half, player);
+  const weaponMark = WEAPON_MARKS[player.stats.weapon];
+  if (weaponMark) weaponMark(ctx, x, y, half, time);
 
   for (const layer of LAYER_ORDER) {
     if (!mutations.has(layer)) continue;
@@ -62,6 +65,255 @@ export function drawPlayerBody(ctx, player, x, y, time) {
     if (draw) draw(ctx, x, y, half, time, player);
   }
 }
+
+// `player.aimX/aimY` only actually changes at the moment a shot fires — the simulation has
+// no reason to update it any more often than that. Drawing the barrel straight off it made it
+// snap to a new heading on every shot instead of turning, which read as jumpy rather than
+// tracking. These hold a render-only smoothed direction that chases the real one every frame,
+// independent of the fixed-step simulation and safe to keep as module state since the turret
+// is only ever drawn once per frame.
+let renderedAimX = 1;
+let renderedAimY = 0;
+let lastAimFrameTime = 0;
+
+/**
+ * A small barrel riding the body, tracking `player.aimX/aimY` — the same firing direction
+ * shots actually leave from (see `fireVolley`'s muzzle offset in combat.js), so the player
+ * reads the same way every enemy turret does: bullets visibly come from somewhere.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} half
+ * @param {import('../game/player.js').Player} player
+ */
+function drawAimTurret(ctx, x, y, half, player) {
+  const now = performance.now();
+  const dt = lastAimFrameTime ? Math.min(0.1, (now - lastAimFrameTime) / 1000) : 0;
+  lastAimFrameTime = now;
+
+  // Exponential smoothing on the direction vector (not the angle itself, which would need
+  // its own wraparound handling) — fast enough to feel instant, just not an actual snap.
+  const turnRate = 22;
+  const t = 1 - Math.exp(-turnRate * dt);
+  renderedAimX = lerp(renderedAimX, player.aimX, t);
+  renderedAimY = lerp(renderedAimY, player.aimY, t);
+  const mag = Math.hypot(renderedAimX, renderedAimY) || 1;
+  renderedAimX /= mag;
+  renderedAimY /= mag;
+
+  const angle = Math.atan2(renderedAimY, renderedAimX);
+  const length = half * 1.5;
+  const width = half * 0.36;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = "#dfe8f5";
+  ctx.fillRect(0, -width / 2, length, width);
+  ctx.restore();
+  circle(ctx, x, y, half * 0.4, "#1c2a3a");
+}
+
+/**
+ * One distinct mark per legendary weapon, keyed by `player.stats.weapon` (set by that
+ * ability's `apply()`, e.g. `"shotgun"`). Independent of the mutation-layer system above:
+ * several legendaries share a `mutation` key for their stat-sheet bookkeeping, but every one
+ * of them gets its own silhouette here so no two weapons ever read as the same build.
+ * @type {Record<string, (ctx: CanvasRenderingContext2D, x: number, y: number, half: number, time: number) => void>}
+ */
+const WEAPON_MARKS = {
+  shotgun(ctx, x, y, half, time) {
+    // A fixed spread of pellets out front, like a held choke pattern.
+    ctx.fillStyle = "#ffb03d";
+    for (let i = -3; i <= 3; i++) {
+      const lateral = i * half * 0.32;
+      const forward = half * 1.7 + Math.abs(i) * half * 0.2;
+      circle(ctx, x - lateral * 0.2, y - forward, 1.6, "#ffb03d");
+    }
+  },
+  sniper(ctx, x, y, half, time) {
+    // A long scope line and a crosshair ring well out in front.
+    ctx.strokeStyle = "rgba(255, 90, 90, 0.85)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x, y - half * 3.4);
+    ctx.stroke();
+    ring(ctx, x, y - half * 3.4, 4, "rgba(255, 90, 90, 0.85)", 1.4);
+  },
+  minigun(ctx, x, y, half, time) {
+    // Three rotating barrels, like an old rotary cannon.
+    const spin = time * 14;
+    ctx.strokeStyle = "#dfe8f5";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const angle = spin + (i / 3) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(angle) * half * 0.3, y - half * 0.8);
+      ctx.lineTo(x + Math.cos(angle) * half * 0.3, y - half * 1.9);
+      ctx.stroke();
+    }
+  },
+  laser(ctx, x, y, half, time) {
+    // A thin, always-on beam pulsing in brightness.
+    const pulse = 0.5 + 0.5 * Math.sin(time * 10);
+    ctx.strokeStyle = `rgba(255, 70, 70, ${0.4 + pulse * 0.5})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x, y - half * 4.2);
+    ctx.stroke();
+  },
+  railgun(ctx, x, y, half, time) {
+    // A single glowing rail, charging and discharging on a slow cycle.
+    const charge = (time * 0.6) % 1;
+    ctx.fillStyle = `rgba(120, 200, 255, ${0.35 + charge * 0.5})`;
+    ctx.fillRect(x - 2, y - half * 3, 4, half * 2 * charge);
+    ctx.strokeStyle = "rgba(120, 200, 255, 0.7)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 2, y - half * 3, 4, half * 2);
+  },
+  swarm(ctx, x, y, half, time) {
+    // Small guided motes, each on its own loose orbit.
+    ctx.fillStyle = "#ffea00";
+    for (let i = 0; i < 5; i++) {
+      const angle = time * 2.2 + (i / 5) * TAU;
+      const r = half * 2.1 + Math.sin(time * 3 + i) * 3;
+      circle(ctx, x + Math.cos(angle) * r, y + Math.sin(angle) * r, 1.6, "#ffea00");
+    }
+  },
+  boomerang(ctx, x, y, half, time) {
+    // Two curved blades orbiting, matching the weapon's own out-and-back travel.
+    ctx.strokeStyle = "#7bd67a";
+    ctx.lineWidth = 2.4;
+    for (const sign of [-1, 1]) {
+      const angle = time * 3 * sign;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(angle) * half * 2, y + Math.sin(angle) * half * 2, half * 0.6, 0, Math.PI * 1.3);
+      ctx.stroke();
+    }
+  },
+  singularity(ctx, x, y, half, time) {
+    // A miniature of the room's own black hole, orbiting close.
+    const angle = time * 2;
+    const ox = x + Math.cos(angle) * half * 1.9;
+    const oy = y + Math.sin(angle) * half * 1.9;
+    ring(ctx, ox, oy, 4, "rgba(150, 80, 255, 0.6)", 1.4);
+    circle(ctx, ox, oy, 2, "#000000");
+  },
+  whip(ctx, x, y, half, time) {
+    // A single blade sweeping the full circle.
+    const angle = time * 5;
+    ctx.strokeStyle = "#ff9a5c";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(angle) * half * 2.4, y + Math.sin(angle) * half * 2.4);
+    ctx.stroke();
+  },
+  chain(ctx, x, y, half, time) {
+    // A small jagged spark, like a held-back arc of electricity.
+    ctx.strokeStyle = "#ffe066";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x - half * 0.6, y - half * 1.6);
+    ctx.lineTo(x - half * 0.1, y - half * 2.1);
+    ctx.lineTo(x - half * 0.5, y - half * 2.4);
+    ctx.lineTo(x, y - half * 3);
+    ctx.stroke();
+  },
+  mine(ctx, x, y, half, time) {
+    // Two small charges trailing behind, ready to drop.
+    ctx.fillStyle = "#ff6d00";
+    circle(ctx, x - half * 1.3, y + half * 1.2, 3, "#ff6d00");
+    circle(ctx, x + half * 1.3, y + half * 1.4, 2.4, "#ff6d00");
+  },
+  ricochet(ctx, x, y, half, time) {
+    // A dashed diamond, tracing the bounce pattern.
+    ctx.strokeStyle = "#5dd9ff";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([3, 3]);
+    ctx.strokeRect(x - half * 1.6, y - half * 1.6, half * 3.2, half * 3.2);
+    ctx.setLineDash([]);
+  },
+  focus(ctx, x, y, half, time) {
+    // A lens out front, sharpening into focus on a slow pulse.
+    const pulse = 0.6 + 0.4 * Math.sin(time * 3);
+    ring(ctx, x, y - half * 2.2, 5 * pulse, "rgba(255, 255, 255, 0.8)", 1.2);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 5, y - half * 2.2);
+    ctx.lineTo(x + 5, y - half * 2.2);
+    ctx.moveTo(x, y - half * 2.2 - 5);
+    ctx.lineTo(x, y - half * 2.2 + 5);
+    ctx.stroke();
+  },
+  barrage(ctx, x, y, half, time) {
+    // A trailing rank of small squares, the salvo waiting its turn.
+    ctx.fillStyle = "#c9d6e6";
+    for (let i = 0; i < 3; i++) {
+      ctx.fillRect(x - 2, y + half * 1.4 + i * 6, 4, 3);
+    }
+  },
+  vampire(ctx, x, y, half, time) {
+    // Droplets, falling slowly, refilled on a loop.
+    ctx.fillStyle = "#ff4d6d";
+    for (let i = 0; i < 2; i++) {
+      const fall = ((time * 0.7 + i * 0.5) % 1) * half * 2;
+      ctx.beginPath();
+      ctx.moveTo(x - half * 0.9 + i * half * 1.8, y - half * 0.4 + fall);
+      ctx.lineTo(x - half * 0.75 + i * half * 1.8, y + half * 0.3 + fall);
+      ctx.lineTo(x - half * 1.05 + i * half * 1.8, y + half * 0.3 + fall);
+      ctx.closePath();
+      ctx.fill();
+    }
+  },
+  drones(ctx, x, y, half, time) {
+    // Small hexes orbiting wide, distinct from the swarm's tighter motes.
+    ctx.fillStyle = "#ff6ec7";
+    for (let i = 0; i < 3; i++) {
+      const angle = -time * 1.6 + (i / 3) * TAU;
+      polygon(
+        ctx,
+        x + Math.cos(angle) * half * 2.6,
+        y + Math.sin(angle) * half * 2.6,
+        2.4,
+        6,
+        "#ff6ec7",
+        angle,
+      );
+    }
+  },
+  tracer(ctx, x, y, half, time) {
+    // A short dotted trail, always chasing.
+    ctx.fillStyle = "#5dffa0";
+    for (let i = 0; i < 4; i++) {
+      circle(ctx, x, y - half * (1.4 + i * 0.6), 1.2, "#5dffa0");
+    }
+  },
+  thorns(ctx, x, y, half, time) {
+    // A thin ring of short spikes, distinct from the spikes mutation's thicker set.
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 10; i++) {
+      const angle = (i / 10) * TAU + time * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(angle) * half * 1.5, y + Math.sin(angle) * half * 1.5);
+      ctx.lineTo(x + Math.cos(angle) * half * 1.9, y + Math.sin(angle) * half * 1.9);
+      ctx.stroke();
+    }
+  },
+  detonator(ctx, x, y, half, time) {
+    // Expanding rings, the chain of explosions waiting to happen.
+    const t = (time * 1.2) % 1;
+    ring(ctx, x, y, half * (1.4 + t * 1.4), `rgba(255, 140, 60, ${0.6 * (1 - t)})`, 1.4);
+  },
+  fusion(ctx, x, y, half, time) {
+    // One heavy, slow-pulsing core out front — the single colossal shot charging up.
+    const pulse = 0.7 + 0.3 * Math.sin(time * 2);
+    withGlow(ctx, "rgba(150, 210, 255, 0.9)", 12, () => {
+      circle(ctx, x, y - half * 1.8, half * 0.55 * pulse, "#c8ecff");
+    });
+  },
+};
 
 /** Layers drawn behind the body. @type {Record<string, Function>} */
 const BACK_LAYERS = {
@@ -119,7 +371,7 @@ const BACK_LAYERS = {
   double(ctx, x, y, half, time) {
     ctx.save();
     ctx.globalAlpha = 0.4;
-    square(ctx, x + half * 1.6, y + half * 0.8, half * 0.8, COLORS.ally);
+    square(ctx, x + half * 1.6, y + half * 0.8, half * 0.8, COLORS.player);
     ctx.restore();
   },
 };

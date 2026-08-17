@@ -1,3 +1,9 @@
+@font-face {
+  font-family: "SpaceAdventure";
+  src: url("/fonts/space_adventure.otf") format("opentype");
+  font-display: swap;
+}
+
 :root {
   --bg: #05060a;
   --ally: #4de2ff;
@@ -5,6 +11,7 @@
   --hostile: #ff6b3d;
   --text: #e8eef5;
   --muted: #8b97a8;
+  --font: "SpaceAdventure", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 * {
@@ -24,7 +31,7 @@ body {
   overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font);
   touch-action: none;
 }
 
@@ -240,6 +247,22 @@ body {
 .btn-active {
   background: rgba(77, 226, 255, 0.28);
   border-color: var(--ally);
+}
+
+.btn-danger {
+  background: rgba(255, 107, 61, 0.1);
+  border-color: var(--hostile);
+  color: var(--hostile);
+}
+
+.btn-danger:active {
+  background: rgba(255, 107, 61, 0.25);
+}
+
+.panel-divider {
+  height: 1px;
+  margin: 0.5rem 0;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .floor-picker {

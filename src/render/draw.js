@@ -6,6 +6,18 @@
 import { TAU, lerp } from "../core/math.js";
 
 /**
+ * The one font every canvas text draw uses, matching the CSS custom property the DOM screens
+ * use — declared once here so the two can never drift apart, and so a font swap is a one-line
+ * change instead of a five-file grep.
+ */
+export const FONT_FAMILY = '"SpaceAdventure", "Segoe UI", system-ui, sans-serif';
+
+/** @param {string} weight @param {number} size @returns {string} a ready-to-assign ctx.font value */
+export function fontString(weight, size) {
+  return `${weight} ${size}px ${FONT_FAMILY}`;
+}
+
+/**
  * Blends two `#rrggbb` colours. Used for things that redden with damage rather than just
  * flashing white on a hit, like the mothership.
  * @param {string} from @param {string} to @param {number} t 0 = from, 1 = to
@@ -92,12 +104,38 @@ export function drawShape(ctx, shape, x, y, size, color, rotation = 0) {
     case "hexagon":
       polygon(ctx, x, y, size * 1.15, 6, color, rotation);
       break;
-    case "oval": {
-      // A flattened, wide ellipse — the mothership's saucer silhouette.
+    case "ufo": {
+      // The classic arcade mystery-ship silhouette: a flattened saucer body with a row of
+      // small domes riding along its top edge, rather than a plain ellipse.
+      const bodyW = size * 1.7;
+      const bodyH = size * 0.62;
+      const domeR = size * 0.62;
+
+      ctx.save();
+      ctx.translate(x, y);
+      // Turned 90° left from its aim: the saucer reads as itself face-on rather than
+      // side-on, whichever way it happens to be facing.
+      ctx.rotate(rotation - Math.PI / 2);
+
+      // The saucer body.
       ctx.beginPath();
-      ctx.ellipse(x, y, size * 1.7, size * 0.85, rotation, 0, TAU);
+      ctx.ellipse(0, size * 0.12, bodyW, bodyH, 0, 0, TAU);
       ctx.fillStyle = color;
       ctx.fill();
+
+      // The bridge dome, riding above the body rather than sunk into it.
+      ctx.beginPath();
+      ctx.arc(0, -size * 0.22, domeR, Math.PI, 0);
+      ctx.fill();
+
+      // Three small lights along the saucer's leading edge.
+      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      for (const fx of [-0.62, 0, 0.62]) {
+        ctx.beginPath();
+        ctx.arc(bodyW * fx, size * 0.12, size * 0.13, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
       break;
     }
     case "cross": {
@@ -166,7 +204,7 @@ export function strokeRect(ctx, x, y, w, h, color, width = 1) {
  * @param {number} size @param {string} color @param {CanvasTextAlign} [align]
  */
 export function text(ctx, value, x, y, size, color, align = "center") {
-  ctx.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+  ctx.font = fontString("600", size);
   ctx.textAlign = align;
   ctx.textBaseline = "middle";
   ctx.fillStyle = color;

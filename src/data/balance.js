@@ -26,7 +26,9 @@ export const PLAYER_BASE = {
 export const ROOM = {
   /** Playable frame margins in logical units, added on top of the safe-area insets. */
   marginX: 14,
-  marginTop: 74,
+  // Room for the HUD's full-width health bar plus a clear line above the arena for the
+  // contextual hint text (drawn at arena.top - 22) to sit in without the bar painting over it.
+  marginTop: 96,
   marginBottom: 26,
 };
 
@@ -51,31 +53,36 @@ export const MUSIC = {
   volume: 0.55,
 
   /**
-   * The menu and the run's opening room. Index 0 is the one actually used — it starts
-   * playing on the title screen's first touch, before any run exists, so the opening room
-   * has to agree with that same choice rather than roll its own (see pickRoomTrack()).
-   * Index 1 is kept in reserve for a future use that wants a second calm track.
+   * The main menu's one and only track — nothing else in the run ever plays it. Started on
+   * the title screen's first touch, before any run exists.
    */
-  openingTracks: [
-    { bpm: 60, url: "audio/60bpm_1.mp3" },
-    { bpm: 60, url: "audio/60bpm_2.mp3" },
-  ],
+  mainMenuTrack: { bpm: 60, url: "audio/main_menu.mp3" },
 
   /** Treasure, shop, altar and rest rooms: no fight, a decision to make. */
   pedestalTrack: { bpm: 10, url: "audio/10bpm_1.mp3" },
 
-  /** Elite rooms. */
-  eliteTrack: { bpm: 70, url: "audio/70bpm_1.mp3" },
+  /** Elite rooms draw one of these at random, each time — the same variety pool combat rooms use. */
+  eliteTracks: [
+    { bpm: 70, url: "audio/70bpm_1.mp3" },
+    { bpm: 100, url: "audio/100bpm_ic.mp3" },
+    { bpm: 190, url: "audio/190bpm_gr.mp3" },
+    { bpm: 190, url: "audio/190bpm_pr.mp3" },
+    { bpm: 190, url: "audio/190bpm_pr2.mp3" },
+  ],
 
   /** Every boss room, on every floor. The tempo jump is the announcement. */
   bossTrack: { bpm: 200, url: "audio/200bpm_boss.mp3" },
 
-  /** Regular combat rooms draw one of these at random, each time. */
+  /** Regular combat rooms draw one of these at random, each time — the run's opening room included. */
   combatTracks: [
     { bpm: 100, url: "audio/100bpm_1.mp3" },
     { bpm: 170, url: "audio/170bpm_2.mp3" },
     { bpm: 170, url: "audio/170bpm_1.mp3" },
     { bpm: 170, url: "audio/170bpm_3.mp3" },
+    { bpm: 100, url: "audio/100bpm_ic.mp3" },
+    { bpm: 190, url: "audio/190bpm_gr.mp3" },
+    { bpm: 190, url: "audio/190bpm_pr.mp3" },
+    { bpm: 190, url: "audio/190bpm_pr2.mp3" },
   ],
 };
 
@@ -85,6 +92,14 @@ export const COLORS = {
   wall: "#1d2839",
   ally: "#4de2ff",
   allyGlow: "rgba(77, 226, 255, 0.35)",
+  /**
+   * The player's own ship only — a loud, saturated yellow distinct from every ally-cyan
+   * thing (the cruiser, clones, the player's own shots), from the amber gold coin, and from
+   * every enemy hue, so the one shape that actually matters is unmistakable at a glance in
+   * a crowded fight.
+   */
+  player: "#faff33",
+  playerGlow: "rgba(250, 255, 51, 0.4)",
   hostile: "#ff6b3d",
   hostileGlow: "rgba(255, 107, 61, 0.35)",
   /**

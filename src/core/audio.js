@@ -340,7 +340,81 @@ export const sfx = {
       setTimeout(() => tone({ type: "sawtooth", freq, duration: 0.5, gain: 0.18 }), i * 160);
     });
   },
+  // The room-clear jump: a fast rising sweep for the starjump launch, then a low suction pull
+  // as the black hole closes over it, both with a real reverb tail so the moment fills the
+  // space the same way the boss and finisher sounds do.
+  warp: () => {
+    tone({ type: "sawtooth", freq: 260, freqTo: 2200, duration: 0.5, attack: 0.02, gain: 0.16, reverbAmount: 0.55 });
+    tone({ type: "square", freq: 180, freqTo: 1400, duration: 0.4, attack: 0.01, gain: 0.1, reverbAmount: 0.5 });
+    setTimeout(
+      () => noise({ duration: 0.45, gain: 0.22, cutoff: 1600, sweepTo: 60, reverbAmount: 0.8 }),
+      120,
+    );
+  },
 };
+
+/* ------------------------------------------------------------------ *
+ * The mothership's own ambient hum
+ * ------------------------------------------------------------------ */
+
+/**
+ * The one looping (rather than one-shot) sound in the game: a low sci-fi wail that plays for
+ * as long as at least one mothership is alive in the room, so its presence is heard as well as
+ * seen. A slow LFO sweeps the oscillator's own pitch up and down, which is what reads as a
+ * siren rather than a flat drone.
+ * @type {{osc:OscillatorNode, lfo:OscillatorNode, gain:GainNode}|null}
+ */
+let mothershipHum = null;
+
+/**
+ * Starts or stops the hum to match whether a mothership is currently present. Safe to call
+ * every frame — it only does work on an actual change of state.
+ * @param {boolean} present
+ */
+export function setMothershipPresence(present) {
+  if (!ctx || !sfxBus) return;
+  if (present && !mothershipHum) {
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(170, now);
+
+      const lfo = ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = 0.3;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 55;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.045, now + 0.8);
+
+      osc.connect(gain);
+      gain.connect(sfxBus);
+      osc.start(now);
+      lfo.start(now);
+      mothershipHum = { osc, lfo, gain };
+    } catch {
+      // A failed sound must never interrupt a frame.
+    }
+  } else if (!present && mothershipHum) {
+    const hum = mothershipHum;
+    mothershipHum = null;
+    try {
+      const now = ctx.currentTime;
+      hum.gain.gain.cancelScheduledValues(now);
+      hum.gain.gain.setValueAtTime(hum.gain.gain.value, now);
+      hum.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+      hum.osc.stop(now + 0.45);
+      hum.lfo.stop(now + 0.45);
+    } catch {
+      // Ignored on purpose.
+    }
+  }
+}
 
 /* ------------------------------------------------------------------ *
  * The soundtrack
@@ -634,6 +708,55 @@ export function updateMusic(dt, floorIndex, bossFight, random) {
     duration: beat * 1.6,
     gain: bossFight ? 0.09 : 0.06,
     bus: musicBus,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * The announcer
+ * ------------------------------------------------------------------ */
+
+/**
+ * Short pre-recorded voice lines ("ROUND 1, FIGHT!", "BOSS FIGHT!"), played once on entering
+ * a room. A real file, unlike everything above — a recorded voice is not something worth
+ * synthesising. Cached per URL rather than recreated every call, same reasoning as the
+ * soundtrack elements: a fresh `Audio` object for something this frequent (every room) would
+ * be wasteful and would drop the gesture-unlock state a first-touch-created element already
+ * carries. Independent of the music mixer, gated on the sound effects toggle instead, since
+ * it reads as a cue, not a track.
+ * @type {Map<string, HTMLAudioElement>}
+ */
+const voiceClips = new Map();
+
+/** Every voice clip's default level, before any per-call override. */
+const VOICE_VOLUME = 0.85;
+/** The boss's own spoken lines (battle chatter and its death cry) — 15% quieter than every
+ *  other voice clip, including the announcer's own "BOSS FIGHT" intro line. */
+export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
+
+/**
+ * @param {string} url
+ * @param {() => void} [onEnded] called once the line actually finishes playing — the caller
+ *   uses this to hold the music back until the announcer has had the room to itself, rather
+ *   than guessing at a fixed delay that would drift out of sync with a longer or shorter line.
+ * @param {number} [volume] overrides the default level for this one clip, 0..1.
+ */
+export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
+  if (!enabled.sound) {
+    onEnded?.();
+    return;
+  }
+  let el = voiceClips.get(url);
+  if (!el) {
+    el = new Audio(url);
+    voiceClips.set(url, el);
+  }
+  el.volume = volume;
+  if (onEnded) el.onended = onEnded;
+  el.currentTime = 0;
+  el.play().catch(() => {
+    // Not available yet (no gesture, or the file failed to load) — the caller still needs
+    // to know not to wait forever for a line that was never actually going to play.
+    onEnded?.();
   });
 }
 

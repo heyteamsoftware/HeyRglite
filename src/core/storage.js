@@ -139,6 +139,22 @@ export function saveGame(data) {
   writeTimer = window.setTimeout(flushSave, 250);
 }
 
+/**
+ * Wipes all saved progress back to a fresh save, immediately (not debounced) — this is a
+ * deliberate, one-shot action, not a routine state change worth batching with the next one.
+ */
+export async function resetSaveData() {
+  pending = null;
+  clearTimeout(writeTimer);
+  const payload = JSON.stringify({ version: SAVE_VERSION, data: defaultSave() });
+  try {
+    const store = await getBackend();
+    await store.set(KEY, payload);
+  } catch {
+    // Nothing more to do; the caller reloads regardless.
+  }
+}
+
 /** Writes immediately. Used when the app is being backgrounded. */
 export async function flushSave() {
   if (!pending) return;

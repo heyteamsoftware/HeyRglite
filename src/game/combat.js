@@ -19,7 +19,8 @@ import {
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
 import { damageBoss, BOSSES } from "./bosses.js";
-import { destroyPickupsInRadius } from "./pickups.js";
+import { destroyPickupsInRadius, dropPickup } from "./pickups.js";
+import { asteroids, hitAsteroid } from "./asteroids.js";
 
 /**
  * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
@@ -36,21 +37,31 @@ import { destroyPickupsInRadius } from "./pickups.js";
  * @param {number} damage
  * @param {boolean} crit
  * @param {number} [targetDistance] how far the aimed target is, for convergence
+ * @param {boolean} [unlimitedRange] the boss carve-out: its shots must actually reach it even
+ *   when it is standing farther off than the player's own weapon range stat allows, or the
+ *   player visibly fires while every shot expires short of the target it was aimed at.
  */
-function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0) {
+function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimitedRange = false) {
   const s = player.stats;
   const baseAngle = Math.atan2(aimY, aimX);
-  const life = s.range / s.projectileSpeed;
+  const life = unlimitedRange
+    ? Math.max(s.range, targetDistance + 60) / s.projectileSpeed
+    : s.range / s.projectileSpeed;
   const color = crit ? "#ffffff" : COLORS.ally;
   const radius = crit ? s.projectileSize * 1.5 : s.projectileSize;
+
+  // Shots leave from a point out in front of the body, along their own firing direction —
+  // matching the turret drawn there — rather than from the player's dead centre, which used
+  // to make every bullet look like it appeared out of nowhere.
+  const muzzle = s.size * 1.35;
 
   /**
    * @param {number} angle direction of travel
    * @param {number} [offset] lateral displacement of the muzzle, perpendicular to `angle`
    */
   const shoot = (angle, offset = 0) => {
-    const px = player.x + Math.cos(angle + Math.PI / 2) * offset;
-    const py = player.y + Math.sin(angle + Math.PI / 2) * offset;
+    const px = player.x + Math.cos(angle) * muzzle + Math.cos(angle + Math.PI / 2) * offset;
+    const py = player.y + Math.sin(angle) * muzzle + Math.sin(angle + Math.PI / 2) * offset;
     const shot = fire(
       playerShots,
       px,
@@ -113,7 +124,7 @@ export function updateAutoFire(run, dt) {
     const echo = weapon.echoes[i];
     echo.delay -= dt;
     if (echo.delay > 0) continue;
-    fireVolley(player, echo.aimX, echo.aimY, echo.damage, false, echo.distance);
+    fireVolley(player, echo.aimX, echo.aimY, echo.damage, false, echo.distance, echo.unlimited);
     weapon.echoes.splice(i, 1);
   }
 
@@ -128,6 +139,8 @@ export function updateAutoFire(run, dt) {
   const distance = Math.hypot(dx, dy) || 1;
   const aimX = dx / distance;
   const aimY = dy / distance;
+  player.aimX = aimX;
+  player.aimY = aimY;
 
   weapon.cooldown = 1 / s.fireRate;
 
@@ -135,15 +148,22 @@ export function updateAutoFire(run, dt) {
   const multiplier = damageMultiplier(player, target.entity, distance, enemies.count);
   const damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
 
-  fireVolley(player, aimX, aimY, damage, crit, distance);
+  fireVolley(player, aimX, aimY, damage, crit, distance, target.unlimited);
 
   // Burst: extra volleys queued as very short echoes at full damage.
   for (let i = 0; i < s.burst; i++) {
-    weapon.echoes.push({ delay: 0.08 * (i + 1), aimX, aimY, damage, distance });
+    weapon.echoes.push({ delay: 0.08 * (i + 1), aimX, aimY, damage, distance, unlimited: target.unlimited });
   }
   // Echo: a delayed repeat at reduced damage.
   for (let i = 0; i < s.echo; i++) {
-    weapon.echoes.push({ delay: 0.22 * (i + 1), aimX, aimY, damage: damage * 0.5, distance });
+    weapon.echoes.push({
+      delay: 0.22 * (i + 1),
+      aimX,
+      aimY,
+      damage: damage * 0.5,
+      distance,
+      unlimited: target.unlimited,
+    });
   }
 
   emit(EVENTS.SHOOT, { run, aimX, aimY, damage });
@@ -156,7 +176,7 @@ export function updateAutoFire(run, dt) {
  * Forgetting that is what made boss rooms unclearable: the player simply never fired.
  * @param {import('./run.js').Run} run
  * @param {number} x @param {number} y @param {number} range
- * @returns {{x:number, y:number, entity:{health:number, maxHealth:number}|null}|null}
+ * @returns {{x:number, y:number, entity:{health:number, maxHealth:number}|null, unlimited:boolean}|null}
  */
 function findTarget(run, x, y, range) {
   const index = findNearestEnemy(x, y, range);
@@ -168,7 +188,7 @@ function findTarget(run, x, y, range) {
     // Living parts are the real targets while any remain, since the body cannot be hurt.
     const living = boss.parts.filter((part) => part.alive);
     if (living.length > 0) {
-      /** @type {{x:number,y:number,entity:any}|null} */
+      /** @type {{x:number,y:number,entity:any,unlimited:boolean}|null} */
       let bestPart = null;
       for (const part of living) {
         const px = boss.x + part.ox;
@@ -176,18 +196,18 @@ function findTarget(run, x, y, range) {
         const distSq = (px - x) ** 2 + (py - y) ** 2;
         if (distSq < bestSq) {
           bestSq = distSq;
-          bestPart = { x: px, y: py, entity: part };
+          bestPart = { x: px, y: py, entity: part, unlimited: true };
         }
       }
       if (bestPart) return bestPart;
     } else {
       const distSq = (boss.x - x) ** 2 + (boss.y - y) ** 2;
       // A boss is always worth shooting, even beyond nominal range: it is the whole room.
-      if (distSq < bestSq) return { x: boss.x, y: boss.y, entity: boss };
+      if (distSq < bestSq) return { x: boss.x, y: boss.y, entity: boss, unlimited: true };
     }
   }
 
-  return best ? { x: best.x, y: best.y, entity: best } : null;
+  return best ? { x: best.x, y: best.y, entity: best, unlimited: false } : null;
 }
 
 /**
@@ -345,6 +365,9 @@ function resolvePlayerShots(run) {
       if (factor < 1) run.effects?.spark?.(shot.x, shot.y);
       if (justDied) {
         emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius });
+        // A boss always leaves a big heal orb behind — scaled off the player's own max
+        // health rather than a flat number, so it stays meaningful at any point in a run.
+        dropPickup("heal", boss.x, boss.y, run.player.stats.maxHealth * 0.35, run.rng.next);
       }
 
       if (run.player.stats.lifesteal > 0) {
@@ -360,7 +383,28 @@ function resolvePlayerShots(run) {
       }
     }
 
-    for (let e = 0; e < enemies.count; e++) {
+    if (!consumed) {
+      for (let a = 0; a < asteroids.count; a++) {
+        const asteroid = asteroids.items[a];
+        const reach = asteroid.radius + shot.radius;
+        const distSq = pointSegmentDistanceSq(
+          asteroid.x,
+          asteroid.y,
+          shot.prevX,
+          shot.prevY,
+          shot.x,
+          shot.y,
+        );
+        if (distSq > reach * reach) continue;
+
+        hitAsteroid(a, run.rng);
+        if (shot.pierce > 0) shot.pierce--;
+        else consumed = true;
+        break;
+      }
+    }
+
+    for (let e = 0; e < enemies.count && !consumed; e++) {
       const enemy = enemies.items[e];
       const reach = enemy.size + shot.radius;
       // Swept against the whole step, not just where the shot ended up.

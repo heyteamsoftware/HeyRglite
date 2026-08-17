@@ -84,8 +84,10 @@ export function showLanguageScreen(onPick) {
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
  * @param {{cores:number, bestFloor:number, wins:number}} progress
- * @param {{ onPlay: () => void, onLab: () => void, onClasses: () => void,
- *   onCodex: () => void, onSettings: () => void }} actions
+ * @param {{ onPlay: () => void, onTutorial: () => void, onLab: () => void,
+ *   onClasses: () => void, onCodex: () => void, onSettings: () => void,
+ *   onTestScreens?: () => void }} actions dev builds only: onTestScreens is absent in a
+ *   production build, and its button is left out entirely rather than shown disabled
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
  *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} [testTools]
  *   optional floor/boss jump so every floor and boss can be reached directly instead of
@@ -98,27 +100,25 @@ export function showMenuScreen(progress, actions, testTools) {
   const title = document.createElement("h1");
   title.textContent = t("title");
 
-  const tagline = document.createElement("p");
-  tagline.textContent = `${t("tutorialMove")}. ${t("tutorialAuto")}.`;
-
   const status = document.createElement("p");
   status.className = "menu-status";
   status.textContent =
-    `${t("cores")}: ${progress.cores}` +
-    (progress.bestFloor > 0 ? `   ${t("reached")}: ${progress.bestFloor}` : "") +
+    (progress.bestFloor > 0 ? `${t("reached")}: ${progress.bestFloor}` : "") +
     (progress.wins > 0 ? `   ${t("victory")}: ${progress.wins}` : "");
 
-  screen.append(title, tagline, status, button(t("play"), actions.onPlay));
+  screen.append(title, status, button(t("play"), actions.onPlay));
 
   if (testTools) screen.append(floorPicker(testTools));
 
   screen.append(
+    button(t("tutorial"), actions.onTutorial),
     button(t("lab"), actions.onLab),
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
     button(t("settings"), actions.onSettings),
-    versionTag(),
   );
+  if (actions.onTestScreens) screen.append(button(t("testScreens"), actions.onTestScreens));
+  screen.append(versionTag());
   present(screen);
 }
 

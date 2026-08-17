@@ -30,7 +30,7 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal' | 'ability'
+ * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -113,6 +113,8 @@ function collect(run, p) {
     // Reaching for the orb is the moment; what it grants is decided by whoever is
     // listening for this event, not by the pickup system itself.
     emit(EVENTS.ABILITY_ORB, {});
+  } else if (p.kind === "allyCall") {
+    emit(EVENTS.ALLY_CALL, {});
   }
   emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });
 }
@@ -220,19 +222,22 @@ export function destroyPickupsInRadius(x, y, radius) {
  * @param {number} floorIndex
  * @returns {Pedestal[]}
  */
+/** Gold price of either treasure-room pedestal — taking one always costs, whichever is picked. */
+const TREASURE_PRICE = 40;
+
 export function createPedestals(type, rng, floorIndex) {
   const midY = arena.top + arena.height * 0.42;
   /** @param {number} slot @param {number} of */
   const spread = (slot, of) => arena.left + arena.width * ((slot + 1) / (of + 1));
 
+  // Treasure and rest are the same room: an ability pedestal and a healing pedestal side by
+  // side. Taking either one locks the other — see pedestalAvailable()'s exclusivity check in
+  // run.js — so it plays as one visit and one choice, not two rooms for the same decision.
   if (type === "treasure") {
     return [
-      pedestal("ability", spread(0, 1), midY, { label: "TESORO" }),
+      pedestal("ability", spread(0, 2), midY, { label: "TESORO", cost: TREASURE_PRICE }),
+      pedestal("heal", spread(1, 2), midY, { label: "DESCANSO", cost: TREASURE_PRICE }),
     ];
-  }
-
-  if (type === "rest") {
-    return [pedestal("heal", spread(0, 1), midY, { label: "DESCANSO" })];
   }
 
   if (type === "altar") {

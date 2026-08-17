@@ -68,4 +68,16 @@ export const EVENTS = {
   BOSS_DEATH: "onBossDeath",
   /** A pickup destroyed without being collected — eaten by an enemy, or caught in a blast. */
   PICKUP_DESTROYED: "onPickupDestroyed",
+  /** A mothership (mini, full or élite) has died — the cue for its triple detonation. */
+  MOTHERSHIP_DEATH: "onMothershipDeath",
+  /** The room-clear transition just started: the starjump-into-the-black-hole cue. */
+  ROOM_TRANSITION: "onRoomTransition",
+  /** The ally cruiser has been shot down — its own big detonation, distinct from a departure. */
+  CRUISER_DEATH: "onCruiserDeath",
+  /** The blue orb an asteroid rarely drops has been collected — calls in the ally squad. */
+  ALLY_CALL: "onAllyCall",
+  /** The ally squad has flown in and stopped, about to speak and then bomb. */
+  ALLY_SQUAD_ARRIVE: "onAllySquadArrive",
+  /** The ally squad's bombing run — the moment to clear the screen. */
+  ALLY_SQUAD_BOMB: "onAllySquadBomb",
 };

@@ -8,14 +8,14 @@
 import { createViewport, viewport } from "./core/viewport.js";
 import { createLoop } from "./core/loop.js";
 import { bindInput, release, onTap } from "./core/input.js";
-import { loadSave, saveGame, flushSave } from "./core/storage.js";
+import { loadSave, saveGame, flushSave, resetSaveData } from "./core/storage.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
-import { createRun, updateRun, chooseAbility, rerollChoices } from "./game/run.js";
+import { createRun, updateRun, chooseAbility, rerollChoices, enterTutorial } from "./game/run.js";
 import { FLOOR_COUNT } from "./game/floor.js";
-import { ABILITIES_BY_ID } from "./data/abilities.js";
-import { renderScene } from "./render/scene.js";
+import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
+import { renderScene, drawRoomAnnouncement } from "./render/scene.js";
 import { renderHud, isPauseButtonHit } from "./render/hud.js";
 import {
   initAudio,
@@ -29,7 +29,11 @@ import {
   trackPosition,
   pollKick,
   pauseTrack,
+  playVoice,
+  BOSS_VOICE_VOLUME,
+  setMothershipPresence,
 } from "./core/audio.js";
+import { enemies } from "./game/enemies.js";
 import { MUSIC } from "./data/balance.js";
 import { setBpm, reportKick } from "./core/rhythm.js";
 import {
@@ -62,6 +66,7 @@ import {
   buildClassScreen,
   buildCodexScreen,
   buildSettingsScreen,
+  buildTestScreen,
 } from "./ui/menus.js";
 import { CLASSES } from "./data/meta.js";
 import { bindBackButton, acquireWakeLock, releaseWakeLock } from "./core/platform.js";
@@ -101,7 +106,7 @@ async function boot() {
   // Browsers and the Android WebView both refuse to start audio before a gesture, so the
   // context is created on the player's very first touch and never before.
   // The menu's track starts loading immediately, but can only begin playing after a gesture.
-  preloadTrack(MUSIC.openingTracks[0].url);
+  preloadTrack(MUSIC.mainMenuTrack.url);
 
   const unlockAudio = () => {
     initAudio();
@@ -109,7 +114,7 @@ async function boot() {
     markUserGesture();
     // From the very first touch on the title screen. Once a run starts, syncMusicToRoom()
     // takes over and switches to whatever track that run's opening room actually drew.
-    applyTrack(MUSIC.openingTracks[0]);
+    applyTrack(MUSIC.mainMenuTrack);
   };
   canvas.addEventListener("pointerdown", unlockAudio, { once: true });
   document.addEventListener("click", unlockAudio, { once: true });
@@ -171,29 +176,54 @@ function enterMenu() {
   mode = "menu";
   run = null;
   releaseWakeLock();
+  // main_menu.mp3 belongs to the menu alone — coming back here (death, quitting mid-run)
+  // always returns to it, whatever the last room happened to be playing.
+  applyTrack(MUSIC.mainMenuTrack);
+  // Every test-only entry point — the floor/boss jump and the "PROBAR PANTALLAS" screen —
+  // is dev-build only from here down. Vite strips this whole branch out of a production
+  // build, so a beta or store release never shows either one.
+  const testTools = import.meta.env.DEV
+    ? {
+        floorCount: FLOOR_COUNT,
+        selectedFloor: testFloor,
+        bossMode: testBossMode,
+        onSelectFloor: (/** @type {number} */ floor) => {
+          testFloor = floor;
+          enterMenu();
+        },
+        onToggleBoss: () => {
+          testBossMode = !testBossMode;
+          enterMenu();
+        },
+      }
+    : undefined;
+
   showMenuScreen(
     { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins },
     {
-      onPlay: startRun,
+      // Wrapped rather than passed directly: button() hands the click event through as the
+      // first argument, which startRun() would otherwise misread as its options object.
+      onPlay: () => startRun(),
+      onTutorial: () => startRun({ tutorial: true }),
       onLab: () => openPanel(buildLabScreen),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
       onSettings: () => openPanel(buildSettingsScreen),
+      onTestScreens: import.meta.env.DEV
+        ? () =>
+            showBuiltScreen(
+              buildTestScreen({
+                onBack: enterMenu,
+                onStartRoom: (forceRoomType, forceRoomVariant) =>
+                  startRun({ forceRoomType, forceRoomVariant, startFloor: 1, grantRandomAbilities: 6 }),
+                onStartBoss: (floor) =>
+                  startRun({ startFloor: floor, startAtBoss: true, grantRandomAbilities: 6 }),
+              }),
+            )
+        : undefined,
     },
-    {
-      floorCount: FLOOR_COUNT,
-      selectedFloor: testFloor,
-      bossMode: testBossMode,
-      onSelectFloor: (floor) => {
-        testFloor = floor;
-        enterMenu();
-      },
-      onToggleBoss: () => {
-        testBossMode = !testBossMode;
-        enterMenu();
-      },
-    },
+    testTools,
   );
 }
 
@@ -211,8 +241,107 @@ function openPanel(builder) {
         applySettings();
         setLanguage(save.language ?? "es");
       },
+      onReset: async () => {
+        // A full wipe back to a fresh save. Reloading is the simplest way to get every
+        // in-memory module — save, stats, unlocked classes, the lot — back to a consistent
+        // zero state, rather than manually resetting each one by hand.
+        await resetSaveData();
+        location.reload();
+      },
     }),
   );
+}
+
+/**
+ * A plain combat room's round number matches its position within the current floor, 1-based
+ * and reset every floor — room 1 of floor 2 says "round 1" again, exactly like room 1 of
+ * floor 1 did, not a running count across the whole run.
+ */
+const ROUND_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/round${n}.mp3`);
+
+/** Boss battle chatter: one random line every so often while the fight is actually live. */
+const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/boss_line${n}.mp3`);
+const BOSS_LINE_INTERVAL_MIN = 9;
+const BOSS_LINE_INTERVAL_SPREAD = 7;
+let bossLineTimer = BOSS_LINE_INTERVAL_MIN;
+
+/** The on-screen banner text for a room worth calling out — never shown for a plain combat room. */
+const ANNOUNCE_LABELS = {
+  boss: "JEFE",
+  elite: "ELITE",
+};
+
+/**
+ * The fight announcer: one voice line on entering a room worth calling out, plus a banner
+ * text for the rooms distinctive enough to earn one (never a plain combat room, whose round
+ * number is heard, not read). Silent for treasure, shop, rest and altar rooms.
+ * @param {import('./game/room.js').Room|null} room
+ * @param {number} time current run time, so the banner knows when it started
+ */
+function announceRoom(room, time) {
+  if (!room || room.state !== "fighting") return;
+
+  let clip = "";
+  if (room.type === "boss") {
+    clip = "audio/vo/boss_fight.mp3";
+    triggerAnnounceText(ANNOUNCE_LABELS.boss, time);
+  } else if (room.type === "elite") {
+    clip = "audio/vo/elite_combat.mp3";
+    triggerAnnounceText(ANNOUNCE_LABELS.elite, time);
+  } else if (room.rescue) {
+    clip = "audio/vo/proteger_aliados.mp3";
+    triggerAnnounceText("RESCATA AL CRUCERO", time);
+  } else if (room.special) {
+    clip = "audio/vo/special_combat.mp3";
+    triggerAnnounceText("COMBATE ESPECIAL", time);
+  } else if (room.type === "combat") {
+    clip = ROUND_CLIPS[Math.min(room.roomIndex, ROUND_CLIPS.length - 1)];
+    triggerAnnounceText(`ROUND ${room.roomIndex + 1}`, time);
+  }
+  if (!clip) return;
+
+  // Held until the callback fires — see the music-gating check in update() — so the line
+  // always gets the room to itself, whatever its actual length turns out to be.
+  voiceSilenced = true;
+  const isRescue = room.rescue;
+  playVoice(clip, () => {
+    // The cruiser's own distress call, chained right after the room's own intro line rather
+    // than played over it — "protege al crucero" first, then the crucero's own "we need
+    // help", not both talking at once.
+    if (isRescue) {
+      playVoice("audio/vo/cruiser_help.mp3", () => {
+        voiceSilenced = false;
+      });
+    } else {
+      voiceSilenced = false;
+    }
+  });
+}
+
+/** The banner's own state: what it says and when it started. Empty label means "not showing". */
+let announceLabel = "";
+let announceStart = 0;
+
+/** @param {string} label @param {number} time */
+function triggerAnnounceText(label, time) {
+  announceLabel = label;
+  announceStart = time;
+}
+
+/**
+ * Hands out a number of distinct random abilities immediately, for the test menu — a fresh
+ * empty kit is not what someone jumping straight to floor 4's treasure room wants to see.
+ * Real randomness rather than the run's own seeded rng: this only ever runs from a menu
+ * button, never inside the deterministic simulation.
+ * @param {import('./game/run.js').Run} run @param {number} count
+ */
+function grantRandomTestAbilities(run, count) {
+  const pool = ABILITIES.slice();
+  for (let i = 0; i < count && pool.length > 0; i++) {
+    const index = Math.floor(Math.random() * pool.length);
+    chooseAbility(run, pool[index].id);
+    pool.splice(index, 1);
+  }
 }
 
 /** Pushes saved settings into every subsystem that cares. */
@@ -222,18 +351,41 @@ function applySettings() {
   setHaptics(save.settings.vibration);
 }
 
-function startRun() {
+/**
+ * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
+ *   startFloor?: number, startAtBoss?: boolean, grantRandomAbilities?: number }} [options]
+ */
+function startRun(options = {}) {
+  const {
+    tutorial = false,
+    forceRoomType = "",
+    forceRoomVariant = "",
+    startFloor = testFloor,
+    startAtBoss = testBossMode,
+    grantRandomAbilities = 0,
+  } = options;
+
   clearScreen();
   updateArena();
   clearEffects();
   resetMusic();
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
-  const forcedRoom = import.meta.env.DEV
+  const devRoom = import.meta.env.DEV
     ? new URLSearchParams(location.search).get("room") ?? ""
     : "";
 
-  run = createRun(undefined, save.metaLevels, save.selectedClass, forcedRoom, testFloor, testBossMode);
+  run = createRun(
+    undefined,
+    save.metaLevels,
+    save.selectedClass,
+    forceRoomType || devRoom,
+    startFloor,
+    startAtBoss,
+    forceRoomVariant,
+  );
+  if (tutorial) enterTutorial(run);
+  if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
   mode = "playing";
   lastBossPhase = 0;
   musicSilenceTimer = 0;
@@ -251,12 +403,19 @@ function startRun() {
     roomSilenced = true;
     pauseTrack();
   });
-  on(EVENTS.ENTER_ROOM, () => {
+  on(EVENTS.ENTER_ROOM, ({ room }) => {
     roomSilenced = false;
+    // The tutorial keeps its own calm menu track going; the fight announcer would fight it.
+    if (run && !run.tutorial) announceRoom(room, run.time);
   });
   attachFeedback(run);
   // Lets the beat clock phase-lock to the real music. Absent in the simulator by design.
   run.audioPosition = trackPosition;
+
+  // createRun() already entered the opening room before the ENTER_ROOM listener above
+  // existed to hear it — so room 1-1 (or the tutorial's own room) gets its announcement here,
+  // explicitly, the one time the event itself arrives too early to catch.
+  if (!run.tutorial) announceRoom(run.room, run.time);
 
   save.stats.runs++;
   saveGame(save);
@@ -329,6 +488,7 @@ function onDeath(payload) {
   if (!run) return;
   mode = "dead";
   release();
+  setMothershipPresence(false);
 
   // Cores are the meta currency: earned for depth reached and for the run's kills, and
   // always kept, which is what makes a failed run still worth something.
@@ -389,6 +549,8 @@ const FLOOR_CLEAR_SILENCE = 1.1;
 let musicSilenceTimer = 0;
 /** True from a room's last kill until the player walks into the next room. Music stays off. */
 let roomSilenced = false;
+/** True while the announcer's own line is still playing. Music stays off until it ends. */
+let voiceSilenced = false;
 
 /**
  * Switches to a track and tells the beat clock its tempo.
@@ -399,11 +561,13 @@ let roomSilenced = false;
  * @param {{bpm:number, url:string}} wanted
  */
 function applyTrack(wanted) {
+  // mainMenuTrack is deliberately left out here: it belongs to the main menu alone, so a
+  // missing in-game track must never fall back to it. The menu's own call still reaches it
+  // fine, since `wanted` is always tried first regardless of what's in this list.
   const allTracks = [
-    ...MUSIC.openingTracks,
     MUSIC.pedestalTrack,
-    MUSIC.eliteTrack,
     MUSIC.bossTrack,
+    ...MUSIC.eliteTracks,
     ...MUSIC.combatTracks,
   ];
   const candidates = [
@@ -445,13 +609,25 @@ function update(dt) {
 
   updateRun(run, dt);
 
+  // The one looping sound in the game: on for as long as any mothership is alive in the
+  // room, off the instant the last one is gone.
+  let mothershipPresent = false;
+  for (let i = 0; i < enemies.count; i++) {
+    if (enemies.items[i].behavior === "mothership") {
+      mothershipPresent = true;
+      break;
+    }
+  }
+  setMothershipPresence(mothershipPresent);
+
   const boss = run.room?.boss;
-  // Two independent reasons music can be held off: a cleared floor gets a fixed beat of
-  // silence before its next track picks up, and a cleared room stays quiet — no fixed
-  // duration, just quiet — until the player actually walks into the next one. Both the real
-  // soundtrack and the procedural fallback are held off while either is active.
+  // Three independent reasons music can be held off: a cleared floor gets a fixed beat of
+  // silence before its next track picks up, a cleared room stays quiet — no fixed duration,
+  // just quiet — until the player actually walks into the next one, and the announcer's own
+  // line gets the room to itself, music picking up only once it has actually finished. All
+  // three hold off both the real soundtrack and the procedural fallback.
   if (musicSilenceTimer > 0) musicSilenceTimer -= dt;
-  if (musicSilenceTimer <= 0 && !roomSilenced) {
+  if (musicSilenceTimer <= 0 && !roomSilenced && !voiceSilenced) {
     // Cheap to call every step: it only does work when the wanted track actually changes.
     syncMusicToRoom(run);
     updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
@@ -465,9 +641,42 @@ function update(dt) {
     lastBossPhase = 0;
   }
 
+  // Occasional battle chatter, once the boss is actually fighting — never during its own
+  // 3-2-1 intro, and never overlapping the room-intro announcer line.
+  if (boss && !boss.dead && run.room && run.room.bossIntroTime <= 0 && !voiceSilenced) {
+    bossLineTimer -= dt;
+    if (bossLineTimer <= 0) {
+      bossLineTimer = BOSS_LINE_INTERVAL_MIN + Math.random() * BOSS_LINE_INTERVAL_SPREAD;
+      playVoice(
+        BOSS_LINE_CLIPS[Math.floor(Math.random() * BOSS_LINE_CLIPS.length)],
+        undefined,
+        BOSS_VOICE_VOLUME,
+      );
+    }
+  } else if (!boss || boss.dead) {
+    bossLineTimer = BOSS_LINE_INTERVAL_MIN;
+  }
+
   // The run raises this itself on a room clear; the interface reacts to it rather than
   // deciding when a reward happens.
   if (run.awaitingChoice) presentChoice();
+}
+
+/**
+ * The tutorial's own on-screen instructions, one step at a time — null outside the tutorial,
+ * so the caller falls back to the ordinary first-run hint instead.
+ * @param {import('./game/run.js').Run} run
+ * @returns {string|null}
+ */
+function tutorialHint(run) {
+  const s = run.tutorialState;
+  if (!run.tutorial || !s) return null;
+  if (s.phase === "move") return t("tutorialMove");
+  // Stays up for the whole first kill — long enough to actually read while the first enemy
+  // is still alive — and clears the instant it dies, rather than on a fixed timer.
+  if (s.phase === "kill" && s.kills === 0) return t("tutorialAuto");
+  if (s.phase === "collect") return t("tutorialPickup");
+  return "";
 }
 
 /** @param {number} alpha */
@@ -477,7 +686,7 @@ function render(alpha) {
   if (run && mode !== "menu" && mode !== "language") {
     // Frozen states render the settled position rather than an interpolated one.
     const frozen = mode !== "playing";
-    const hint = run.time < 6 ? t("tutorialMove") : run.time < 12 ? t("tutorialAuto") : "";
+    const hint = tutorialHint(run) ?? (run.time < 6 ? t("tutorialMove") : run.time < 12 ? t("tutorialAuto") : "");
 
     beginShake(ctx);
     renderScene(run, frozen ? 1 : alpha, hint);
@@ -489,6 +698,9 @@ function render(alpha) {
     // covers the canvas with a DOM screen, so it would be inert chrome underneath one.
     drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
     renderHud(run, mode === "playing");
+    // Outside the shake and the HUD both — this is announcing the room, not part of the
+    // fight itself.
+    if (announceLabel) drawRoomAnnouncement(ctx, announceLabel, run.time - announceStart);
   } else {
     // Menus own the screen; keep the canvas clean behind them.
     ctx.fillStyle = "#05060a";

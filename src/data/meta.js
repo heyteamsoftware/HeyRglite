@@ -20,21 +20,21 @@
 
 /** @type {MetaUpgrade[]} */
 export const META_UPGRADES = [
-  { id: "vitality", name: "Vitalidad", desc: "+5% de vida máxima por nivel", levels: 5, baseCost: 30, costStep: 25 },
+  { id: "vitality", name: "Vitalidad", desc: "+5% de vida maxima por nivel", levels: 5, baseCost: 30, costStep: 25 },
   { id: "power", name: "Potencia", desc: "+4% de daño por nivel", levels: 5, baseCost: 35, costStep: 30 },
   { id: "cadence", name: "Cadencia", desc: "+3% de cadencia por nivel", levels: 5, baseCost: 35, costStep: 30 },
   { id: "agility", name: "Agilidad", desc: "+2% de velocidad por nivel", levels: 5, baseCost: 25, costStep: 20 },
-  { id: "armor", name: "Armadura", desc: "+2% de reducción de daño por nivel", levels: 5, baseCost: 40, costStep: 35 },
-  { id: "regeneration", name: "Regeneración", desc: "+0,2 de vida por segundo y nivel", levels: 5, baseCost: 45, costStep: 40 },
+  { id: "armor", name: "Armadura", desc: "+2% de reduccion de daño por nivel", levels: 5, baseCost: 40, costStep: 35 },
+  { id: "regeneration", name: "Regeneracion", desc: "+0,2 de vida por segundo y nivel", levels: 5, baseCost: 45, costStep: 40 },
   { id: "fortune", name: "Fortuna", desc: "+8% de oro por nivel", levels: 5, baseCost: 25, costStep: 20 },
   { id: "luck", name: "Suerte", desc: "+6% de rareza por nivel", levels: 5, baseCost: 50, costStep: 45 },
   { id: "pocket", name: "Bolsillo", desc: "+15 de oro inicial por nivel", levels: 5, baseCost: 20, costStep: 18 },
-  { id: "magnet", name: "Imán", desc: "+18 de radio de recogida por nivel", levels: 5, baseCost: 20, costStep: 15 },
+  { id: "magnet", name: "Iman", desc: "+18 de radio de recogida por nivel", levels: 5, baseCost: 20, costStep: 15 },
   { id: "shield", name: "Escudo Inicial", desc: "+8 de escudo por nivel", levels: 5, baseCost: 45, costStep: 40 },
   { id: "rerolls", name: "Reintentos", desc: "+1 reroll por partida y nivel", levels: 5, baseCost: 60, costStep: 55 },
   { id: "startingGift", name: "Legado", desc: "Probabilidad de empezar con una habilidad", levels: 5, baseCost: 55, costStep: 50 },
   // Single level and expensive on purpose: a second life is the strongest thing the Lab sells.
-  { id: "returnCore", name: "Núcleo de Retorno", desc: "Revives una vez por partida", levels: 1, baseCost: 400, costStep: 0 },
+  { id: "returnCore", name: "Nucleo de Retorno", desc: "Revives una vez por partida", levels: 1, baseCost: 400, costStep: 0 },
 ];
 
 /** @type {Map<string, MetaUpgrade>} */
@@ -65,7 +65,7 @@ export function upgradeCost(upgrade, level) {
 export const CLASSES = [
   {
     id: "core",
-    name: "Núcleo",
+    name: "Nucleo",
     desc: "Equilibrado. Sin sorpresas.",
     unlockedBy: "",
     apply: () => {},
@@ -73,8 +73,8 @@ export const CLASSES = [
   },
   {
     id: "swift",
-    name: "Núcleo Ágil",
-    desc: "Más rápido y evasivo, más frágil",
+    name: "Nucleo Agil",
+    desc: "Mas rapido y evasivo, mas fragil",
     unlockedBy: "sentinel",
     apply: (s) => {
       s.speed *= 1.2;
@@ -85,8 +85,8 @@ export const CLASSES = [
   },
   {
     id: "dense",
-    name: "Núcleo Denso",
-    desc: "Resistente y blindado, dispara más lento",
+    name: "Nucleo Denso",
+    desc: "Resistente y blindado, dispara mas lento",
     unlockedBy: "swarm",
     apply: (s) => {
       s.maxHealth *= 1.4;
@@ -97,7 +97,7 @@ export const CLASSES = [
   },
   {
     id: "unstable",
-    name: "Núcleo Inestable",
+    name: "Nucleo Inestable",
     desc: "Daño enorme, pero te dañas al disparar",
     unlockedBy: "mirror",
     apply: (s) => {
@@ -110,7 +110,7 @@ export const CLASSES = [
   },
   {
     id: "void",
-    name: "Núcleo Vacío",
+    name: "Nucleo Vacio",
     desc: "Empiezas con una legendaria y la mitad de vida",
     unlockedBy: "clockmaker",
     apply: (s) => {
@@ -129,8 +129,8 @@ export const CLASSES_BY_ID = new Map(CLASSES.map((c) => [c.id, c]));
  */
 export const ABYSS_TIERS = [
   { level: 1, name: "Abismo I", desc: "Los enemigos tienen escudo", enemyShield: 14 },
-  { level: 2, name: "Abismo II", desc: "Menos curación y tienda más cara", healScale: 0.6, shopMarkup: 1.4 },
+  { level: 2, name: "Abismo II", desc: "Menos curacion y tienda mas cara", healScale: 0.6, shopMarkup: 1.4 },
   { level: 3, name: "Abismo III", desc: "Los jefes tienen una fase extra", bossPhaseBonus: 1 },
-  { level: 4, name: "Abismo IV", desc: "Salas con una oleada más", extraWaves: 1 },
+  { level: 4, name: "Abismo IV", desc: "Salas con una oleada mas", extraWaves: 1 },
   { level: 5, name: "Abismo V", desc: "Todo lo anterior, y sin rerolls", noRerolls: true, enemyShield: 20, healScale: 0.5, shopMarkup: 1.6, bossPhaseBonus: 1, extraWaves: 1 },
 ];

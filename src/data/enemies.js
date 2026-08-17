@@ -22,7 +22,7 @@
  * @property {number} [bulletSpeed]
  * @property {number} [bulletDamage]
  * @property {number} [telegraph]    seconds of wind-up before a dangerous move
- * @property {string} [shape]        'triangle' | 'diamond' | 'pentagon' | 'hexagon' | 'cross' | 'maw'
+ * @property {string} [shape]        'triangle' | 'diamond' | 'pentagon' | 'hexagon' | 'cross' | 'maw' | 'ufo'
  *   The player is the only square in the game — every enemy shape is deliberately something
  *   else, so the silhouette alone always says "not you" before colour or size do.
  * @property {number} [armorArc]     frontal armour half-angle in radians; hits inside it are reduced
@@ -43,7 +43,7 @@ export const ENEMIES = [
     speed: 62,
     contactDamage: 8,
     size: 8,
-    color: "#ff6b3d",
+    color: "#3d7bff",
     shape: "pentagon",
   },
   {
@@ -53,7 +53,7 @@ export const ENEMIES = [
     speed: 112,
     contactDamage: 6,
     size: 6,
-    color: "#ff9a5c",
+    color: "#2e5cff",
     shape: "triangle",
   },
   {
@@ -63,7 +63,7 @@ export const ENEMIES = [
     speed: 48,
     contactDamage: 5,
     size: 8,
-    color: "#e0574f",
+    color: "#5b4dff",
     range: 190,
     fireRate: 0.8,
     bulletSpeed: 175,
@@ -77,7 +77,7 @@ export const ENEMIES = [
     speed: 44,
     contactDamage: 14,
     size: 10,
-    color: "#ff4d6d",
+    color: "#ff3dcf",
     range: 260,
     telegraph: 0.75,
     shape: "triangle",
@@ -89,7 +89,7 @@ export const ENEMIES = [
     speed: 74,
     contactDamage: 0,
     size: 9,
-    color: "#ffb03d",
+    color: "#c91fb0",
     range: 46,
     telegraph: 0.7,
     bulletDamage: 26,
@@ -102,7 +102,7 @@ export const ENEMIES = [
     speed: 30,
     contactDamage: 16,
     size: 14,
-    color: "#c05a3e",
+    color: "#1c3fae",
     // Frontal armour: shots landing within this arc of its facing are heavily reduced,
     // so the player has to go around it instead of standing still and holding a line.
     armorArc: Math.PI / 2.2,
@@ -115,7 +115,7 @@ export const ENEMIES = [
     speed: 52,
     contactDamage: 9,
     size: 12,
-    color: "#d764c0",
+    color: "#5a8fff",
     spawns: "splitterling",
     spawnCount: 2,
     shape: "diamond",
@@ -127,7 +127,7 @@ export const ENEMIES = [
     speed: 84,
     contactDamage: 5,
     size: 6,
-    color: "#e58fd6",
+    color: "#82aeff",
     shape: "diamond",
   },
   {
@@ -137,7 +137,7 @@ export const ENEMIES = [
     speed: 0,
     contactDamage: 6,
     size: 11,
-    color: "#8f6bd6",
+    color: "#4636e0",
     fireRate: 0.5,
     bulletSpeed: 150,
     bulletDamage: 6,
@@ -150,7 +150,7 @@ export const ENEMIES = [
     speed: 66,
     contactDamage: 4,
     size: 9,
-    color: "#5dffa0",
+    color: "#8f7bff",
     auraRadius: 105,
     shape: "pentagon",
   },
@@ -161,7 +161,7 @@ export const ENEMIES = [
     speed: 128,
     contactDamage: 4,
     size: 4,
-    color: "#ffd35c",
+    color: "#4a6cff",
     shape: "triangle",
   },
   {
@@ -171,7 +171,7 @@ export const ENEMIES = [
     speed: 96,
     contactDamage: 7,
     size: 7,
-    color: "#4dd6ff",
+    color: "#7a6bff",
     range: 130,
     fireRate: 0.55,
     bulletSpeed: 165,
@@ -185,7 +185,7 @@ export const ENEMIES = [
     speed: 95,
     contactDamage: 5,
     size: 5,
-    color: "#ffe37a",
+    color: "#ff6a1a",
     shape: "triangle",
     groupSize: 10,
   },
@@ -196,7 +196,7 @@ export const ENEMIES = [
     speed: 84,
     contactDamage: 7,
     size: 9,
-    color: "#a64dff",
+    color: "#d926b0",
     shape: "maw",
   },
   {
@@ -206,7 +206,7 @@ export const ENEMIES = [
     speed: 46,
     contactDamage: 10,
     size: 11,
-    color: "#6b8f4d",
+    color: "#6153f0",
     shape: "hexagon",
   },
   {
@@ -216,8 +216,10 @@ export const ENEMIES = [
     speed: 30,
     contactDamage: 12,
     size: 22,
-    color: "#5c5470",
-    shape: "oval",
+    color: "#2e5cff",
+    shape: "ufo",
+    bulletSpeed: 150,
+    bulletDamage: 6,
   },
   {
     id: "mothership",
@@ -226,8 +228,25 @@ export const ENEMIES = [
     speed: 24,
     contactDamage: 16,
     size: 34,
-    color: "#463f5c",
-    shape: "oval",
+    color: "#1c3fae",
+    shape: "ufo",
+    bulletSpeed: 160,
+    bulletDamage: 8,
+  },
+  {
+    // The mothership swarm room's finale: arrives from hyperspace once its three minis are
+    // down, sized to fill the screen's width, and pours out swarmlings far faster than any
+    // other mothership — see enemies.js's mothership() behaviour for the id-gated tuning.
+    id: "mothershipTitan",
+    behavior: "mothership",
+    health: 2600,
+    speed: 16,
+    contactDamage: 22,
+    size: 72,
+    color: "#10245e",
+    shape: "ufo",
+    bulletSpeed: 170,
+    bulletDamage: 10,
   },
   {
     id: "flanker",
@@ -236,7 +255,7 @@ export const ENEMIES = [
     speed: 70,
     contactDamage: 6,
     size: 7,
-    color: "#ff7bd6",
+    color: "#ff6be0",
     shape: "pentagon",
     groupSize: 3,
   },
@@ -247,7 +266,7 @@ export const ENEMIES = [
     speed: 58,
     contactDamage: 5,
     size: 9,
-    color: "#7ea6ff",
+    color: "#e63dff",
     auraRadius: 95,
     shape: "cross",
   },

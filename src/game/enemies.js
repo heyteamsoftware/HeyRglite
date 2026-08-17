@@ -22,7 +22,17 @@ const SENTRY_WALL_MARGIN = 6;
 /** Seconds between one sentry missile and the next. */
 const SENTRY_FIRE_INTERVAL = 7;
 /** Seconds between one mothership spawn and the next. */
-const MOTHERSHIP_SPAWN_INTERVAL = 3.2;
+const MOTHERSHIP_SPAWN_INTERVAL = 1.6;
+/** Seconds between one cannon volley and the next, for every mothership's own turret(s). */
+const MOTHERSHIP_CANNON_INTERVAL = 2.2;
+/** Seconds between one titan missile launch and the next. */
+const MOTHERSHIP_MISSILE_INTERVAL = 4;
+/** Total live enemies at which every mothership on screen holds its spawn, not just its own. */
+const MOTHERSHIP_SWARMLING_CAP = 22;
+
+/** Odds a shooting enemy spawns with a second turret instead of just the one. */
+const TWIN_TURRET_CHANCE = 0.12;
+
 /** How far the mothership hovers below the top wall. */
 const MOTHERSHIP_HOVER_Y = 70;
 /** How fast (radians/sec) a flying enemy can turn onto a new heading — never a snap. */
@@ -64,10 +74,18 @@ const DODGE_BURST_MULTIPLIER = 1.9;
  */
 const EVASIVE_NEAR_DISTANCE = 160;
 const EVASIVE_FAR_DISTANCE = 260;
-/** How close three evasive enemies have to cluster before they take courage. */
+/** How close evasive enemies have to be to count toward each other's courage. */
 const EVASIVE_COURAGE_RADIUS = 90;
-/** How many nearby evasive enemies (itself included) it takes to embolden the cluster. */
-const EVASIVE_COURAGE_COUNT = 3;
+/**
+ * How a shy enemy's nerve builds: not a fixed headcount, but a clock that runs down on its
+ * own and speeds up for every other evasive enemy nearby — a cluster is never a hard trigger,
+ * just consistently faster than one alone, which is what makes a whole group tend to break at
+ * roughly the same moment without ever being a synchronised event.
+ */
+const COURAGE_PATIENCE_MIN = 3.5;
+const COURAGE_PATIENCE_SPREAD = 5;
+/** Each additional nearby evasive enemy cuts the remaining patience clock by this fraction. */
+const COURAGE_NEARBY_FACTOR = 0.35;
 /** An emboldened evasive charges harder than even the aggressive temperament does. */
 const EVASIVE_CHARGE_MULTIPLIER = 1.4;
 
@@ -113,6 +131,11 @@ function createEnemy() {
     telegraph: 0,
     /** Seconds until the next shot or action. */
     cooldown: 0,
+    /** The mothership's own turret cooldown — independent of `cooldown`, which times its
+     * swarmling spawns instead. */
+    cannonCooldown: 0,
+    /** The mothership titan's missile-launcher cooldown. */
+    missileCooldown: 0,
     /** Generic per-behaviour timer, meaning depends on `state`. */
     stateTime: 0,
     /** Behaviour-local state name, e.g. 'approach' | 'winding' | 'dashing'. */
@@ -139,6 +162,11 @@ function createEnemy() {
     phase: 0,
     /** Which beat of the musical cycle this enemy acts on. Splits a group into voices. */
     beatOffset: 0,
+    /** 1 or 2, fixed at spawn: how many turret barrels this enemy fires from and renders. */
+    turretCount: 1,
+    /** The mothership's turret aim: tracks the player independently of `facing`, which stays
+     * fixed — the hull never turns, but its mounted cannons do, like a shooter's own barrel. */
+    turretAim: Math.PI / 2,
     /** --- Status effects. Damage per second and seconds remaining. --- */
     burnDps: 0,
     burnTime: 0,
@@ -176,8 +204,12 @@ function createEnemy() {
     spinAngle: 0,
     /** The "chase" behaviour's individual temperament: 'aggressive' | 'dodger' | 'evasive'. */
     temperament: "aggressive",
-    /** An evasive enemy that clustered up with two others of its own kind and charges now. */
+    /** An evasive enemy whose nerve has given out, and now charges instead of holding off. */
     emboldened: false,
+    /** Seconds this individual has spent evasive and un-emboldened so far. */
+    shyTime: 0,
+    /** How long its nerve holds on its own; a nearby cluster shortens the effective wait. */
+    courageThreshold: COURAGE_PATIENCE_MIN,
     /** Fixed left/right bias for the "sidestep" behaviour's flanking curve: 1 or -1. */
     flankSide: 1,
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
@@ -191,12 +223,15 @@ function resetEnemy(e) {
   e.vx = 0;
   e.vy = 0;
   e.cooldown = 0;
+  e.cannonCooldown = 0;
+  e.missileCooldown = 0;
   e.stateTime = 0;
   e.state = "";
   e.flash = 0;
   e.aimX = 0;
   e.aimY = 0;
   e.facing = 0;
+  e.turretAim = Math.PI / 2;
   e.shield = 0;
   e.phase = 0;
   e.dashPhase = "";
@@ -210,6 +245,8 @@ function resetEnemy(e) {
   e.spinAngle = 0;
   e.temperament = "aggressive";
   e.emboldened = false;
+  e.shyTime = 0;
+  e.courageThreshold = COURAGE_PATIENCE_MIN;
   e.flankSide = 1;
   e.invadePhase = "formation";
   e.invadeTimer = INVADE_FORMATION_TIME;
@@ -286,6 +323,12 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // Same deterministic-hash trick as the temperament, just a different pair of constants, so
   // it stays independent of it rather than always landing on the same side together.
   e.flankSide = Math.sin(x * 39.34 + y * 11.13) >= 0 ? 1 : -1;
+  // How long this individual can stay shy before its nerve gives out on its own — a third
+  // deterministic hash, independent of the two above, so it is not tied to its temperament
+  // or its flanking side. See updateEvasiveCourage() for how a cluster shortens this.
+  const patienceHash = Math.abs(Math.sin(x * 5.27 + y * 91.7) * 24634.634);
+  e.courageThreshold =
+    COURAGE_PATIENCE_MIN + (patienceHash - Math.floor(patienceHash)) * COURAGE_PATIENCE_SPREAD;
   e.maxHealth = data.health * healthScale;
   e.health = e.maxHealth;
   e.speed = data.speed;
@@ -310,6 +353,12 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // byte-for-byte reproducible while a group of orbiters still fans out.
   e.phase = (x * 0.37 + y * 0.11) % (Math.PI * 2);
   e.beatOffset = Math.abs(Math.floor(x + y)) % 3;
+  // A second turret is rare — most enemies that shoot mount just the one.
+  const turretHash = Math.abs(Math.sin(x * 4.17 + y * 9.53) * 12543.7);
+  // The titan always mounts its full double cannon — it is the swarm room's finale, not a
+  // roll of the dice.
+  e.turretCount =
+    data.id === "mothershipTitan" ? 2 : turretHash - Math.floor(turretHash) < TWIN_TURRET_CHANCE ? 2 : 1;
   e.groupSlot = groupSlot;
   e.groupTotal = groupTotal;
   // Spiral progress starts slightly staggered per slot too, on top of the angular offset
@@ -317,6 +366,32 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // that spawned close together ever reading as perfectly synchronised.
   e.spiralAngle = groupSlot * 0.15;
   return e;
+}
+
+/**
+ * Fires one bullet per turret this enemy carries, aimed the same direction — a lone turret
+ * fires from the body's own centre, a twin pair fires from either side of it, matching the
+ * lateral offset the renderer draws the barrels at.
+ * @param {Enemy} e @param {number} dirX @param {number} dirY unit aim direction
+ */
+function fireEnemyShot(e, dirX, dirY) {
+  const lateral = e.turretCount === 2 ? e.size * 0.45 : 0;
+  const perpX = -dirY;
+  const perpY = dirX;
+  const offsets = e.turretCount === 2 ? [-1, 1] : [0];
+  for (const side of offsets) {
+    fire(
+      enemyShots,
+      e.x + perpX * lateral * side,
+      e.y + perpY * lateral * side,
+      dirX * e.bulletSpeed,
+      dirY * e.bulletSpeed,
+      e.bulletDamage,
+      6,
+      COLORS.enemyBullet,
+      4,
+    );
+  }
 }
 
 /**
@@ -342,17 +417,47 @@ const BEHAVIORS = {
    * commits to one side instead of wavering.
    */
   sidestep(e, target, dt) {
+    e.stateTime += dt;
     const dx = target.x - e.x;
     const dy = target.y - e.y;
     const distance = Math.hypot(dx, dy) || 1;
 
+    // Evasive holds a band like every other evasive temperament does, backing off outright
+    // once the player gets close rather than curving in — otherwise "evasive" only ever
+    // showed up as a slightly slower version of the same beeline-with-a-curve everyone else
+    // ran, which read as no personality at all. Once its nerve gives out (see
+    // updateEvasiveCourage), it charges instead, same as an emboldened chaser does.
+    if (e.temperament === "evasive" && !e.emboldened && distance < EVASIVE_NEAR_DISTANCE) {
+      const speed = e.speed;
+      steerVelocity(e, (-dx / distance) * speed, (-dy / distance) * speed, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = Math.atan2(dy, dx);
+      return;
+    }
+    if (e.temperament === "evasive" && e.emboldened) {
+      const speed = e.speed * EVASIVE_CHARGE_MULTIPLIER;
+      steerVelocity(e, (dx / distance) * speed, (dy / distance) * speed, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = Math.atan2(dy, dx);
+      return;
+    }
+
     const perpX = -dy / distance;
     const perpY = dx / distance;
-    // Wide out at range, straight in once close — the curve is the whole point at the start
-    // of the approach, but it still has to actually arrive.
-    const curve = clamp(distance / 260, 0, 1);
-    const aimX = target.x + perpX * e.flankSide * 90 * curve;
-    const aimY = target.y + perpY * e.flankSide * 90 * curve;
+    // A wide, committed arc out at range, still curving rather than straightening even once
+    // close — this is meant to read as trying to get around the player, not a beeline with a
+    // wobble on it. An erratic sine layered on top keeps the arc from reading as a single
+    // clean circle, so it looks like it is genuinely hunting for an opening rather than
+    // orbiting on rails. Aggressive tightens that arc into something much closer to a direct
+    // charge, on top of its own speed bonus, so it visibly commits harder than the rest.
+    const curve = clamp(distance / 400, 0.35, 1);
+    const erratic = Math.sin(e.stateTime * 2.3 + e.phase) * 70;
+    const widthMul = e.temperament === "aggressive" ? 0.5 : 1;
+    const offset = e.flankSide * 220 * curve * widthMul + erratic;
+    const aimX = target.x + perpX * offset;
+    const aimY = target.y + perpY * offset;
 
     const adx = aimX - e.x;
     const ady = aimY - e.y;
@@ -408,17 +513,7 @@ const BEHAVIORS = {
     e.cooldown -= dt;
     if (e.cooldown <= 0 && e.fireRate > 0) {
       e.cooldown = quantiseToBeats(1 / e.fireRate);
-      fire(
-        enemyShots,
-        e.x,
-        e.y,
-        (dx / distance) * e.bulletSpeed,
-        (dy / distance) * e.bulletSpeed,
-        e.bulletDamage,
-        6,
-        COLORS.enemyBullet,
-        4,
-      );
+      fireEnemyShot(e, dx / distance, dy / distance);
     }
   },
 
@@ -584,14 +679,44 @@ const BEHAVIORS = {
    * boosts don't all fire together.
    */
   flank(e, target, dt) {
+    // Phase one: get to the player's side before committing to anything — no spiral, no
+    // closing in, just a direct line to a point out on the flank (`flankSide` fixes left or
+    // right per enemy at spawn, so the trio doesn't dither about which side to take). The aim
+    // point is recomputed off the player's live position every frame, so a moving player
+    // doesn't leave the flanker chasing a stale spot — it only reads as "in position" once it
+    // has actually caught up to be beside wherever the player currently is.
+    if (e.state !== "closing") {
+      const sideAngle = e.flankSide > 0 ? 0 : Math.PI;
+      const stagger = (e.groupSlot - (e.groupTotal - 1) / 2) * 26;
+      const aimX = target.x + Math.cos(sideAngle) * FLANK_START_RADIUS;
+      const aimY = target.y + Math.sin(sideAngle) * FLANK_START_RADIUS + stagger;
+
+      const dx = aimX - e.x;
+      const dy = aimY - e.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      steerVelocity(e, (dx / distance) * e.speed, (dy / distance) * e.speed, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+      // In position: the spiral takes over from here, starting wide from exactly this side.
+      if (distance < e.size + 30) {
+        e.state = "closing";
+        e.spiralAngle = 0;
+      }
+      return;
+    }
+
+    // Phase two: the golden-spiral tightening — wide and unhurried at first, committing hard
+    // as it closes — now starting from the side it just earned instead of wherever it spawned.
     e.spiralAngle += dt * FLANK_ANGULAR_SPEED;
 
     // A logarithmic spiral: radius shrinks exponentially with the angle swept. FLANK_SPIRAL_B
     // is derived from the golden ratio, the constant that gives an actual golden spiral its
     // shape rather than an arbitrary logarithmic curve.
     const radius = FLANK_START_RADIUS * Math.exp(-FLANK_SPIRAL_B * e.spiralAngle);
-    const slotAngle = (e.groupSlot / e.groupTotal) * TAU;
-    const angle = slotAngle + e.spiralAngle;
+    const baseAngle = e.flankSide > 0 ? 0 : Math.PI;
+    const angle = baseAngle + e.spiralAngle * e.flankSide;
 
     // Floored so the formula degrades into a direct approach once the spiral has fully
     // closed, rather than asking the enemy to orbit a phantom point forever.
@@ -641,17 +766,7 @@ const BEHAVIORS = {
     const tx = target.x - e.x;
     const ty = target.y - e.y;
     const toTarget = Math.hypot(tx, ty) || 1;
-    fire(
-      enemyShots,
-      e.x,
-      e.y,
-      (tx / toTarget) * e.bulletSpeed,
-      (ty / toTarget) * e.bulletSpeed,
-      e.bulletDamage,
-      6,
-      COLORS.enemyBullet,
-      4,
-    );
+    fireEnemyShot(e, tx / toTarget, ty / toTarget);
   },
 
   /**
@@ -802,29 +917,108 @@ const BEHAVIORS = {
     // settling into position, rather than simply appearing there already in place.
     const homeY = arena.top + e.size + MOTHERSHIP_HOVER_Y;
     e.y += (homeY - e.y) * Math.min(1, dt * 0.6);
-    const phase = (rhythm.beat / STRAFE_CYCLE_BEATS) * TAU + e.beatOffset * (TAU / 3);
+    // Its own local clock, not the shared musical one: `rhythm.beat` gets hard re-anchored
+    // whenever the audio position it's tracking jumps (a loop, a seek, a track switch), and
+    // that snap used to show up here as `sin(phase)` flipping sign in one frame — the actual
+    // source of the mothership's reported "jump", since a strafe built on a velocity that can
+    // reverse instantly reads as a teleport even though the position step itself was small.
+    // `stateTime` is otherwise unused by this behaviour, so it's free to serve as that clock.
+    e.stateTime += dt;
+    const phase = (e.stateTime / (STRAFE_CYCLE_BEATS * 0.6)) * TAU + e.beatOffset * (TAU / 3);
     e.x = clamp(
       e.x + Math.sin(phase) * e.speed * dt,
       arena.left + e.size + 10,
       arena.right - e.size - 10,
     );
-    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+    // Badly hurt, its own drifting glide starts breaking down into a shudder — a failing hull
+    // rather than a clean strafe. Deterministic, like every other wobble in the game: a faster
+    // sine layered on top, scaled by how close to dead it is.
+    const hurtRatio = 1 - e.health / e.maxHealth;
+    if (hurtRatio > 0.6) {
+      const shake = (hurtRatio - 0.6) / 0.4;
+      e.x = clamp(
+        e.x + Math.sin(e.stateTime * 9 + e.phase) * e.speed * shake * dt,
+        arena.left + e.size + 10,
+        arena.right - e.size - 10,
+      );
+      e.y += Math.cos(e.stateTime * 11 + e.phase * 1.6) * e.speed * 0.6 * shake * dt;
+    }
+
+    // Never turns to track the player — it always faces straight down into the room, the
+    // small side-to-side drift above is the only movement it ever shows. Its mounted
+    // cannons do track, though — same model as a shooter's own barrel, just riding a hull
+    // that itself never rotates.
+    e.facing = Math.PI / 2;
+    e.turretAim = Math.atan2(target.y - e.y, target.x - e.x);
 
     e.cooldown -= dt;
-    if (e.cooldown <= 0) {
-      e.cooldown = MOTHERSHIP_SPAWN_INTERVAL;
+    // A room with more than one mothership active (the 3-ship swarm room) multiplies this
+    // rate by however many ships are still alive — without a shared ceiling, a player who
+    // falls behind on a weak build faces an unbounded pile-up rather than a hard fight.
+    // Every mothership shares the same cap rather than each getting its own budget, so three
+    // ships throttle each other down instead of each still pumping out a full rate of their own.
+    if (e.cooldown <= 0 && enemies.count < MOTHERSHIP_SWARMLING_CAP) {
+      // The titan pours ships out far faster than any other mothership — it is the swarm
+      // room's finale, meant to read as an overwhelming wave, not one more spawner.
+      const isTitan = e.id === "mothershipTitan";
+      e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * 0.35 : MOTHERSHIP_SPAWN_INTERVAL;
+      const launches = isTitan ? 3 : 1;
       // Same health-scale ratio the splitter uses for its children, so a mothership on a
       // later floor sends out swarmlings that are still a real threat.
       const scale = e.maxHealth / Math.max(1, ENEMIES_BY_ID.get(e.id)?.health ?? 1);
-      e.phase += 1.7;
-      const angle = e.phase;
       const offset = e.size + 10;
-      spawnEnemy(
-        "swarmling",
-        e.x + Math.cos(angle) * offset,
-        e.y + Math.sin(angle) * offset,
-        scale,
-      );
+      for (let i = 0; i < launches && enemies.count < MOTHERSHIP_SWARMLING_CAP; i++) {
+        e.phase += 1.7;
+        const angle = e.phase;
+        spawnEnemy(
+          "swarmling",
+          e.x + Math.cos(angle) * offset,
+          e.y + Math.sin(angle) * offset,
+          scale,
+        );
+      }
+    }
+
+    // Every mothership carries at least one cannon of its own, firing ordinary shots at the
+    // player on its own slower, independent cadence — separate from the swarmling spawner
+    // above. The titan doubles up: two cannon barrels, and a pair of missile launchers besides.
+    const isTitan = e.id === "mothershipTitan";
+    e.cannonCooldown -= dt;
+    if (e.cannonCooldown <= 0 && e.bulletSpeed > 0) {
+      e.cannonCooldown = MOTHERSHIP_CANNON_INTERVAL;
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const distance = Math.hypot(dx, dy) || 1;
+      const dirX = dx / distance;
+      const dirY = dy / distance;
+      const perpX = -dirY;
+      const perpY = dirX;
+      const barrels = isTitan ? 2 : 1;
+      const lateral = e.size * 0.5;
+      for (let i = 0; i < barrels; i++) {
+        const side = barrels === 2 ? (i === 0 ? -1 : 1) : 0;
+        fire(
+          enemyShots,
+          e.x + perpX * lateral * side,
+          e.y + e.size * 0.6 + perpY * lateral * side,
+          dirX * e.bulletSpeed,
+          dirY * e.bulletSpeed,
+          e.bulletDamage,
+          6,
+          COLORS.enemyBullet,
+          4,
+        );
+      }
+    }
+
+    if (isTitan) {
+      e.missileCooldown -= dt;
+      if (e.missileCooldown <= 0) {
+        e.missileCooldown = MOTHERSHIP_MISSILE_INTERVAL;
+        launchMissileFrom(e.x - e.size * 0.5, e.y, target.x, target.y);
+        launchMissileFrom(e.x + e.size * 0.5, e.y, target.x, target.y);
+      }
     }
   },
 };
@@ -908,8 +1102,8 @@ function dodgerChase(e, target, dt) {
 
 /**
  * Evasive: holds distance from the player instead of closing it, staying inside the arena —
- * unless three of them have clustered together, in which case the whole cluster takes
- * courage and charges the player instead, harder than any other temperament does.
+ * until its nerve gives out (see updateEvasiveCourage), at which point it charges instead,
+ * harder than any other temperament does.
  */
 function evasiveChase(e, target, dt) {
   if (e.emboldened) {
@@ -979,6 +1173,17 @@ function dodgeVector(e) {
     ax += (dx / dist) * weight;
     ay += (dy / dist) * weight;
   }
+
+  // Near death, a dodger is getting hit by exactly the fire it would otherwise be flinching
+  // away from, so it triggers this far more often than usual purely as a side effect of
+  // taking damage — which read as the enemy suddenly turning timid right before it died. This
+  // damps the flinch back down as health drops, rather than letting it spike right when the
+  // enemy has the least health left to justify it.
+  const critical = e.maxHealth > 0 && e.health / e.maxHealth < 0.3;
+  if (critical) {
+    ax *= 0.4;
+    ay *= 0.4;
+  }
   return { x: ax, y: ay };
 }
 
@@ -996,47 +1201,42 @@ function pickTemperament(x, y) {
   return "evasive";
 }
 
+/** Whether this enemy's evasive branch actually reads `emboldened`. */
+function readsCourage(e) {
+  return (e.behavior === "chase" || e.behavior === "sidestep") && e.temperament === "evasive";
+}
+
 /**
- * Checks every not-yet-emboldened evasive enemy for two more of its own kind within
- * courage range, itself included, and flips the whole cluster emboldened at once. Once set
- * it never clears — the courage is a one-way trigger, not a state that flickers on and off
- * as the cluster drifts apart while charging.
+ * Runs every un-emboldened evasive enemy's own patience clock down, faster the more of its
+ * own kind are clustered nearby — never a headcount trigger, just a clock that a crowd makes
+ * tick faster, so a cluster tends to break at close to the same moment without ever being a
+ * synchronised, hard-coded event. Once emboldened it stays that way — courage does not clear
+ * as the cluster scatters while charging.
+ * @param {number} dt
  */
-function updateEvasiveCourage() {
+function updateEvasiveCourage(dt) {
   const items = enemies.items;
   const n = enemies.count;
   const radiusSq = EVASIVE_COURAGE_RADIUS * EVASIVE_COURAGE_RADIUS;
 
   for (let i = 0; i < n; i++) {
     const e = items[i];
-    // Only "chase" enemies ever read `emboldened` — it is evasiveChase that acts on it. A
-    // shooter or a sentry that happened to roll the evasive temperament was being flagged
-    // every frame for a flag it never looks at.
-    if (e.behavior !== "chase" || e.temperament !== "evasive" || e.emboldened) continue;
+    if (!readsCourage(e) || e.emboldened) continue;
 
-    // Counted rather than collected: this runs for every evasive enemy every frame, and the
-    // old version allocated a fresh cluster array each time round.
-    let nearby = 1;
+    // Counted rather than collected: this runs for every evasive enemy every frame, and
+    // collecting a fresh cluster array each time would just be churn.
+    let nearby = 0;
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const o = items[j];
-      if (o.behavior !== "chase" || o.temperament !== "evasive") continue;
+      if (!readsCourage(o)) continue;
       const dx = o.x - e.x;
       const dy = o.y - e.y;
       if (dx * dx + dy * dy <= radiusSq) nearby++;
     }
-    if (nearby < EVASIVE_COURAGE_COUNT) continue;
 
-    // The whole cluster takes courage together, so a second pass flips the neighbours too.
-    e.emboldened = true;
-    for (let j = 0; j < n; j++) {
-      if (j === i) continue;
-      const o = items[j];
-      if (o.behavior !== "chase" || o.temperament !== "evasive") continue;
-      const dx = o.x - e.x;
-      const dy = o.y - e.y;
-      if (dx * dx + dy * dy <= radiusSq) o.emboldened = true;
-    }
+    e.shyTime += dt * (1 + nearby * COURAGE_NEARBY_FACTOR);
+    if (e.shyTime >= e.courageThreshold) e.emboldened = true;
   }
 }
 
@@ -1046,7 +1246,8 @@ function updateEvasiveCourage() {
  * @param {number} dt
  */
 export function updateEnemies(target, dt) {
-  updateEvasiveCourage();
+  updateEvasiveCourage(dt);
+  resolveMothershipBlasts();
   const items = enemies.items;
   for (let i = 0; i < enemies.count; ) {
     const e = items[i];
@@ -1148,15 +1349,30 @@ function separate() {
       }
 
       const distance = Math.sqrt(distanceSq);
-      const push = (minDistance - distance) * 0.5;
       const nx = dx / distance;
       const ny = dy / distance;
-      a.x -= nx * push;
-      a.y -= ny * push;
-      b.x += nx * push;
-      b.y += ny * push;
-      confine(a, a.size);
-      confine(b, b.size);
+      // The mothership is anchored against everything else, not merely large: its own
+      // position advances by a tiny fraction of the distance to its hover point each frame,
+      // so any outside push here was never smoothed away and instead showed up as a visible
+      // jump every time a spawned swarmling clipped it. It absorbs none of that push; the
+      // swarmling takes all of it. Two motherships against each other are the one exception —
+      // neither can out-anchor the other, so without splitting the push between them here (the
+      // normal case below) a 3-ship swarm room could park two ships on top of one another
+      // forever.
+      const aFixed = a.behavior === "mothership";
+      const bFixed = b.behavior === "mothership";
+      const bothFixed = aFixed && bFixed;
+      const push = (minDistance - distance) / (aFixed !== bFixed ? 1 : 2);
+      if (!aFixed || bothFixed) {
+        a.x -= nx * push;
+        a.y -= ny * push;
+        confine(a, a.size);
+      }
+      if (!bFixed || bothFixed) {
+        b.x += nx * push;
+        b.y += ny * push;
+        confine(b, b.size);
+      }
     }
   }
 }
@@ -1285,6 +1501,37 @@ export function spreadStatuses(source, radius) {
 }
 
 /**
+ * Motherships queue their kill-radius here instead of applying it immediately, since death is
+ * always discovered mid-iteration over the enemy pool (either `updateEnemies`'s own loop or
+ * `damageEnemy`'s caller) and releasing other enemies right then would shift indices out from
+ * under whichever loop is currently running. Resolved once per frame, from a clean loop, at
+ * the top of `updateEnemies` instead.
+ * @type {{x:number, y:number, radius:number}[]}
+ */
+const pendingMothershipBlasts = [];
+
+/** How far a mothership's death blast reaches, as a multiple of its own radius. */
+const MOTHERSHIP_BLAST_RADIUS_SCALE = 4.5;
+
+/** Applies every mothership blast queued since the last frame, killing anything caught in it. */
+function resolveMothershipBlasts() {
+  if (pendingMothershipBlasts.length === 0) return;
+  for (const blast of pendingMothershipBlasts) {
+    const radiusSq = blast.radius * blast.radius;
+    for (let i = 0; i < enemies.count; ) {
+      const e = enemies.items[i];
+      const dx = e.x - blast.x;
+      const dy = e.y - blast.y;
+      if (dx * dx + dy * dy <= radiusSq && damageEnemy(i, e.maxHealth, false, blast.x, blast.y)) {
+        continue;
+      }
+      i++;
+    }
+  }
+  pendingMothershipBlasts.length = 0;
+}
+
+/**
  * Death effects that belong to the enemy itself, such as splitting.
  * @param {Enemy} e
  * @param {boolean} [finisher] true when this kill is the one that clears the room — the
@@ -1293,6 +1540,12 @@ export function spreadStatuses(source, radius) {
  */
 function onEnemyDeath(e, finisher = false) {
   emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size, id: e.id, finisher });
+
+  if (e.behavior === "mothership") {
+    // A triple detonation, and death to anything else it takes with it.
+    emit(EVENTS.MOTHERSHIP_DEATH, { x: e.x, y: e.y, color: e.color, size: e.size });
+    pendingMothershipBlasts.push({ x: e.x, y: e.y, radius: e.size * MOTHERSHIP_BLAST_RADIUS_SCALE });
+  }
 
   if (!e.spawns || e.spawnCount <= 0) return;
   // Children inherit the parent's health scale so a splitter on floor 5 stays dangerous.
@@ -1390,8 +1643,12 @@ export function updateDashers(target, floorIndex, rng, dt) {
   for (let i = 0; i < enemies.count; i++) {
     const e = items[i];
     // Immobile archetypes (turrets) have nothing to gain from a dash that is, by definition,
-    // movement.
-    if (!e.dashPhase && e.speed > 0) eligible.push(e);
+    // movement, and both the sentry and every mothership stay predictable on purpose — a
+    // wall-hugging turret or a hovering UFO suddenly teleport-bursting through the room would
+    // break the read either way.
+    if (!e.dashPhase && e.speed > 0 && e.behavior !== "sentry" && e.behavior !== "mothership") {
+      eligible.push(e);
+    }
   }
   if (eligible.length === 0) return;
 

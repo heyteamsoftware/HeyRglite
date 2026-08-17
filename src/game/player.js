@@ -41,6 +41,13 @@ export function createPlayer() {
     isStill: true,
     /** Visual mutation layer keys, appended as abilities are acquired. */
     mutations: /** @type {string[]} */ ([]),
+    /**
+     * Unit vector toward the last actual firing target. Holds between shots (a lull with
+     * nothing in range does not snap it back to some default), so the renderer's turret has
+     * a real direction to point at instead of only moving the instant a shot leaves.
+     */
+    aimX: 0,
+    aimY: -1,
   };
 }
 
