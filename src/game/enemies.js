@@ -960,9 +960,11 @@ const BEHAVIORS = {
     // ships throttle each other down instead of each still pumping out a full rate of their own.
     if (e.cooldown <= 0 && enemies.count < MOTHERSHIP_SWARMLING_CAP) {
       // The titan pours ships out far faster than any other mothership — it is the swarm
-      // room's finale, meant to read as an overwhelming wave, not one more spawner.
+      // room's finale, meant to read as an overwhelming wave, not one more spawner. The
+      // cooldown multiplier (rather than the burst size) is what got cut by 25% here, so the
+      // total swarmling count drops by exactly that much without changing how a burst reads.
       const isTitan = e.id === "mothershipTitan";
-      e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * 0.35 : MOTHERSHIP_SPAWN_INTERVAL;
+      e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * (0.35 / 0.75) : MOTHERSHIP_SPAWN_INTERVAL;
       const launches = isTitan ? 3 : 1;
       // Same health-scale ratio the splitter uses for its children, so a mothership on a
       // later floor sends out swarmlings that are still a real threat.
@@ -1539,7 +1541,12 @@ function resolveMothershipBlasts() {
  *   mark, not just one more kill in the middle of a wave.
  */
 function onEnemyDeath(e, finisher = false) {
-  emit(EVENTS.KILL, { x: e.x, y: e.y, color: e.color, size: e.size, id: e.id, finisher });
+  // The body's own velocity and silhouette go out with the event, so the debris can carry the
+  // momentum it died with and come apart into pieces of the shape it actually was.
+  emit(EVENTS.KILL, {
+    x: e.x, y: e.y, color: e.color, size: e.size, id: e.id, finisher,
+    vx: e.vx, vy: e.vy, shape: e.shape, facing: e.facing,
+  });
 
   if (e.behavior === "mothership") {
     // A triple detonation, and death to anything else it takes with it.

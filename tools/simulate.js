@@ -16,6 +16,8 @@ import { setArena } from "../src/game/arena.js";
 import { createRun, updateRun, chooseAbility, pedestalAvailable } from "../src/game/run.js";
 import { enemies } from "../src/game/enemies.js";
 import { playerShots, enemyShots } from "../src/game/projectiles.js";
+import { pickups } from "../src/game/pickups.js";
+import { asteroids } from "../src/game/asteroids.js";
 import { input } from "../src/core/input.js";
 import { STEP } from "../src/core/loop.js";
 import { ABILITY_COUNT } from "../src/data/abilities.js";
@@ -106,6 +108,13 @@ function simulate(seed) {
     // shot and how close it is to the survivor.
     if (verbose && roomTimer > MAX_ROOM_SECONDS - 2 && enemies.count === 1) {
       const target = enemies.items[0];
+      console.log(
+        `  t=${roomTimer.toFixed(2)} player@${run.player.x.toFixed(0)},${run.player.y.toFixed(0)}` +
+          ` v=${run.player.velocityX.toFixed(0)},${run.player.velocityY.toFixed(0)}` +
+          ` still=${run.player.isStill} input=${input.active}/${input.magnitude.toFixed(2)}` +
+          ` dist=${Math.hypot(target.x - run.player.x, target.y - run.player.y).toFixed(0)}` +
+          ` range=${run.player.stats.range.toFixed(0)} star=${run.player.starActive.toFixed(2)}`,
+      );
       for (let i = 0; i < playerShots.count; i++) {
         const shot = playerShots.items[i];
         console.log(
@@ -123,10 +132,24 @@ function simulate(seed) {
       roomTimer = 0;
     } else if (roomTimer > MAX_ROOM_SECONDS) {
       const boss = run.room?.boss;
-      const bossInfo = boss
-        ? `, boss ${boss.id} at ${Math.round((boss.health / boss.maxHealth) * 100)}% ` +
-          `phase ${boss.phase}, ${boss.parts.filter((p) => p.alive).length} parts alive`
-        : "";
+      // A stalled boss room is almost never "not enough damage" any more — the fight is won
+      // by collecting orbs, so what matters is how many have dropped, how many were picked
+      // up, whether any are still lying on the floor, and whether the strike wing was called.
+      let bossInfo = "";
+      if (boss) {
+        const loose = [];
+        for (let i = 0; i < pickups.count; i++) {
+          const p = pickups.items[i];
+          if (p.kind !== "bossOrb") continue;
+          loose.push(`${p.value > 0 ? "gold" : "green"}@${Math.round(p.x)},${Math.round(p.y)}`);
+        }
+        bossInfo =
+          `, boss ${boss.id} at ${Math.round((boss.health / boss.maxHealth) * 100)}% ` +
+          `phase ${boss.phase}/${boss.phaseCount}, ${boss.parts.filter((p) => p.alive).length} parts alive` +
+          `, deactivated ${boss.deactivated}, orbs dropped ${boss.orbsDropped}, collected ${run.bossOrbs}` +
+          `, loose orbs [${loose.join(" ")}]` +
+          `, squad ${run.allySquad.active ? `${run.allySquad.mode}/${run.allySquad.phase}` : "idle"}`;
+      }
       const stuck = [];
       for (let i = 0; i < enemies.count; i++) {
         const e = enemies.items[i];
@@ -140,8 +163,29 @@ function simulate(seed) {
             ` slow ${e.slow.toFixed(2)} shield ${e.shield.toFixed(0)}`,
         );
       }
+      // What is physically in the way. A full-health enemy after three minutes of firing
+      // means something is eating the shots, and an asteroid parked in the firing line is
+      // the usual suspect.
+      const rocks = [];
+      for (let a = 0; a < asteroids.count; a++) {
+        const rock = asteroids.items[a];
+        rocks.push(`@${Math.round(rock.x)},${Math.round(rock.y)} r${Math.round(rock.radius)}`);
+      }
+      // A room stalled with nothing left alive is never a damage problem — it is the room's
+      // own bookkeeping: a wave still queued behind a door, or a reward orb the exit is
+      // waiting on. Both have caused real stalls, so both are dumped here by name.
+      const room = run.room;
+      const kinds = [];
+      for (let i = 0; i < pickups.count; i++) kinds.push(pickups.items[i].kind);
+      const roomInfo = room
+        ? `, track ${room.track?.bpm}bpm, wave ${room.waveIndex}/${room.waveCount}` +
+          `, pending ${room.pending.length}` +
+          ` delays[${room.pending.slice(0, 6).map((p) => p.delay.toFixed(1)).join(",")}]` +
+          `, orbPending ${room.abilityOrbPending}, pickups [${kinds.join(",")}]`
+        : "";
       throw new Error(
         `room ${key} could not be cleared in ${MAX_ROOM_SECONDS}s ` +
+          `asteroids [${rocks.join(" ")}]${roomInfo} ` +
           `(${enemies.count} enemies alive, state "${run.room?.state}"${bossInfo})` +
           (stuck.length > 0 ? ` [${stuck.join("; ")}]` : "") +
           ` player@${Math.round(run.player.x)},${Math.round(run.player.y)}` +
@@ -194,6 +238,15 @@ function driveBot(run) {
     return;
   }
 
+  // A boss can only be killed by collecting the orbs it sheds each phase, so going and
+  // picking them up outranks everything else in the room. Without this the bot would fight a
+  // boss it is structurally incapable of killing and every boss room would report a stall.
+  const orb = nearestBossOrb(player);
+  if (orb) {
+    aimAt(player, orb.x, orb.y);
+    return;
+  }
+
   /** @type {any} */
   let nearest = null;
   let bestSq = Infinity;
@@ -235,10 +288,74 @@ function driveBot(run) {
     // Too far to shoot: close in. Without this the bot stalemates against anything that
     // flees, such as the healer, and reports a false "unclearable room".
     aimAt(player, nearest.x, nearest.y);
+  } else if (enemies.count === 1) {
+    // One enemy left: walk it down instead of drifting. Idle drift is uncorrelated with
+    // where the survivor actually is, so at long-but-legal range the bot wanders in and out
+    // of the "close in" threshold forever while its converging fan straddles a small target.
+    // That produced two different false stalls — a healer kiting at a fixed speed no build
+    // can catch by accident, and a corner turret the bot orbited for three minutes. With
+    // nothing else in the room there is nothing to dodge and no reason to keep distance, so
+    // closing all the way is strictly better and is what a real player does.
+    aimAt(player, nearest.x, nearest.y);
   } else {
-    // Idle drift keeps the player moving so movement-conditional abilities are exercised.
-    aimAt(player, player.x + Math.sin(run.time * 0.7) * 100, player.y + Math.cos(run.time) * 100);
+    // Something in the room is out of reach while something else is not: advance on the far
+    // one rather than drifting. A spawner (a mothership parked at the top of the arena, well
+    // beyond weapon range) feeds an endless stream of minions into the bot's face, so the
+    // "nearest enemy is comfortably in range" test stays satisfied forever and the bot never
+    // closes on the only thing whose death would actually end the room. Auto-fire keeps
+    // shooting the nearest target the whole way in, so this costs nothing and is exactly what
+    // a real player does: push up the screen while still killing whatever is in front.
+    const far = farthestOutOfRange(player, range);
+    if (far) {
+      aimAt(player, far.x, far.y);
+    } else {
+      // Idle drift keeps the player moving so movement-conditional abilities are exercised.
+      aimAt(player, player.x + Math.sin(run.time * 0.7) * 100, player.y + Math.cos(run.time) * 100);
+    }
   }
+}
+
+/**
+ * The enemy sitting furthest outside weapon range, or null when everything is reachable.
+ * Furthest rather than nearest on purpose: the thing parked at the very back of the room is
+ * almost always the spawner holding the fight open.
+ * @param {{x:number, y:number}} player @param {number} range
+ * @returns {{x:number, y:number}|null}
+ */
+function farthestOutOfRange(player, range) {
+  /** @type {{x:number, y:number}|null} */
+  let best = null;
+  let bestSq = range * range;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    const distSq = (e.x - player.x) ** 2 + (e.y - player.y) ** 2;
+    if (distSq > bestSq) {
+      bestSq = distSq;
+      best = e;
+    }
+  }
+  return best;
+}
+
+/**
+ * The closest boss orb on the floor, or null if there are none.
+ * @param {{x:number, y:number}} player
+ * @returns {{x:number, y:number}|null}
+ */
+function nearestBossOrb(player) {
+  /** @type {any} */
+  let best = null;
+  let bestSq = Infinity;
+  for (let i = 0; i < pickups.count; i++) {
+    const p = pickups.items[i];
+    if (p.kind !== "bossOrb") continue;
+    const distSq = (p.x - player.x) ** 2 + (p.y - player.y) ** 2;
+    if (distSq < bestSq) {
+      bestSq = distSq;
+      best = p;
+    }
+  }
+  return best;
 }
 
 /** Points the fake joystick from the player toward a target. */

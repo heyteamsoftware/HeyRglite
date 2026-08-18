@@ -11,6 +11,7 @@
 
 import { setArena } from "../src/game/arena.js";
 import { createBoss, updateBoss, damageBoss, BOSSES, MIN_TELEGRAPH } from "../src/game/bosses.js";
+import { arena } from "../src/game/arena.js";
 import { FLOORS } from "../src/data/floors.js";
 import { enemies, clearEnemies } from "../src/game/enemies.js";
 import { enemyShots, clearProjectiles } from "../src/game/projectiles.js";
@@ -36,7 +37,12 @@ function makeRun() {
   };
   return {
     player,
-    rng: { next: () => 0.5, int: () => 0 },
+    rng: {
+      next: () => 0.5,
+      int: () => 0,
+      chance: () => true,
+      range: (min, max) => (min + max) / 2,
+    },
     time: 0,
     room: null,
     hurtEvents: 0,
@@ -75,8 +81,23 @@ for (const floor of FLOORS) {
   let peakBullets = 0;
   let hazardsSeen = 0;
 
-  // Drive the boss down through its whole health bar, so every phase is entered and run.
-  while (!boss.dead && steps < 60 * 60 * 4) {
+  // Drive the boss down through its whole health bar, so every phase is entered and run. A
+  // boss can no longer die from damage — it switches itself off once the final phase's health
+  // is gone — so that is what this drives it to, since reaching it is the fight's actual win
+  // condition and the one thing that must never be unreachable.
+  let restSteps = 0;
+  let exposedReported = false;
+  // A boss can only be beaten while it is on screen. If it ever goes fully invisible — off
+  // arena, submerged, no living unlocked segment drawn — for longer than any of its own
+  // legitimate mechanics should hide it, that is not a telegraph, it is broken: the serpent's
+  // resurface point once landed just past its own "gone too far, dive again" margin, so it
+  // dove straight back under forever, invisible, the moment it ever left the arena. Scoped to
+  // bosses that expose an `units` list with a `sub` (submerged) flag — the only shape that
+  // can currently vanish this way.
+  let invisibleFor = 0;
+  let invisibleReported = false;
+  while (restSteps < 60 * 2 && steps < 60 * 60 * 4) {
+    if (boss.deactivated) restSteps++;
     // Move the player around, so position-dependent attacks all get exercised.
     run.time += STEP;
     run.player.x = 240 + Math.sin(run.time * 1.7) * 150;
@@ -88,6 +109,21 @@ for (const floor of FLOORS) {
     peakBullets = Math.max(peakBullets, enemyShots.count);
     hazardsSeen = Math.max(hazardsSeen, boss.hazards.length);
 
+    // A boss that declares a weak point must always have exactly one standing while it is
+    // still fighting. This is not a style rule: combat.js only refuses to let shots through
+    // to the body *while some part is alive*, so the moment a boss is left with none, its
+    // whole body silently becomes a legal target and whatever mechanic the weak point was
+    // enforcing evaporates. That is precisely how the serpent broke the first time.
+    if (!boss.deactivated && BOSSES[id].orbsRequired && boss.parts.length > 0) {
+      const standing = boss.parts.filter((part) => part.alive).length;
+      if (standing === 0 && !exposedReported) {
+        exposedReported = true;
+        failures.push(
+          `${id}: ran with no living weak point, exposing its whole body to damage`,
+        );
+      }
+    }
+
     // Every hazard must warn before it can hurt. This is the fairness contract.
     for (const hazard of boss.hazards) {
       if (hazard.active && hazard.warn > 0) {
@@ -95,6 +131,28 @@ for (const floor of FLOORS) {
       }
       if (hazard.damage > 0 && hazard.warn <= 0 && !hazard.active) {
         failures.push(`${id}: hazard can damage before it activated`);
+      }
+    }
+
+    if (!boss.deactivated && Array.isArray(boss.units) && boss.units.length > 0) {
+      const headOut =
+        boss.state === "burrowed" ||
+        boss.x < arena.left ||
+        boss.x > arena.right ||
+        boss.y < arena.top ||
+        boss.y > arena.bottom;
+      const visible = boss.units.some((u) => u.alive && !u.sub);
+      if (headOut && !visible) {
+        invisibleFor += STEP;
+        if (invisibleFor > 2 && !invisibleReported) {
+          invisibleReported = true;
+          failures.push(
+            `${id}: went fully invisible (off-arena head, no visible body) for over 2s ` +
+              `straight — a real fight would look stuck`,
+          );
+        }
+      } else {
+        invisibleFor = 0;
       }
     }
 
@@ -111,22 +169,67 @@ for (const floor of FLOORS) {
     // Chip it down at a realistic pace: roughly a 40-second fight, which is the window a
     // boss needs in order to actually show its moveset. Killing it in two seconds would
     // leave it permanently inside its post-phase breathers and prove nothing.
-    if (steps % 6 === 0) {
+    if (steps % 3 === 0) {
       const chip = boss.maxHealth / 400;
       const target = boss.parts.find((part) => part.alive);
-      if (target) damageBoss(boss, chip, boss.x + target.ox, boss.y + target.oy);
-      else damageBoss(boss, chip, boss.x, boss.y + 40);
+      if (target) damageBoss(boss, chip, boss.x + target.ox, boss.y + target.oy, run.rng);
+      else damageBoss(boss, chip, boss.x, boss.y + 40, run.rng);
     }
   }
 
-  if (!boss.dead) {
-    failures.push(`${id}: could not be killed in 4 simulated minutes`);
-  }
+  // A boss is no longer killable by damage at all — it is finished by collecting the orbs it
+  // sheds, which is the player's job and not this test's. What this test still owns is that
+  // damage drives it all the way through its phases and that every orb it owes gets shed:
+  // an orb that never drops is an unwinnable fight, which is the one failure mode the new
+  // mechanic can produce.
   if (boss.phase < boss.phaseCount) {
-    failures.push(`${id}: died at phase ${boss.phase} of ${boss.phaseCount}`);
+    failures.push(`${id}: only reached phase ${boss.phase} of ${boss.phaseCount}`);
+  }
+  if (!boss.deactivated) {
+    failures.push(`${id}: never reached its deactivated state, so it can never be beaten`);
+  }
+  const required = BOSSES[id].orbsRequired ?? boss.phaseCount;
+  if (boss.orbsDropped < required) {
+    failures.push(
+      `${id}: shed ${boss.orbsDropped} of the ${required} orbs it needs to be beatable`,
+    );
+  }
+  // A boss whose own body is its layered defence carries no generic plates to break.
+  if (BOSSES[id].shieldStyle !== "none" && boss.shields.some((s) => s.alive)) {
+    failures.push(`${id}: finished the fight with a shield still up`);
   }
   if (run.hurtEvents + peakBullets + hazardsSeen === 0) {
     failures.push(`${id}: never threatened the player in any way`);
+  }
+
+  // A boss that retires a piece of its own body every phase must never lose several at once.
+  //
+  // If a weak point lets overflow damage spill into the bar behind it, one heavy volley
+  // vaults several phase thresholds in a single frame and most of the body goes with it —
+  // which is what left the serpent as a lone floating ball. Scoped to bosses that actually
+  // shed parts: for the others a fast phase cascade costs nothing, since every orb they owe
+  // is still paid out. Only reachable with a strong build, which is exactly the case the
+  // fixed-rate chip loop above can never produce.
+  if (BOSSES[id].partsManaged) {
+    const solo = createBoss(id, floor);
+    if (solo) {
+      const soloRun = makeRun();
+      updateBoss(solo, soloRun, STEP);
+      const before = solo.phase;
+      const target = solo.parts.find((part) => part.alive);
+      // An absurd hit: far more than the whole boss is worth.
+      const at = target
+        ? { x: solo.x + target.ox, y: solo.y + target.oy }
+        : { x: solo.x, y: solo.y };
+      damageBoss(solo, solo.maxHealth * 10, at.x, at.y, soloRun.rng);
+      updateBoss(solo, soloRun, STEP);
+      if (solo.phase > before + 1) {
+        failures.push(
+          `${id}: one hit drove it from phase ${before} to ${solo.phase} — overkill is` +
+            ` spilling past its weak point`,
+        );
+      }
+    }
   }
 
   console.log(

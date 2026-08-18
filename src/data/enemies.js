@@ -165,6 +165,20 @@ export const ENEMIES = [
     shape: "triangle",
   },
   {
+    // The swarm boss's own spawn: mechanically a swarmling, but gold and winged so the hive
+    // pouring out of a paper nest reads as bees rather than as the same blue chaff every
+    // mothership in the game also throws. Kept as its own archetype rather than recolouring
+    // swarmling, which the motherships still use and which belongs to the blue family.
+    id: "wasp",
+    behavior: "chase",
+    health: 6,
+    speed: 128,
+    contactDamage: 4,
+    size: 5,
+    color: "#ffc23d",
+    shape: "bee",
+  },
+  {
     id: "orbiter",
     behavior: "orbit",
     health: 28,

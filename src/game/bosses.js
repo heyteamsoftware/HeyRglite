@@ -12,15 +12,152 @@
  */
 
 import { TAU, angleDelta } from "../core/math.js";
+import { emit, EVENTS } from "../core/events.js";
 import { COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { enemyShots, fire } from "./projectiles.js";
 import { spawnEnemy, enemies } from "./enemies.js";
+import { dropPickup } from "./pickups.js";
+import { launchMissileFrom } from "./missiles.js";
 
 /** Seconds of calm granted after every phase change. */
 const PHASE_BREATHER = 1.5;
+/**
+ * Half the angular width of one shield plate, and how fast the pair rotates.
+ *
+ * Two plates at this width leave roughly a quarter of the boss exposed at any moment, and the
+ * rotation sweeps that opening around — so a boss behind both shields is hittable, but only
+ * from the right side at the right time. Losing a plate each phase widens the opening, which
+ * is what makes the fight visibly open up as it goes.
+ */
+export const SHIELD_HALF_ARC = 1.15;
+const SHIELD_SPIN_RATE = 0.5;
+/** How far out from the body the plates orbit, and how thick they are. */
+export const SHIELD_GAP = 22;
+const SHIELD_THICKNESS = 9;
+
+/**
+ * Where a bar-style shield sits and how wide each of its two segments is.
+ *
+ * The devourer is not a body with a centre — it is a mass filling the whole top of the
+ * screen — so a ring orbiting `boss.x, boss.y` would sit buried inside it and block nothing
+ * the player could see. Its shield is instead a pair of straight barriers strung across the
+ * arena in front of the jaw, sliding sideways so the gap between them sweeps.
+ * @param {Boss} boss
+ */
+export function shieldBarGeometry(boss) {
+  const y = boss.y + arena.height * 0.24;
+  const slide = Math.sin(boss.shieldSpin) * arena.width * 0.18;
+  // Each bar covers under a third of the width, leaving a wide channel down the middle and
+  // an opening at whichever edge the pair has slid away from. Sized deliberately generously:
+  // at anything near half-width apiece the two of them met in the middle and sealed the
+  // arena off completely, which made the boss unhittable rather than merely defended.
+  const halfWidth = arena.width * 0.16;
+  const centre = arena.left + arena.width * 0.5;
+  return {
+    y,
+    halfWidth,
+    centres: [centre - arena.width * 0.26 + slide, centre + arena.width * 0.26 + slide],
+  };
+}
+
+/**
+ * Whether a living shield plate stands between the boss and an incoming hit.
+ *
+ * Deliberately a standalone geometric test rather than something checked only once a shot is
+ * already touching the body: a shield's whole job is to stop things short of the boss, so it
+ * has to be able to block a bullet that would never have reached it.
+ * @param {Boss} boss @param {number} x @param {number} y where the hit landed
+ */
+export function shieldBlocks(boss, x, y) {
+  // A boss whose own body is its layered defence carries no generic plates at all.
+  if (BOSSES[boss.id]?.shieldStyle === "none") return false;
+  if (!boss.shields.some((s) => s.alive)) return false;
+
+  if (BOSSES[boss.id]?.shieldStyle === "bar") {
+    const bar = shieldBarGeometry(boss);
+    if (Math.abs(y - bar.y) > SHIELD_THICKNESS) return false;
+    for (let i = 0; i < boss.shields.length; i++) {
+      if (!boss.shields[i].alive) continue;
+      if (Math.abs(x - bar.centres[i]) <= bar.halfWidth) return true;
+    }
+    return false;
+  }
+
+  // Ring style: the plates only stop what actually crosses the band they occupy.
+  const distance = Math.hypot(x - boss.x, y - boss.y);
+  if (Math.abs(distance - (boss.radius + SHIELD_GAP)) > SHIELD_THICKNESS) return false;
+  const incoming = Math.atan2(y - boss.y, x - boss.x);
+  for (let i = 0; i < boss.shields.length; i++) {
+    if (!boss.shields[i].alive) continue;
+    const plate = boss.shieldSpin + i * Math.PI;
+    if (angleDelta(incoming, plate) <= SHIELD_HALF_ARC) return true;
+  }
+  return false;
+}
 /** Minimum telegraphy before anything that can kill. */
 export const MIN_TELEGRAPH = 0.5;
+
+/* ---------------- The devourer's serpent ---------------- */
+
+/** How many body segments it starts with — and therefore its phases and its orbs. */
+export const SERPENT_SEGMENTS = 5;
+/** Drawn radius of one body segment. */
+export const SERPENT_SEGMENT_RADIUS = 19;
+/** How far the head must travel before another trail point is laid down. */
+const SERPENT_POINT_GAP = 7;
+/** Trail points between one segment and the next, so spacing is speed-independent. */
+const SERPENT_POINTS_PER = 5;
+/** Hard cap on how long it can stay underground. Unreachable time has to be bounded. */
+const SERPENT_BURROW_TIME = 1.3;
+/** The tail part's radius at full health for its current segment. */
+const SERPENT_TAIL_BASE_RADIUS = SERPENT_SEGMENT_RADIUS + 4;
+/** Never shrinks past this fraction of its base size, or it would vanish before it dies. */
+const SERPENT_TAIL_MIN_SCALE = 0.45;
+
+/** @param {Boss} boss @returns {any} the hindmost living segment, or null */
+export function serpentTail(boss) {
+  for (let i = boss.units.length - 1; i >= 0; i--) {
+    if (boss.units[i].alive) return boss.units[i];
+  }
+  return null;
+}
+
+/** @param {number} x @param {number} y */
+function serpentOutside(x, y) {
+  return x < arena.left || x > arena.right || y < arena.top || y > arena.bottom;
+}
+
+/**
+ * Makes the current tail the boss's single destructible part.
+ *
+ * Everything about "only the tail can be hurt" falls out of this one fact: hitsBoss() refuses
+ * the body outright while any part is standing, and damageBoss() routes every hit into the
+ * nearest living part. So exposing exactly one part, and moving it onto the tail each frame,
+ * is the whole rule. Its health is a fifth of the bar, which lines segment deaths up with
+ * phase changes and therefore with the orbs.
+ * @param {Boss} boss
+ */
+function armSerpentTail(boss) {
+  const tail = serpentTail(boss);
+  if (!tail) {
+    boss.parts = [];
+    return;
+  }
+  const share = boss.maxHealth / SERPENT_SEGMENTS;
+  boss.parts = [
+    {
+      id: `segment${tail.index}`,
+      ox: tail.x - boss.x,
+      oy: tail.y - boss.y,
+      radius: SERPENT_TAIL_BASE_RADIUS,
+      health: share,
+      maxHealth: share,
+      alive: true,
+      flash: 0,
+    },
+  ];
+}
 
 /**
  * @typedef {object} BossPart
@@ -70,6 +207,28 @@ export function createBoss(id, floor) {
     t1: 0,
     t2: 0,
     t3: 0,
+    t4: 0,
+    /** The swarm's own damage-based cooldown between shedding fragments — see onHit(). */
+    shardCooldown: 0,
+    /** How many of its per-phase orbs this boss has already put on the floor. */
+    orbsDropped: 0,
+    /**
+     * The two shields covering every boss. One shatters with each phase the player finishes,
+     * and shattering it is what pays out that phase's orb — so the boss's remaining defences
+     * and the player's remaining objectives are the same thing, read off one silhouette.
+     */
+    shields: [{ alive: true }, { alive: true }],
+    /**
+     * How far the shield pair has rotated, owned by the simulation rather than derived from
+     * the wall clock in the renderer — these actually block shots, so where they are drawn
+     * and where they stop bullets have to be the same number.
+     */
+    shieldSpin: 0,
+    /**
+     * Set when the final phase's health runs out. The boss stops attacking, stops moving and
+     * stops being targetable; only the golden orb it just dropped is left to collect.
+     */
+    deactivated: false,
     /** Free-form per-boss state. */
     angle: 0,
     state: "",
@@ -79,11 +238,19 @@ export function createBoss(id, floor) {
     aimY: 1,
     flash: 0,
     parts: /** @type {BossPart[]} */ ([]),
-    /** Mitosis units, used by the swarm. */
-    units: /** @type {{x:number, y:number, angle:number}[]} */ ([]),
-    /** Sweep-hand angles, used by the clockmaker. */
+    /** The swarm's nest lobes, and the devourer serpent's body segments. */
+    units: /** @type {any[]} */ ([]),
+    /** The serpent's recorded path, newest point first. See the devourer's always(). */
+    trail: /** @type {{x:number, y:number, sub:boolean}[]} */ ([]),
+    /** Sweep-hand angles for the clockmaker; the swarm's pendulum angle and velocity. */
     handA: 0,
     handB: 0,
+    /** The swarm nest's ceiling anchor and tether length. */
+    anchorX: 0,
+    anchorY: 0,
+    tether: 0,
+    /** The clockmaker's reaching arms, torn off one per phase. */
+    arms: /** @type {{angle:number, length:number, reach:number, alive:boolean, cooldown:number}[]} */ ([]),
     plateAngle: 0,
     lastTick: -1,
     /** @type {any[]} */
@@ -113,6 +280,7 @@ export function updateBoss(boss, run, dt) {
   boss.prevX = boss.x;
   boss.prevY = boss.y;
   boss.phaseTime += dt;
+  boss.shieldSpin += dt * SHIELD_SPIN_RATE;
   if (boss.flash > 0) boss.flash = Math.max(0, boss.flash - dt);
 
   // Phases advance on health thresholds, evenly spaced across the bar.
@@ -129,6 +297,52 @@ export function updateBoss(boss, run, dt) {
     BOSSES[boss.id].onPhase?.(boss, run);
   }
 
+  // Orbs are paid out for *finishing* a phase, not for entering one: the first arrives when
+  // the player has burned through phase one's share of the health bar, and each one shatters
+  // one of the two shields covering the boss as it goes. A boss can no longer be shot to
+  // death at all (see damageBoss), so these are the entire win condition, and driving the
+  // loop off `orbsDropped` rather than the transition event means a phase skipped by one huge
+  // hit still pays out everything it owes.
+  // One short of the full set: the last orb is always the golden one, paid out below when the
+  // final phase runs dry. Capping here matters for a boss whose phase count exceeds its orb
+  // requirement (the swarm has four phases but asks for three) — without it, transitions
+  // alone would complete the set and the boss would never reach its deactivated state.
+  const owed = Math.min(boss.phase - 1, (BOSSES[boss.id].orbsRequired ?? boss.phaseCount) - 1);
+  while (boss.orbsDropped < owed) {
+    boss.orbsDropped++;
+    const shield = boss.shields.find((s) => s.alive);
+    if (shield) shield.alive = false;
+    dropBossOrb(boss, run, false);
+  }
+
+  // The final phase running out does not kill it — it switches it off. It stops attacking,
+  // stops moving and stops being a valid target, and lays down the golden orb that actually
+  // ends the fight. A boss standing there inert with one bright thing to go and pick up is a
+  // much clearer "you have won this, go and take it" than a corpse would be.
+  if (!boss.deactivated && boss.phase >= boss.phaseCount && boss.health <= 1) {
+    boss.deactivated = true;
+    boss.hazards.length = 0;
+    boss.orbsDropped++;
+    dropBossOrb(boss, run, true);
+    // Its death cry lands here, on being switched off — that is the moment the fight is
+    // actually decided, not the later explosion, which is just the allies tidying up.
+    emit(EVENTS.BOSS_DOWNED, { x: boss.x, y: boss.y });
+    // Whatever transient state the boss was in the instant it switched off — mid-lunge,
+    // mid-burrow, halfway across an edge — must not be what the player is left staring at.
+    // Give it one chance to snap itself into a resting pose that is guaranteed visible.
+    BOSSES[boss.id].onDeactivate?.(boss, run);
+  }
+
+  // Anything that must keep running even while the boss is holding fire — the swarm's
+  // pendulum, for one. Physics that stopped dead during every breather would leave the nest
+  // frozen for the first second and a half of the fight and then snap into motion. This also
+  // has to keep running after deactivation for bosses whose whole body is driven by it (the
+  // serpent's trail), or the body freezes at whatever instant deactivation happened to land
+  // on — which is how it was ending up stuck off-arena as a lone floating tail segment.
+  BOSSES[boss.id].always?.(boss, run, dt);
+
+  if (boss.deactivated) return;
+
   if (boss.breather > 0) {
     boss.breather -= dt;
     updateHazards(boss, run, dt);
@@ -137,6 +351,30 @@ export function updateBoss(boss, run, dt) {
 
   BOSSES[boss.id].update(boss, run, dt);
   updateHazards(boss, run, dt);
+}
+
+/**
+ * Lays down one of the orbs a boss pays out. Dropped a little way off the body rather than
+ * under it, so a set never stacks into one indistinguishable pile.
+ * @param {Boss} boss @param {import('./run.js').Run} run
+ * @param {boolean} golden the final orb, the one that ends the fight
+ */
+function dropBossOrb(boss, run, golden) {
+  const angle = run.rng ? run.rng.range(0, TAU) : boss.orbsDropped * 2.4;
+  const reach = boss.radius + 30;
+  const orb = dropPickup(
+    "bossOrb",
+    boss.x + Math.cos(angle) * reach,
+    boss.y + Math.sin(angle) * reach,
+    golden ? 1 : 0,
+    run.rng ? run.rng.next : Math.random,
+  );
+  // Boss orbs are not scattered loot: they drift steadily to the middle of the arena so the
+  // player never has to fight a boss in a corner to reach one. `value` doubles as the golden
+  // flag — see drawPickups() in scene.js and the drift in updatePickups().
+  orb.vx = 0;
+  orb.vy = 0;
+  return orb;
 }
 
 /**
@@ -227,8 +465,23 @@ function ring(boss, count, speed, damage, offset = 0, gapAt = -1, gapWidth = 0) 
   }
 }
 
-/** Damages a boss, routing through its parts when it has any exposed. */
-export function damageBoss(boss, amount, x, y) {
+/**
+ * Damages a boss, routing through its parts when it has any exposed.
+ * @param {Boss} boss @param {number} amount @param {number} x @param {number} y
+ * @param {import('../core/rng.js').Rng} [rng] only the swarm's onHit hook actually needs
+ *   this — passed through from whichever system landed the hit (a player shot or an
+ *   asteroid), so that reaction stays on the run's own seeded rng like everything else.
+ */
+export function damageBoss(boss, amount, x, y, rng) {
+  // A switched-off boss takes nothing: the fight is already decided and the only thing left
+  // to do is collect the golden orb. Shooting a corpse-in-waiting would muddy that.
+  if (boss.deactivated) return false;
+
+  // A shield plate in the way stops the hit outright. Checked here rather than at the call
+  // site so every source of damage obeys it — player shots, asteroids and anything added
+  // later — instead of the rule living in one branch of the bullet loop.
+  if (shieldBlocks(boss, x, y)) return false;
+
   // While destructible parts remain, the body itself is invulnerable: the parts are the
   // fight, and letting the player ignore them would erase the mechanic.
   const living = boss.parts.filter((part) => part.alive);
@@ -249,21 +502,31 @@ export function damageBoss(boss, amount, x, y) {
     }
     if (!closest) return false;
 
-    closest.health -= amount;
+    // A weak point can never absorb more than it has left, and the overflow is thrown away
+    // rather than carried into the bar behind it.
+    //
+    // Without this cap a single big volley drains the whole boss at once: the health bar is
+    // what drives phase changes, so one overkill hit vaults several thresholds, and any boss
+    // that retires a body part per phase loses its entire body in one frame. That is exactly
+    // how the serpent came apart — kill the tail, and the rest of it vanished with it.
+    const applied = Math.min(amount, closest.health);
+    closest.health -= applied;
     closest.flash = 0.06;
-    if (closest.health <= 0) closest.alive = false;
+    // Some bosses own the life and death of their own parts (see `partsManaged`), because a
+    // part retiring itself mid-frame would leave the body momentarily unprotected.
+    if (closest.health <= 0 && !BOSSES[boss.id]?.partsManaged) closest.alive = false;
     // Part damage still drains the bar, so progress is always visible.
-    boss.health = Math.max(1, boss.health - amount);
+    boss.health = Math.max(1, boss.health - applied);
     return false;
   }
 
-  boss.health -= amount;
+  // Damage no longer kills a boss — it only drives it through its phases, and each phase
+  // sheds one of the orbs that actually finish it (see updateBoss and triggerBossStrike).
+  // Health therefore floors just above zero rather than reaching it: the bar still reads as
+  // progress, but running it out is not the win condition any more.
+  boss.health = Math.max(1, boss.health - amount);
   boss.flash = 0.06;
-  if (boss.health <= 0) {
-    boss.health = 0;
-    boss.dead = true;
-    return true;
-  }
+  BOSSES[boss.id]?.onHit?.(boss, amount, x, y, rng);
   return false;
 }
 
@@ -280,6 +543,7 @@ export const BOSSES = {
    */
   sentinel: {
     name: "EL CENTINELA",
+    orbsRequired: 3,
     health: 900,
     radius: 34,
     color: "#ff6b3d",
@@ -364,78 +628,166 @@ export const BOSSES = {
 
   /**
    * FLOOR 2 — THE SWARM
-   * Mechanic: mitosis. It splits at every quarter of health lost, into units sharing one
-   * health pool. Punishes single-target builds, rewards area damage.
+   * Mechanic: a wasp nest hung from the ceiling. It is a physical object before it is an
+   * enemy — every shot that lands shoves it, and it swings on its tether like the sack of
+   * paper it is. It never chases; it pours wasps out instead, and each phase tears another
+   * chunk off it until the last one splits it open and empties the whole hive at once.
    */
   swarm: {
     name: "EL ENJAMBRE",
+    orbsRequired: 3,
     health: 1300,
-    radius: 40,
+    radius: 42,
     color: "#7bd67a",
     phases: 4,
-    startY: 0.25,
+    startY: 0.16,
     init(boss) {
-      // Units are modelled as parts that are always alive: they are where the body is, not
-      // separate weak points. `alive` stays true so the body remains the damage target.
-        boss.units = [{ x: boss.x, y: boss.y, angle: 0 }];
-    },
-    onPhase(boss) {
-      // Each split doubles the unit count, up to eight.
-      const next = Math.min(8, boss.units.length * 2);
-      const added = next - boss.units.length;
-      for (let i = 0; i < added; i++) {
-        const source = boss.units[i % boss.units.length];
-        boss.units.push({ x: source.x, y: source.y, angle: (i / added) * TAU });
+      // Where the tether is nailed to the ceiling. The nest hangs and swings below it, so
+      // this is fixed for the whole fight and the body's own position derives from it.
+      boss.anchorX = boss.x;
+      boss.anchorY = arena.top + 6;
+      boss.tether = 96;
+      // handA is the swing angle, handB its angular velocity: a plain pendulum, integrated
+      // in always() and kicked by onHit(). Reusing the clockmaker's generic fields rather
+      // than adding two more to every boss in the game. It starts hanging dead still and
+      // straight down — every bit of motion it ever has comes from being shot.
+      boss.handA = 0;
+      boss.handB = 0;
+      // Placed on the tether right away, so the body never jumps from its spawn point to its
+      // hanging position on the first frame that physics runs.
+      boss.x = boss.anchorX;
+      boss.y = boss.anchorY + boss.tether;
+      // The nest itself: a stack of lobes hanging off the tether, index 0 at the top where
+      // the rope is tied. Lobes are stripped from the *bottom* as it takes damage (see
+      // update), so what is left is always still hanging from the rope rather than floating
+      // detached in mid-air.
+      boss.units = [];
+      const lobes = 8;
+      for (let i = 0; i < lobes; i++) {
+        const t = i / (lobes - 1);
+        boss.units.push({
+          // Local offsets from the nest's centre, widest in the middle like a real nest.
+          x: (i % 2 === 0 ? 1 : -1) * boss.radius * 0.26 * (1 - Math.abs(t - 0.5) * 1.2),
+          y: (t - 0.5) * boss.radius * 1.6,
+          angle: boss.radius * (0.52 - Math.abs(t - 0.5) * 0.5),
+          alive: true,
+        });
       }
-      // Splitting releases a shockwave, telegraphed by the breather that precedes it.
+    },
+    /**
+     * Being shot shoves it. The impulse is signed by which side of the tether the hit landed
+     * on, so shooting from the left pushes it right and vice versa — the nest reacts like a
+     * hanging object rather than a static sprite that happens to lose health.
+     */
+    onHit(boss, amount, x, y, rng) {
+      // Which side of the tether the hit landed on decides which way it swings, and how far
+      // out along the sack decides how much leverage it had. Deliberately a big impulse: the
+      // whole read of this boss is that shooting it visibly shoves it, and a subtle nudge
+      // reads as no reaction at all.
+      const lever = Math.max(-1, Math.min(1, (x - boss.x) / boss.radius));
+      // A minimum bite even on a dead-centre hit, so no shot ever looks like it did nothing.
+      const push = (Math.abs(lever) < 0.2 ? (lever >= 0 ? 0.2 : -0.2) : lever);
+      // Modest per-hit: a fast weapon lands a dozen of these a second, and a big impulse
+      // saturated the velocity cap almost instantly, which read as the nest being flung
+      // sideways rather than swinging.
+      boss.handB -= push * Math.min(0.5, 0.08 + amount * 0.012);
+      if (!rng) return;
+      // A hit also shakes a loose wasp out, on the same cooldown-plus-chance pairing as
+      // before: the chance stops a fast weapon firing this every tick, the damage cooldown
+      // stops one heavy burst emptying it.
+      boss.shardCooldown = (boss.shardCooldown ?? 0) - amount;
+      if (boss.shardCooldown > 0 || !rng.chance(0.3)) return;
+      boss.shardCooldown = 24;
+      spawnEnemy("wasp", boss.x + rng.range(-18, 18), boss.y + boss.radius * 0.7, 1);
+    },
+    onPhase(boss, run) {
+      // The tether pays out as the nest gets lighter — it swings wider and slower the more
+      // of itself it has lost. Which lobes are gone is handled continuously in update(),
+      // off the health bar, rather than in lumps here.
+      boss.tether += 30;
+      boss.handB += 1.4;
+
+      // The final phase splits it open: the whole hive comes out at once. This is the moment
+      // the fight is built around, so the number is deliberately absurd — they are the
+      // weakest enemy in the game and the room wipes them when the boss dies.
+      if (boss.phase >= boss.phaseCount) {
+        for (let i = 0; i < 100; i++) {
+          const a = (i / 100) * TAU * 3;
+          const r = boss.radius * (0.4 + (i % 7) * 0.16);
+          const bee = spawnEnemy("wasp", boss.x + Math.cos(a) * r, boss.y + Math.sin(a) * r, 1);
+          // Half speed. A hundred bees at the normal rate is not a swarm boiling out of a
+          // broken nest, it is an instant unavoidable wall — slowing them turns the same
+          // hundred bodies into something the player can actually cut a path through.
+          if (bee) bee.speed *= 0.5;
+        }
+      } else {
+        // Every other phase just coughs out a burst as the chunk tears free.
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * TAU;
+          spawnEnemy("wasp", boss.x + Math.cos(a) * boss.radius, boss.y + Math.sin(a) * boss.radius, 1);
+        }
+      }
+
+      // Debris from the torn chunk, telegraphed by the breather that precedes it.
       addHazard(boss, {
         shape: "circle",
         x: boss.x,
         y: boss.y,
-        radius: 110,
+        radius: 120,
         warn: 0.6,
         life: 1.2,
         damage: 14,
         color: "#7bd67a",
       });
     },
+    /**
+     * The pendulum and the nest falling apart both run every single frame, breather or not —
+     * this is a physical object hanging in the room, and an object that freezes solid for a
+     * second and a half at the start of the fight and then lurches into motion reads as
+     * broken rather than as physics.
+     */
+    always(boss, run, dt) {
+      // The nest comes apart continuously as it takes damage, not in lumps at phase changes:
+      // lobes die off the *bottom* of the stack, so whatever survives is still hanging from
+      // the rope. One lobe is always kept, or there would be nothing left on the tether.
+      const ratio = Math.max(0, boss.health / boss.maxHealth);
+      const shouldLive = Math.max(1, Math.ceil(boss.units.length * ratio));
+      for (let i = 0; i < boss.units.length; i++) {
+        boss.units[i].alive = i < shouldLive;
+      }
+
+      // Pendulum: gravity pulls the swing back toward straight down, damping bleeds it off.
+      // The nest is never driven toward the player — all of its motion is either gravity or
+      // the player's own shots, which is what makes shooting it feel physical. Damping is
+      // deliberately light so a hit keeps it swinging for a good few seconds afterwards.
+      boss.handB += -Math.sin(boss.handA) * 2.6 * dt;
+      boss.handB *= Math.pow(0.72, dt);
+      boss.handB = Math.max(-2.2, Math.min(2.2, boss.handB));
+      boss.handA += boss.handB * dt;
+      // Never swings past horizontal: beyond that it would be resting on the ceiling rather
+      // than hanging from it, and the sack would leave the arena entirely.
+      boss.handA = Math.max(-1.2, Math.min(1.2, boss.handA));
+      boss.x = boss.anchorX + Math.sin(boss.handA) * boss.tether;
+      boss.y = boss.anchorY + Math.cos(boss.handA) * boss.tether;
+    },
     update(boss, run, dt) {
       const player = run.player;
-      // Smaller units move faster, so the fight accelerates as it fragments.
-      const speed = 40 + boss.units.length * 9;
-      const unitRadius = boss.radius / Math.sqrt(boss.units.length);
 
-      for (const unit of boss.units) {
-        unit.angle += dt * 0.8;
-        const dx = player.x - unit.x;
-        const dy = player.y - unit.y;
-        const distance = Math.hypot(dx, dy) || 1;
-        unit.x += (dx / distance) * speed * dt;
-        unit.y += (dy / distance) * speed * dt;
-
-        // Contact with a unit is the main threat, so it is telegraphed by proximity alone
-        // and kept slow enough to outrun.
-        if (distance < unitRadius + player.stats.size) {
-          run.hurt?.(10 * boss.damageScale, unit.x, unit.y);
-        }
-      }
-
-      // The body follows the centroid, which is what the player's shots target.
-      let cx = 0;
-      let cy = 0;
-      for (const unit of boss.units) {
-        cx += unit.x;
-        cy += unit.y;
-      }
-      boss.x = cx / boss.units.length;
-      boss.y = cy / boss.units.length;
-
+      // Wasps pour out continuously, faster the more broken the nest is.
       boss.t1 -= dt;
       if (boss.t1 <= 0) {
-        boss.t1 = Math.max(0.9, 2.2 - boss.units.length * 0.15);
-        for (const unit of boss.units) {
-          const angle = Math.atan2(player.y - unit.y, player.x - unit.x);
-          shoot(boss, unit.x, unit.y, angle, 130, 8);
+        boss.t1 = Math.max(0.35, 1.5 - boss.phase * 0.28);
+        spawnEnemy("wasp", boss.x, boss.y + boss.radius * 0.7, 1);
+      }
+
+      // And it spits at the player on its own slower clock, so standing still at range is
+      // never safe either.
+      boss.t2 -= dt;
+      if (boss.t2 <= 0) {
+        boss.t2 = Math.max(1.1, 2.4 - boss.phase * 0.3);
+        const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
+        for (const spread of [-0.22, 0, 0.22]) {
+          shoot(boss, boss.x, boss.y, angle + spread, 130, 8);
         }
       }
     },
@@ -443,17 +795,47 @@ export const BOSSES = {
 
   /**
    * FLOOR 3 — THE MIRROR
-   * Mechanic: identification. It mirrors the player horizontally and splits into decoys;
-   * only the real one takes damage, and hitting a decoy costs the player. Punishes firing
-   * without looking, which the game's automatic targeting makes tempting.
+   * Mechanic: identification. It wears the player's own hull and splits into three copies
+   * from the outset. All three mirror the player, all three shoot, and all three are valid
+   * targets — but only one of them is real, and every phase burns one copy away until the
+   * last one has nowhere left to hide. Punishes firing without looking, which the game's
+   * automatic targeting makes tempting.
    */
   mirror: {
     name: "EL ESPEJO",
+    orbsRequired: 3,
     health: 1500,
     radius: 30,
     color: "#c77dff",
     phases: 3,
     startY: 0.16,
+    init(boss) {
+      // Two decoys from the very start rather than from phase 2: the fight is "which of the
+      // three is it" for its whole length, not just its back half.
+      boss.decoys = [
+        { x: boss.x - 90, y: boss.y, offset: -90 },
+        { x: boss.x + 90, y: boss.y, offset: 90 },
+      ];
+    },
+    onPhase(boss) {
+      // Each phase burns one copy off, so the identification problem visibly narrows: three
+      // candidates, then two, then only the real one left standing.
+      if (boss.decoys.length > 0) {
+        const gone = boss.decoys.pop();
+        if (gone) {
+          addHazard(boss, {
+            shape: "circle",
+            x: gone.x,
+            y: gone.y,
+            radius: 80,
+            warn: 0.6,
+            life: 1.1,
+            damage: 12,
+            color: "#c77dff",
+          });
+        }
+      }
+    },
     update(boss, run, dt) {
       const player = run.player;
       // Mirrored horizontally around the arena centre: the player controls its position,
@@ -481,19 +863,17 @@ export const BOSSES = {
         boss.state = "aiming";
       } else if (boss.state === "aiming" && boss.telegraph <= 0) {
         boss.state = "";
-        const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
         const shots = 3 + boss.phase;
-        for (let i = 0; i < shots; i++) {
-          shoot(boss, boss.x, boss.y, angle + (i - (shots - 1) / 2) * 0.2, 190, 10);
+        // Every copy fires, not just the real one — otherwise which one shot at you would
+        // give the answer away for free, and the whole identification puzzle collapses.
+        for (const source of [boss, ...boss.decoys]) {
+          const angle = Math.atan2(player.y - source.y, player.x - source.x);
+          for (let i = 0; i < shots; i++) {
+            shoot(boss, source.x, source.y, angle + (i - (shots - 1) / 2) * 0.2, 190, 10);
+          }
         }
       }
 
-      // Phase 2 onward: decoys. Only the body can be damaged; the decoys are drawn the same.
-      if (boss.phase >= 2 && boss.decoys.length === 0) {
-        for (let i = 0; i < 2; i++) {
-          boss.decoys.push({ x: boss.x, y: boss.y, offset: (i === 0 ? -1 : 1) * 90 });
-        }
-      }
       for (const decoy of boss.decoys) {
         const wanted = boss.x + decoy.offset;
         decoy.x += (wanted - decoy.x) * Math.min(1, dt * 2);
@@ -530,44 +910,80 @@ export const BOSSES = {
    */
   clockmaker: {
     name: "EL RELOJERO",
+    orbsRequired: 3,
     health: 1500,
     radius: 36,
     color: "#ffb03d",
     phases: 3,
     startY: 0.15,
     init(boss) {
-      boss.handA = 0;
-      boss.handB = Math.PI;
+      // Two clock hands, but they no longer merely sweep: each one actively reaches for the
+      // player, stretching out toward them and drawing back in. Every phase tears one off,
+      // so the boss visibly loses limbs as the fight goes on.
+      boss.arms = [
+        { angle: 0, length: 60, reach: 0, alive: true, cooldown: 0.6 },
+        { angle: Math.PI, length: 60, reach: 0, alive: true, cooldown: 2.1 },
+      ];
       // Four plates with one gap between them; the gap is the only firing window.
       boss.plateAngle = 0;
     },
+    onPhase(boss) {
+      // One arm torn off per phase, in order — the clock literally losing its hands.
+      const arm = boss.arms.find((a) => a.alive);
+      if (arm) {
+        arm.alive = false;
+        addHazard(boss, {
+          shape: "circle",
+          x: boss.x + Math.cos(arm.angle) * arm.length,
+          y: boss.y + Math.sin(arm.angle) * arm.length,
+          radius: 70,
+          warn: 0.6,
+          life: 1.1,
+          damage: 13,
+          color: "#ffb03d",
+        });
+      }
+    },
     update(boss, run, dt) {
       const player = run.player;
-      // Direction inverts in phase 2, which is the one thing the player must relearn.
-      const direction = boss.phase >= 2 ? -1 : 1;
-      boss.handA += dt * 0.75 * direction;
-      boss.handB -= dt * 1.15 * direction;
       // Fast enough that the firing window comes around every few seconds: this is meant to
       // be a rhythm to play into, not a wait.
       boss.plateAngle += dt * 2.2;
 
-      // The hands are lethal along their length; being under one is the hazard.
-      for (const [angle, length] of [
-        [boss.handA, arena.height * 0.55],
-        [boss.handB, arena.height * 0.34],
-      ]) {
+      // The arms reach: each turns toward the player at a limited rate and extends in a slow
+      // grab, then draws back. Limited turn plus a visible extension is what keeps a limb
+      // that can reach the whole arena fair — the player can always see it coming and step
+      // out of its line.
+      const maxReach = arena.height * 0.55;
+      for (const arm of boss.arms) {
+        if (!arm.alive) continue;
+        const wanted = Math.atan2(player.y - boss.y, player.x - boss.x);
+        // Turn toward the player, the short way round.
+        let delta = ((wanted - arm.angle + Math.PI * 3) % TAU) - Math.PI;
+        arm.angle += Math.max(-1.1 * dt, Math.min(1.1 * dt, delta));
+
+        arm.cooldown -= dt;
+        if (arm.cooldown <= 0) {
+          // A grab cycle: extend hard, then retract and wait.
+          arm.reach = 1;
+          arm.cooldown = 3.2;
+        }
+        arm.reach = Math.max(0, arm.reach - dt * 0.42);
+        const wantLength = 60 + arm.reach * (maxReach - 60);
+        arm.length += (wantLength - arm.length) * Math.min(1, dt * 3.2);
+
+        // Lethal along its length, as the hands always were.
         const dx = player.x - boss.x;
         const dy = player.y - boss.y;
         const distance = Math.hypot(dx, dy);
-        if (distance > length || distance < 20) continue;
-        const playerAngle = Math.atan2(dy, dx);
-        // A narrow angular width, because the hand's approach is fully visible.
-        if (angleDelta(playerAngle, angle) < 0.13) {
+        if (distance > arm.length || distance < 20) continue;
+        if (angleDelta(Math.atan2(dy, dx), arm.angle) < 0.15) {
           run.hurt?.(14 * boss.damageScale, boss.x, boss.y);
         }
       }
 
-      // Frozen bombs that detonate when their hour completes.
+      // Mortar bombs, lobbed onto where the player is standing. A long fuse: this is the
+      // boss's fairest attack and the player's cue to move.
       boss.t1 -= dt;
       if (boss.t1 <= 0) {
         boss.t1 = 2.2;
@@ -576,12 +992,20 @@ export const BOSSES = {
           x: player.x,
           y: player.y,
           radius: 54,
-          // A long fuse: this is the boss's fairest attack and the player's cue to move.
           warn: 1.4,
           life: 1.9,
           damage: 16,
           color: "#ffb03d",
         });
+      }
+
+      // And guided missiles alongside them, so the mortar's "just walk away" answer is not
+      // the whole fight. They steer, so the player has to actually break line rather than
+      // stroll out of a circle.
+      boss.t4 -= dt;
+      if (boss.t4 <= 0) {
+        boss.t4 = Math.max(2.4, 4.6 - boss.phase * 0.7);
+        launchMissileFrom(boss.x, boss.y + boss.radius, player.x, player.y);
       }
 
       // Phase 2 onward: twelve hour-turrets firing in sequence.
@@ -603,21 +1027,37 @@ export const BOSSES = {
         }
       }
 
-      // Phase 3: dense-time zones that slow the player inside them.
+      // Phase 3: it comes off its mounting entirely — tearing left and right across the top
+      // of the arena and throwing missile salvos as it goes. By this point it has lost both
+      // arms, so the fight needs a new threat to replace them, and a boss that has visibly
+      // come apart thrashing around is a better last act than one that sits still.
       if (boss.phase >= 3) {
+        // A pair of sine waves at unrelated frequencies rather than one: a single sine reads
+        // as a metronome the player can stand still and time, two read as erratic.
+        const sweep =
+          Math.sin(boss.phaseTime * 2.3) * 0.42 + Math.sin(boss.phaseTime * 3.9 + 1.1) * 0.18;
+        const wantX = arena.left + arena.width * (0.5 + sweep);
+        boss.x += (wantX - boss.x) * Math.min(1, dt * 4.5);
+
         boss.t3 -= dt;
         if (boss.t3 <= 0) {
-          boss.t3 = 4;
-          addHazard(boss, {
-            shape: "circle",
-            x: arena.left + arena.width * (0.25 + 0.5 * ((boss.phaseTime * 0.3) % 1)),
-            y: arena.top + arena.height * 0.7,
-            radius: 70,
-            warn: 0.8,
-            life: 3.4,
-            damage: 10,
-            color: "#c9a05c",
-          });
+          // Salvos, not a stream: a burst of four with a real gap after it, so there is
+          // always a window to close in and shoot back.
+          boss.t3 = 3.2;
+          boss.state = "salvo";
+          boss.stateTime = 0;
+          boss.lastTick = 0;
+        }
+        if (boss.state === "salvo") {
+          boss.stateTime += dt;
+          const fired = boss.lastTick;
+          const due = Math.floor(boss.stateTime / 0.18);
+          if (due > fired && fired < 4) {
+            boss.lastTick = fired + 1;
+            const spread = (fired - 1.5) * 26;
+            launchMissileFrom(boss.x + spread, boss.y + boss.radius, player.x, player.y);
+          }
+          if (fired >= 4) boss.state = "";
         }
       }
     },
@@ -636,96 +1076,313 @@ export const BOSSES = {
 
   /**
    * FLOOR 5 — THE DEVOURER
-   * Mechanic: colossal mass and destructible weak points. It fills the entire upper half of
-   * the screen, halving the play area, and its three eyes must be destroyed before the core
-   * opens. Designed for a vertical phone screen specifically: its body runs off both edges.
+   *
+   * Mechanic: a segmented serpent that must be eaten from the tail forward. Only its hindmost
+   * living segment can be hurt, so the whole fight is a navigation problem — the dangerous end
+   * hunts the player while the vulnerable end runs away from them.
+   *
+   * The body is not a set of positions the boss steers independently. It is the head's own
+   * history: every segment sits on a point the head has already travelled through. That one
+   * decision buys three things for free — genuine snaking motion, a body that streams in and
+   * out of the arena in the right order when it burrows, and the property the whole fight
+   * hangs on: when the head commits to diving off an edge, the tail is the last thing still
+   * inside, so its escape is also the player's best window.
+   *
+   * It gets faster and sharper with every segment it loses, so the fight accelerates as it is
+   * won rather than petering out. The telegraph floor is never scaled with it: MIN_TELEGRAPH
+   * is a promise, not a difficulty knob.
    */
   devourer: {
     name: "EL DEVORADOR",
-    health: 2600,
-    radius: 90,
+    // Its own body is its layered defence — a generic shield on top would be redundant, and
+    // would sit in the wrong place anyway, since the "boss" proper is only ever the head.
+    shieldStyle: "none",
+    // Segments live and die by phase changes alone (see onPhase). damageBoss must never
+    // retire the tail part itself, or the body would be left unguarded for the rest of the
+    // frame and the "only the tail is vulnerable" rule would lapse.
+    partsManaged: true,
+    // One orb per segment. Five segments, five phases, five orbs: each segment carries a
+    // fifth of the health bar, so killing one advances exactly one phase and pays out
+    // exactly one orb through the ordinary per-phase machinery in updateBoss.
+    orbsRequired: 5,
+    // Was 2600: with only one small point ever hittable (the tail), the old total made it
+    // the tankiest fight in the game by a wide margin even though its hitbox is the
+    // smallest. Trimmed down closer to the pack.
+    health: 1900,
+    radius: 26,
     color: "#ff4d6d",
-    phases: 4,
-    startY: 0.02,
+    phases: 5,
+    startY: 0.18,
     init(boss) {
-      // Three eyes across the body. Each destroyed one advances the fight and removes an
-      // attack, so the fight visibly gets less busy as the player wins.
-      const spread = arena.width * 0.3;
-      const eyes = [-1, 0, 1];
-      boss.parts = eyes.map((offset, index) => ({
-        id: `eye${index}`,
-        ox: offset * spread,
-        oy: arena.height * 0.12,
-        radius: 22,
-        health: 320,
-        maxHealth: 320,
-        alive: true,
-        flash: 0,
-      }));
-      // The body sits above the top edge: the player only ever sees its underside.
-      boss.y = arena.top - arena.height * 0.06;
+      boss.units = [];
+      for (let i = 0; i < SERPENT_SEGMENTS; i++) {
+        boss.units.push({ x: boss.x, y: boss.y, alive: true, index: i, sub: false, angle: 0 });
+      }
+      // The trail the body rides on, newest point first. Seeded with the spawn position so a
+      // freshly created serpent starts stacked up rather than scattered across the origin.
+      boss.trail = [];
+      for (let i = 0; i < SERPENT_SEGMENTS * SERPENT_POINTS_PER + 10; i++) {
+        boss.trail.push({ x: boss.x, y: boss.y, sub: false });
+      }
+      boss.angle = Math.PI / 2;
+      boss.state = "";
+      boss.stateTime = 0;
+      // The tail is modelled as the boss's one and only destructible part, which is what
+      // makes the rest of the body unhittable: hitsBoss() refuses the body outright while any
+      // part still stands, and damageBoss routes every hit into the nearest living one.
+      armSerpentTail(boss);
+    },
+    // Switching off can land the head mid-lunge, mid-turn or burrowed off-arena — any of
+    // which would otherwise freeze it there permanently, since always() stops steering it
+    // once deactivated. Snap it to a calm, fully-on-arena rest pose so the player is always
+    // left looking at the whole body, tail glowing, rather than a lone floating segment.
+    onDeactivate(boss) {
+      boss.state = "";
+      boss.stateTime = 0;
+      boss.x = Math.max(arena.left + 60, Math.min(arena.right - 60, boss.x));
+      boss.y = Math.max(arena.top + 60, Math.min(arena.bottom - 60, boss.y));
+      // Lay down a short straight run of fresh, all-visible trail behind the resting head so
+      // every segment has somewhere on-arena to sit immediately, instead of waiting for the
+      // old (possibly submerged) trail to scroll out over the next several seconds.
+      const backX = -Math.cos(boss.angle);
+      const backY = -Math.sin(boss.angle);
+      const count = SERPENT_SEGMENTS * SERPENT_POINTS_PER + 10;
+      boss.trail = [];
+      for (let i = 0; i < count; i++) {
+        boss.trail.push({
+          x: boss.x + backX * i * SERPENT_POINT_GAP,
+          y: boss.y + backY * i * SERPENT_POINT_GAP,
+          sub: false,
+        });
+      }
+    },
+    onPhase(boss) {
+      // A phase change means a segment's share of the bar just ran out. The phase number is
+      // the single source of truth for how much body is left — a loop rather than one kill,
+      // because a big enough hit can vault two thresholds at once and updateBoss reports that
+      // as a single jump. Killing exactly one segment there would leave the body and the orb
+      // count permanently out of step with each other.
+      const wantAlive = Math.max(1, SERPENT_SEGMENTS - (boss.phase - 1));
+      while (boss.units.filter((u) => u.alive).length > wantAlive) {
+        const tail = serpentTail(boss);
+        if (!tail) break;
+        addHazard(boss, {
+          shape: "circle",
+          x: tail.x,
+          y: tail.y,
+          radius: 74,
+          warn: 0.6,
+          life: 1.1,
+          damage: 14,
+          color: "#ff4d6d",
+        });
+        tail.alive = false;
+      }
+      armSerpentTail(boss);
+    },
+    /**
+     * Movement and the body both run every frame, breather or not: a serpent that froze
+     * mid-slither for a second and a half after every segment would read as broken.
+     */
+    always(boss, run, dt) {
+      const player = run.player;
+      const alive = boss.units.filter((u) => u.alive).length;
+      // Losing weight sharpens its turning and attacks, but never its raw speed — a faster
+      // serpent every segment lost made it outrun the player entirely by the time it was
+      // down to one, with no way to actually put distance on it.
+      const agility = 1 + (SERPENT_SEGMENTS - alive) * 0.26;
+      const speed = 132;
+
+      boss.stateTime += dt;
+
+      // Deactivated, it holds the resting pose onDeactivate snapped it into rather than
+      // continuing to hunt, wind up or dive — but the trail/segment bookkeeping below still
+      // has to run so that pose actually reaches the body instead of leaving it stuck one
+      // frame behind.
+      if (boss.deactivated) {
+        // fallthrough to trail/segment sync
+      } else if (boss.state === "burrowed") {
+        // Underground: it keeps travelling, but none of it is drawn or collides until it
+        // surfaces. Hard-capped, because a boss that cannot be reached cannot be beaten.
+        boss.x += Math.cos(boss.angle) * speed * 1.5 * dt;
+        boss.y += Math.sin(boss.angle) * speed * 1.5 * dt;
+        if (boss.stateTime > SERPENT_BURROW_TIME) {
+          // Surfaces from a random edge, aimed back across the arena so it always re-enters
+          // rather than skimming straight back out of the side it appeared from.
+          //
+          // The entry point has to land *inside* the hunting state's own "gone too far,
+          // dive" margin (30px past the edge, below) — placing it at 40px used to mean the
+          // very first hunting frame after resurfacing saw itself as already out of bounds
+          // and dove straight back under, forever, without a single visible frame in
+          // between. That is what was leaving the serpent as a stuck, invisible "ball".
+          const edge = run.rng ? run.rng.int(0, 2) : 0;
+          if (edge === 0) {
+            boss.x = arena.left - 12;
+            boss.y = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
+            boss.angle = 0;
+          } else if (edge === 1) {
+            boss.x = arena.right + 12;
+            boss.y = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
+            boss.angle = Math.PI;
+          } else {
+            boss.x = arena.left + arena.width * (run.rng ? run.rng.range(0.2, 0.8) : 0.5);
+            boss.y = arena.top - 12;
+            boss.angle = Math.PI / 2;
+          }
+          boss.state = "";
+          boss.stateTime = 0;
+        }
+      } else if (boss.state === "winding") {
+        // Coiled to strike: it holds still and aims. The telegraph never drops below the
+        // game's own floor, however agile it has become.
+        boss.aimX = player.x - boss.x;
+        boss.aimY = player.y - boss.y;
+        const len = Math.hypot(boss.aimX, boss.aimY) || 1;
+        boss.aimX /= len;
+        boss.aimY /= len;
+        boss.angle = Math.atan2(boss.aimY, boss.aimX);
+        if (boss.stateTime >= Math.max(MIN_TELEGRAPH, 0.85 - (agility - 1) * 0.2)) {
+          boss.state = "lunging";
+          boss.stateTime = 0;
+        }
+      } else if (boss.state === "lunging") {
+        boss.x += boss.aimX * speed * 2.6 * dt;
+        boss.y += boss.aimY * speed * 2.6 * dt;
+        if (boss.stateTime > 0.55) {
+          boss.state = "";
+          boss.stateTime = 0;
+        }
+      } else {
+        // Hunting: a limited turn toward the player, so it arcs around rather than tracking
+        // like a homing missile and can always be sidestepped.
+        const wanted = Math.atan2(player.y - boss.y, player.x - boss.x);
+        const delta = ((wanted - boss.angle + Math.PI * 3) % TAU) - Math.PI;
+        const turn = 1.5 * agility * dt;
+        boss.angle += Math.max(-turn, Math.min(turn, delta));
+        boss.x += Math.cos(boss.angle) * speed * dt;
+        boss.y += Math.sin(boss.angle) * speed * dt;
+
+        // Leaving under its own steam counts as burrowing: it dives rather than bouncing off
+        // an invisible wall, which is what makes the arena feel open at its edges.
+        const out =
+          boss.x < arena.left - 30 ||
+          boss.x > arena.right + 30 ||
+          boss.y < arena.top - 30 ||
+          boss.y > arena.bottom + 30;
+        if (out) {
+          boss.state = "burrowed";
+          boss.stateTime = 0;
+        }
+      }
+
+      // Record the head's path. Points are laid down by distance travelled rather than once
+      // per frame, so the body's spacing does not change with its speed. Anything recorded
+      // from outside the arena is flagged submerged: those points are neither drawn nor
+      // collided, which is what lets it vanish into one edge and stream back out of another
+      // without a body stretched across the gap in between.
+      const head = boss.trail[0];
+      if (!head || Math.hypot(boss.x - head.x, boss.y - head.y) >= SERPENT_POINT_GAP) {
+        const submerged = boss.state === "burrowed" || serpentOutside(boss.x, boss.y);
+        boss.trail.unshift({ x: boss.x, y: boss.y, sub: submerged });
+        const cap = SERPENT_SEGMENTS * SERPENT_POINTS_PER + 10;
+        if (boss.trail.length > cap) boss.trail.length = cap;
+      }
+
+      // Segments ride the trail, each a fixed number of points further back than the last.
+      for (const unit of boss.units) {
+        const at = Math.min((unit.index + 1) * SERPENT_POINTS_PER, boss.trail.length - 1);
+        const point = boss.trail[at];
+        const ahead = boss.trail[Math.max(0, at - 2)];
+        if (!point) continue;
+        unit.x = point.x;
+        unit.y = point.y;
+        unit.sub = point.sub;
+        if (ahead) unit.angle = Math.atan2(ahead.y - point.y, ahead.x - point.x);
+      }
+
+      // The living tail is the boss's one part, so its offset has to follow it every frame.
+      const tail = serpentTail(boss);
+      const part = boss.parts[0];
+      if (tail && part) {
+        part.ox = tail.x - boss.x;
+        part.oy = tail.y - boss.y;
+        // The part is deliberately immortal, and its health is recomputed from the boss's
+        // own bar rather than being allowed to drain to zero on its own.
+        //
+        // This matters more than it looks. hitsBoss() only refuses the body while some part
+        // is still standing, so the instant this part died of its own accord the whole
+        // serpent — head included — became a legal target and the "only the tail is
+        // vulnerable" rule silently evaporated. Segment deaths are owned by onPhase and
+        // nothing else; this part just reports how far through the current segment the
+        // player is.
+        const share = boss.maxHealth / SERPENT_SEGMENTS;
+        const aliveCount = boss.units.filter((u) => u.alive).length;
+        part.alive = true;
+        part.maxHealth = share;
+        part.health = Math.max(1, boss.health - (aliveCount - 1) * share);
+        // Visibly wearing down, not just a health number ticking somewhere unseen: the
+        // segment being fought shrinks as it is worn out, down to a minimum so it never
+        // disappears (and stays a fair target) before it actually dies.
+        const worn = part.health / part.maxHealth;
+        part.radius = SERPENT_TAIL_BASE_RADIUS * (SERPENT_TAIL_MIN_SCALE + (1 - SERPENT_TAIL_MIN_SCALE) * worn);
+      }
+
+      // Body contact. The head is the worst of it; the rest is a moving wall.
+      if (!serpentOutside(boss.x, boss.y) && boss.state !== "burrowed") {
+        if (Math.hypot(player.x - boss.x, player.y - boss.y) < boss.radius + player.stats.size) {
+          run.hurt?.(18 * boss.damageScale, boss.x, boss.y);
+        }
+      }
+      for (const unit of boss.units) {
+        if (!unit.alive || unit.sub) continue;
+        const reach = SERPENT_SEGMENT_RADIUS + player.stats.size;
+        if (Math.hypot(player.x - unit.x, player.y - unit.y) < reach) {
+          run.hurt?.(10 * boss.damageScale, unit.x, unit.y);
+        }
+      }
     },
     update(boss, run, dt) {
       const player = run.player;
-      boss.x = arena.left + arena.width / 2 + Math.sin(boss.phaseTime * 0.4) * 18;
-      const livingEyes = boss.parts.filter((part) => part.alive).length;
+      const alive = boss.units.filter((u) => u.alive).length;
+      const agility = 1 + (SERPENT_SEGMENTS - alive) * 0.26;
+      if (boss.state === "burrowed") return;
 
-      // Attack 1 — telegraphed columns of rain. Always available.
+      // Spit: a fan from the mouth, so hanging back at range is not free either.
       boss.t1 -= dt;
-      if (boss.t1 <= 0) {
-        boss.t1 = 1.9;
-        const columns = 2 + boss.phase;
-        for (let i = 0; i < columns; i++) {
-          const x = arena.left + arena.width * ((i + 0.5) / columns) + Math.sin(boss.phaseTime + i) * 20;
+      if (boss.t1 <= 0 && boss.state === "") {
+        boss.t1 = Math.max(1, 2.4 / agility);
+        const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
+        for (const spread of [-0.26, 0, 0.26]) {
+          shoot(boss, boss.x, boss.y, angle + spread, 170, 10);
+        }
+      }
+
+      // Lunge: winds up, then strikes in a straight line. The wind-up is both the warning and
+      // the player's opening to break for the tail while the head is committed elsewhere.
+      boss.t2 -= dt;
+      if (boss.t2 <= 0 && boss.state === "") {
+        boss.t2 = Math.max(2.2, 4.2 / agility);
+        boss.state = "winding";
+        boss.stateTime = 0;
+      }
+
+      // Tail lash: without it, reaching the weak point would be free damage forever. This is
+      // what gives the fight its actual rhythm — close in, ride out the lash, land hits.
+      const tail = serpentTail(boss);
+      boss.t4 -= dt;
+      if (tail && !tail.sub && boss.t4 <= 0) {
+        if (Math.hypot(player.x - tail.x, player.y - tail.y) < 120) {
+          boss.t4 = 2.6;
           addHazard(boss, {
-            shape: "rect",
-            x,
-            y: arena.top + arena.height * 0.6,
-            halfW: 26,
-            halfH: arena.height * 0.4,
-            // Shadows on the ground, well ahead of the strike.
-            warn: 0.9,
-            life: 1.5,
+            shape: "circle",
+            x: tail.x,
+            y: tail.y,
+            radius: 86,
+            warn: MIN_TELEGRAPH + 0.15,
+            life: 1,
             damage: 15,
-            color: "#ff4d6d",
+            color: "#ff8098",
           });
-        }
-      }
-
-      // Attack 2 — eye lasers, one per living eye. Removing eyes removes lasers.
-      if (livingEyes > 0) {
-        boss.t2 -= dt;
-        if (boss.t2 <= 0) {
-          boss.t2 = 2.6;
-          for (const part of boss.parts) {
-            if (!part.alive) continue;
-            const ex = boss.x + part.ox;
-            const ey = boss.y + part.oy;
-            const angle = Math.atan2(player.y - ey, player.x - ex);
-            for (let i = -1; i <= 1; i++) shoot(boss, ex, ey, angle + i * 0.16, 170, 11);
-          }
-        }
-      }
-
-      // Attack 3 — spat enemies, from phase 2.
-      if (boss.phase >= 2) {
-        boss.t3 -= dt;
-        if (boss.t3 <= 0) {
-          boss.t3 = 5.5;
-          for (let i = 0; i < 2 + boss.phase; i++) {
-            spawnEnemy("swarmling", boss.x + (i - 2) * 30, arena.top + 40, 1);
-          }
-        }
-      }
-
-      // Final phase, with every eye destroyed: the core is open and everything fires at
-      // once. No new attacks by design — the player already knows all of them, and the
-      // finale should test execution rather than teach.
-      if (livingEyes === 0 && boss.phase >= 3) {
-        boss.angle += dt * 1.2;
-        if (Math.floor(boss.phaseTime * 4) !== boss.lastTick) {
-          boss.lastTick = Math.floor(boss.phaseTime * 4);
-          ring(boss, 14, 120, 10, boss.angle, boss.angle + Math.PI, 0.5);
         }
       }
     },

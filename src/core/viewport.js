@@ -8,8 +8,18 @@ export const LOGICAL_WIDTH = 480;
 /** Logical height is derived from the aspect ratio but clamped, so extreme phones stay fair. */
 export const MIN_LOGICAL_HEIGHT = 760;
 export const MAX_LOGICAL_HEIGHT = 1080;
-/** Capping DPR keeps fill rate sane on mid-range devices. */
-const MAX_DPR = 2;
+/**
+ * Rendering resolution, forced flat rather than following the device's own pixel ratio.
+ *
+ * This was tried the other way (matching device DPR, up to a cap of 3) to fix jagged edges on
+ * high-density phones, and it did — but fill rate scales with the *square* of this number, and
+ * a busy room now routinely has a boss, a full wave, a beam, several rockets, a bombardment and
+ * a screen of particles on top of the bloom pass all at once. On a 3x-density phone that traded
+ * a real frame-rate drop under exactly that load for sharper edges. Flat 1x is the version that
+ * holds 60fps everywhere, which matters far more than crispness — a soft edge is barely
+ * noticeable moving at speed; a stutter during a boss fight is not.
+ */
+const RENDER_DPR = 1;
 
 /**
  * @typedef {object} Viewport
@@ -76,7 +86,7 @@ export function resize() {
 
   // Fit the logical box inside the window without ever cropping it.
   const scale = Math.min(cssWidth / viewport.width, cssHeight / viewport.height);
-  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  const dpr = RENDER_DPR;
 
   const displayWidth = viewport.width * scale;
   const displayHeight = viewport.height * scale;

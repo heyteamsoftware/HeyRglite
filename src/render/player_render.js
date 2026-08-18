@@ -10,7 +10,7 @@
 
 import { TAU, lerp } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
-import { square, circle, ring, polygon, withGlow } from "./draw.js";
+import { square, circle, ring, polygon, tracePolygon, withGlow, lerpColor } from "./draw.js";
 
 /**
  * Draw order for mutation layers. Fixed rather than acquisition-ordered, so the same build
@@ -49,12 +49,61 @@ export function drawPlayerBody(ctx, player, x, y, time) {
     if (draw) draw(ctx, x, y, half, time, player);
   }
 
-  // The body itself. Always a square, always the same colour: it is the anchor that makes
-  // every other layer read as an addition rather than a different character.
-  withGlow(ctx, COLORS.playerGlow, 16, () => {
-    square(ctx, x, y, half, COLORS.player);
-  });
-  square(ctx, x, y, half * 0.45, "#ffffff");
+  // The interceptor: a swept arrowhead with a V-tail and a single motor. Unlike the old
+  // symmetric hull, this shape has an actual front — so the whole model now turns to face
+  // where it's heading (see headingAngle()) instead of just leaning into it, or a sharp
+  // swept wing would spend half its time pointed sideways at its own direction of travel.
+  const speed = Math.hypot(player.velocityX, player.velocityY);
+  const heading = headingAngle(player, speed);
+  drawEngineFlame(ctx, player, x, y, half, speed, heading);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(heading);
+  ctx.translate(-x, -y);
+
+  const hullFill = lerpColor(COLORS.player, "#05060a", 0.68);
+  // Drawn nose-up in local space (toward -Y) since `heading` already carries the real facing;
+  // the V-tail flares out behind, wings mid-hull.
+  const nose = -half * 1.3;
+  const tailY = half * 1.15;
+  const wingY = half * 0.25;
+  const wingSpan = half * 1.35;
+
+  // Deliberately drawn flat, with no glow at all: the player's own hull was the one thing on
+  // screen whose shape had stopped being readable, because a glow pass here plus the
+  // full-frame bloom over the top washed the silhouette into a yellow smear. The outline
+  // carries the shape now, and the bloom still catches the engine and the cockpit.
+  ctx.beginPath();
+  ctx.moveTo(x, y + nose);
+  ctx.lineTo(x + wingSpan, y + wingY);
+  ctx.lineTo(x + half * 0.4, y + tailY);
+  ctx.lineTo(x, y + half * 0.62);
+  ctx.lineTo(x - half * 0.4, y + tailY);
+  ctx.lineTo(x - wingSpan, y + wingY);
+  ctx.closePath();
+  ctx.fillStyle = hullFill;
+  ctx.fill();
+  ctx.strokeStyle = COLORS.player;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // A spine line down the middle, and wing panel lines.
+  ctx.strokeStyle = "rgba(250, 255, 51, 0.5)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + nose + half * 0.2);
+  ctx.lineTo(x, y + half * 0.5);
+  ctx.moveTo(x, y + wingY);
+  ctx.lineTo(x + wingSpan * 0.8, y + wingY + half * 0.15);
+  ctx.moveTo(x, y + wingY);
+  ctx.lineTo(x - wingSpan * 0.8, y + wingY + half * 0.15);
+  ctx.stroke();
+
+  // Cockpit, set forward on the spine.
+  square(ctx, x, y + nose * 0.35, half * 0.28, "#ffffff");
+  ctx.restore();
+
   drawAimTurret(ctx, x, y, half, player);
   const weaponMark = WEAPON_MARKS[player.stats.weapon];
   if (weaponMark) weaponMark(ctx, x, y, half, time);
@@ -64,6 +113,77 @@ export function drawPlayerBody(ctx, player, x, y, time) {
     const draw = FRONT_LAYERS[layer];
     if (draw) draw(ctx, x, y, half, time, player);
   }
+}
+
+/**
+ * The interceptor has an actual front, unlike the old symmetric hull, so it has to turn to
+ * face where it's going rather than just lean into it — a swept arrowhead sliding sideways
+ * nose-first would look broken. Held as a smoothed direction *vector*, not an angle: lerping
+ * an angle directly breaks at the ±180° wrap, lerping the vector it comes from doesn't.
+ */
+let headingDirX = 0;
+let headingDirY = -1;
+let lastHeadingTime = 0;
+
+/**
+ * @param {import('../game/player.js').Player} player @param {number} speed
+ * @returns {number} radians to rotate the hull so its nose (drawn along local -Y) points
+ *   toward the direction of travel, holding its last heading rather than snapping back to
+ *   "up" the moment the ship coasts to a stop.
+ */
+function headingAngle(player, speed) {
+  const now = performance.now();
+  const dt = lastHeadingTime ? Math.min(0.1, (now - lastHeadingTime) / 1000) : 0;
+  lastHeadingTime = now;
+
+  const targetX = speed > 8 ? player.velocityX / speed : headingDirX;
+  const targetY = speed > 8 ? player.velocityY / speed : headingDirY;
+  const t = 1 - Math.exp(-9 * dt);
+  headingDirX += (targetX - headingDirX) * t;
+  headingDirY += (targetY - headingDirY) * t;
+  const mag = Math.hypot(headingDirX, headingDirY) || 1;
+  headingDirX /= mag;
+  headingDirY /= mag;
+  return Math.atan2(headingDirX, -headingDirY);
+}
+
+/**
+ * The engine, burning from the tail regardless of which way the hull is currently rotated,
+ * scaled to how hard the ship is being pushed. Idles to a small flicker when standing still
+ * rather than cutting out entirely, so the ship never looks powered down mid-fight.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/player.js').Player} player
+ * @param {number} x @param {number} y @param {number} half @param {number} speed
+ * @param {number} heading the hull's own current facing, from headingAngle()
+ */
+function drawEngineFlame(ctx, player, x, y, half, speed, heading) {
+  const flicker = 0.7 + 0.3 * Math.sin(performance.now() * 0.045);
+  const thrust = Math.min(1, speed / 300);
+  const length = half * (0.5 + thrust * 2.1) * flicker;
+  if (length < half * 0.3) return;
+
+  // The tail sits at local (0, +1.15·half) before rotation — the nose is at local (0, -1.3·half),
+  // see drawPlayerBody(). Rotating (0, +1) by `heading` gives (-sinθ, cosθ), which is the tail's
+  // real position and the direction the flame burns, independent of instantaneous velocity so
+  // it never flickers to a different angle than the hull it's attached to.
+  const tailX = -Math.sin(heading) * half * 1.15;
+  const tailY = Math.cos(heading) * half * 1.15;
+  const dirX = -Math.sin(heading);
+  const dirY = Math.cos(heading);
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = COLORS.player;
+  ctx.globalAlpha = 0.75 * (0.5 + thrust * 0.5);
+  ctx.lineWidth = half * 0.44;
+  ctx.beginPath();
+  ctx.moveTo(x + tailX, y + tailY);
+  ctx.lineTo(x + dirX * (half * 1.15 + length), y + dirY * (half * 1.15 + length));
+  ctx.stroke();
+  ctx.globalAlpha = 0.85;
+  circle(ctx, x + tailX, y + tailY, half * 0.24 * flicker, "#ffffff");
+  ctx.restore();
 }
 
 // `player.aimX/aimY` only actually changes at the moment a shot fires — the simulation has
@@ -312,6 +432,103 @@ const WEAPON_MARKS = {
     withGlow(ctx, "rgba(150, 210, 255, 0.9)", 12, () => {
       circle(ctx, x, y - half * 1.8, half * 0.55 * pulse, "#c8ecff");
     });
+  },
+  rocketeer(ctx, x, y, half, time) {
+    // A pair of loaded tubes riding the wings, echoing the rocket pod ability's own mark.
+    ctx.fillStyle = "#8fe4ff";
+    for (const side of [-1, 1]) {
+      ctx.fillRect(x + side * half * 1.5 - 1.5, y - half * 0.2, 3, half * 1.1);
+      circle(ctx, x + side * half * 1.5, y - half * 0.2, 2, "#d8f6ff");
+    }
+  },
+  prism(ctx, x, y, half, time) {
+    // A standing lance of light, always lit rather than pulsing on a cycle — the weapon it
+    // represents never actually turns off.
+    const shimmer = 0.6 + 0.4 * Math.sin(time * 16);
+    ctx.strokeStyle = `rgba(200, 245, 255, ${shimmer.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x, y - half * 3.6);
+    ctx.stroke();
+  },
+  starlord(ctx, x, y, half, time) {
+    // A faint permanent corona, hinting at the invincibility the weapon keeps circling back to.
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    for (let i = 0; i < 5; i++) {
+      const angle = time * 3 + (i / 5) * TAU;
+      const r = half * (1.5 + pulse * 0.3);
+      circle(ctx, x + Math.cos(angle) * r, y + Math.sin(angle) * r, 1.4, "#ffe882");
+    }
+  },
+  bulwark(ctx, x, y, half, time) {
+    // A faceted plate hugging the hull, standing in for the deflector field always running.
+    tracePolygon(ctx, x, y, half * 1.7, 7, time * 0.6);
+    ctx.strokeStyle = "rgba(157, 255, 232, 0.7)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  },
+  admiral(ctx, x, y, half, time) {
+    // A small pennant, the flagship marker for a build that fights through its own squadron.
+    ctx.fillStyle = "#ffd27e";
+    ctx.beginPath();
+    ctx.moveTo(x, y - half * 1.9);
+    ctx.lineTo(x + half * 0.9, y - half * 1.55);
+    ctx.lineTo(x, y - half * 1.2);
+    ctx.closePath();
+    ctx.fill();
+  },
+  minefield(ctx, x, y, half, time) {
+    // A steady trickle of small charges dropping straight from the tail.
+    ctx.fillStyle = "#ffb03d";
+    for (let i = 0; i < 3; i++) {
+      const fall = ((time * 0.9 + i / 3) % 1) * half * 2.2;
+      circle(ctx, x + (i - 1) * half * 0.7, y + half * 0.8 + fall, 2, "#ffb03d");
+    }
+  },
+  doomsday(ctx, x, y, half, time) {
+    // A held warhead marker, dim until it is actually spent — bright red, unmissable.
+    const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+    withGlow(ctx, `rgba(255, 90, 90, ${(0.5 + pulse * 0.3).toFixed(2)})`, 10, () => {
+      polygon(ctx, x, y - half * 1.9, half * 0.4, 3, "#ff5a5a", Math.PI);
+    });
+  },
+  overlord(ctx, x, y, half, time) {
+    // A slowly filling ring, standing in for the damage bank charging toward its release.
+    const fill = (time * 0.5) % 1;
+    ctx.strokeStyle = "rgba(199, 125, 255, 0.35)";
+    ctx.lineWidth = 2;
+    ring(ctx, x, y, half * 1.6, "rgba(199, 125, 255, 0.35)", 2);
+    ctx.strokeStyle = "#c77dff";
+    ctx.beginPath();
+    ctx.arc(x, y, half * 1.6, -Math.PI / 2, -Math.PI / 2 + TAU * fill);
+    ctx.stroke();
+  },
+  chronos(ctx, x, y, half, time) {
+    // A slow, oversized clock hand sweeping — everything else on screen is running behind it.
+    const angle = time * 0.8;
+    ctx.strokeStyle = "rgba(170, 130, 255, 0.75)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(angle) * half * 2.2, y + Math.sin(angle) * half * 2.2);
+    ctx.stroke();
+    ring(ctx, x, y, half * 2.2, "rgba(170, 130, 255, 0.25)", 1);
+  },
+  arsenal(ctx, x, y, half, time) {
+    // A little of everything: a tube, a charge and a flicker of light, since the weapon
+    // itself is every heavy system running at once.
+    ctx.fillStyle = "#8fe4ff";
+    ctx.fillRect(x + half * 1.4 - 1.5, y - half * 0.2, 3, half * 0.9);
+    ctx.fillStyle = "#ffb03d";
+    circle(ctx, x - half * 1.3, y + half * 1.1, 2, "#ffb03d");
+    const pulse = 0.5 + 0.5 * Math.sin(time * 14);
+    ctx.strokeStyle = `rgba(200, 245, 255, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x, y - half * 2.6);
+    ctx.stroke();
   },
 };
 

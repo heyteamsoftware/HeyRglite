@@ -3,16 +3,23 @@
  * waves. One occasionally floats in from an edge, crosses the arena in a straight line at a
  * constant drift, and either exits the far side or gets shot — which breaks it into two
  * smaller ones, Asteroids-style, down to a tier that just vanishes. An enemy that blunders
- * into one dies on contact, same as flying into anything else solid.
+ * into one dies on contact, same as flying into anything else solid — including a mothership,
+ * which is just another (much bigger) entry in the same enemy pool. A boss is its own separate
+ * system with real health rather than a one-hit kill, so it takes a solid chunk of damage
+ * instead of dying outright.
  */
 
 import { createPool } from "../core/pool.js";
 import { arena } from "./arena.js";
 import { enemies, damageEnemy } from "./enemies.js";
+import { damageBoss } from "./bosses.js";
 import { dropPickup } from "./pickups.js";
+import { emit, EVENTS } from "../core/events.js";
 
 /** Radius per tier, largest first. Splitting always steps down one tier. */
 const TIER_RADIUS = [26, 16, 9];
+/** How much of a boss's max health a full-size asteroid takes off on contact, by tier. */
+const BOSS_HIT_FRACTION = [0.035, 0.022, 0.012];
 
 /** Roughly how often one drifts in, before snapping onto the beat grid via the caller. */
 const SPAWN_INTERVAL_RANGE = [22, 38];
@@ -68,11 +75,14 @@ export function resetAsteroids() {
 }
 
 /**
- * Advances every asteroid, spawns a new one on schedule, and kills any enemy it touches.
+ * Advances every asteroid, spawns a new one on schedule, and damages whatever it touches —
+ * any regular enemy (a mothership included, since it's just a big entry in the same pool)
+ * outright, or the room's boss for a real chunk of its health.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} dt
+ * @param {import('../game/bosses.js').Boss|null} [boss]
  */
-export function updateAsteroids(rng, dt) {
+export function updateAsteroids(rng, dt, boss = null) {
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnTimer = rng.range(SPAWN_INTERVAL_RANGE[0], SPAWN_INTERVAL_RANGE[1]);
@@ -96,22 +106,48 @@ export function updateAsteroids(rng, dt) {
       continue;
     }
 
-    // An enemy that drifts into it dies outright; the asteroid itself takes the same one
-    // step down in tier that a player shot would cause, so ramming into the room's rock is a
-    // real, if clumsy, way to clear one out of the way.
-    let hitEnemy = false;
+    // The *nearest* overlapping enemy, not just the first one the pool happens to list —
+    // otherwise a mothership or boss surrounded by its own spawned swarmlings would never
+    // actually get hit, since some tiny escort sitting anywhere in the array would always
+    // intercept the contact first. A tumbling rock plausibly hits whatever it's actually
+    // closest to, not whatever spawned first.
+    let closestIndex = -1;
+    let closestDistSq = Infinity;
     for (let e = 0; e < enemies.count; e++) {
       const enemy = enemies.items[e];
       const reach = a.radius + enemy.size;
       const dx = enemy.x - a.x;
       const dy = enemy.y - a.y;
-      if (dx * dx + dy * dy <= reach * reach) {
-        damageEnemy(e, enemy.maxHealth, false, a.x, a.y);
-        hitEnemy = true;
-        break;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= reach * reach && distSq < closestDistSq) {
+        closestDistSq = distSq;
+        closestIndex = e;
       }
     }
-    if (hitEnemy) {
+
+    // The boss competes on the same "nearest" basis, so a rock drifting past an unshielded
+    // boss standing in front of its own minions still hits the boss if it's actually closer.
+    if (boss && !boss.dead) {
+      const reach = a.radius + boss.radius;
+      const dx = boss.x - a.x;
+      const dy = boss.y - a.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= reach * reach && (closestIndex < 0 || distSq < closestDistSq)) {
+        const fraction = BOSS_HIT_FRACTION[Math.min(a.tier, BOSS_HIT_FRACTION.length - 1)];
+        const justDied = damageBoss(boss, boss.maxHealth * fraction, a.x, a.y, rng);
+        if (justDied) {
+          emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius });
+        }
+        destroyAsteroid(a, rng);
+        asteroids.release(i);
+        continue;
+      }
+    }
+
+    if (closestIndex >= 0) {
+      // The asteroid itself takes the same one step down in tier that a player shot would
+      // cause, so ramming into the room's rock is a real, if clumsy, way to clear one out.
+      damageEnemy(closestIndex, enemies.items[closestIndex].maxHealth, false, a.x, a.y);
       destroyAsteroid(a, rng);
       asteroids.release(i);
       continue;

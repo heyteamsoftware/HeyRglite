@@ -1,9 +1,15 @@
 /**
- * Feel: particles, damage numbers, screenshake and hitstop.
+ * Feel: particles, damage numbers, screenshake, hitstop and the impulses that make the floor
+ * grid react to what happens on top of it.
  *
  * None of this changes the simulation. It reads game events and produces things to look at,
  * which is what separates a prototype from a game. It is also entirely skippable: the
  * headless simulator never loads this module.
+ *
+ * Everything bright is drawn additively (`lighter`): two sparks crossing sum their light into
+ * white rather than stacking muddy alpha over each other, which is what makes a busy fight
+ * read as energy instead of confetti. Smoke is the one exception and stays on normal alpha —
+ * additive smoke would glow, which is the opposite of what smoke does.
  */
 
 import { createPool } from "../core/pool.js";
@@ -16,11 +22,17 @@ import { fontString } from "./draw.js";
 function createParticle() {
   return {
     x: 0, y: 0, vx: 0, vy: 0,
+    /** Previous position, so a fast particle can be drawn as the streak it actually is. */
+    px: 0, py: 0,
     life: 0, maxLife: 1,
     size: 2, color: "#ffffff",
-    /** 'spark' | 'shard' | 'ring' */
+    /** 'spark' | 'shard' | 'ring' | 'streak' | 'smoke' */
     kind: "spark",
     rotation: 0, spin: 0,
+    /** Drag per second. Smoke floats; sparks brake hard. */
+    drag: 0.06,
+    /** Additive light, or ordinary alpha (smoke). */
+    additive: true,
   };
 }
 
@@ -29,11 +41,13 @@ function resetParticle(p) {
   p.rotation = 0;
   p.spin = 0;
   p.kind = "spark";
+  p.drag = 0.06;
+  p.additive = true;
 }
 
 // A hard ceiling. Beyond this the screen is unreadable anyway, and readability beats spectacle.
-const MAX_PARTICLES = 700;
-const particles = createPool(createParticle, resetParticle, 256);
+const MAX_PARTICLES = 900;
+const particles = createPool(createParticle, resetParticle, 320);
 
 /** @type {{x:number,y:number,value:number,life:number,crit:boolean}[]} */
 const damageNumbers = [];
@@ -42,8 +56,16 @@ const MAX_NUMBERS = 40;
 let shake = 0;
 let shakeX = 0;
 let shakeY = 0;
+/** Unit vector the shake leans along, so an impact shoves the screen instead of rattling it. */
+let shakeDirX = 0;
+let shakeDirY = 0;
 let hitstop = 0;
 let settings = { screenshake: true };
+
+/** A full-screen white flash, decaying fast. Reserved for the biggest moments. */
+let flash = 0;
+/** How hard the frame is currently split into colour fringes. Brief, impact-only. */
+let aberration = 0;
 
 /**
  * Ripples through the floor grid when the player is hit. Kept as its own small list rather
@@ -56,10 +78,92 @@ const hitRipples = [];
 const MAX_HIT_RIPPLES = 3;
 const HIT_RIPPLE_LIFE = 0.55;
 
+/**
+ * Shockwaves that physically push the floor grid's own vertices apart, as opposed to the
+ * hit ripples above which only draw a ring. This is what turns the grid from a backdrop into
+ * something the fight visibly happens *on*.
+ * @type {{x:number, y:number, age:number, life:number, strength:number, radius:number}[]}
+ */
+const gridImpulses = [];
+const MAX_GRID_IMPULSES = 10;
+
 /** @param {number} x @param {number} y */
 export function addHitRipple(x, y) {
   if (hitRipples.length >= MAX_HIT_RIPPLES) hitRipples.shift();
   hitRipples.push({ x, y, age: 0 });
+}
+
+/**
+ * Pushes the floor grid outward from a point. Explosions use this; so does anything else that
+ * should feel like it displaced the room rather than just drew over it.
+ * @param {number} x @param {number} y
+ * @param {number} strength peak displacement in logical units
+ * @param {number} radius how far the push reaches
+ * @param {number} [life] seconds to settle back
+ */
+export function addGridImpulse(x, y, strength, radius, life = 0.7) {
+  if (gridImpulses.length >= MAX_GRID_IMPULSES) gridImpulses.shift();
+  gridImpulses.push({ x, y, age: 0, life, strength, radius });
+}
+
+/**
+ * How far the grid is displaced at one point, summed over every live impulse.
+ *
+ * The falloff is a ring rather than a plain 1/d: displacement peaks a little way out from the
+ * centre and returns to zero at the middle, which is what makes an explosion read as blowing a
+ * hole in the mesh instead of dragging the whole thing toward one point.
+ * @param {number} x @param {number} y
+ * @param {{x:number, y:number}} out written in place, so this can run per grid vertex without
+ *   allocating on every call
+ */
+export function gridDisplacement(x, y, out) {
+  out.x = 0;
+  out.y = 0;
+  for (const imp of gridImpulses) {
+    const dx = x - imp.x;
+    const dy = y - imp.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > imp.radius || dist < 0.001) continue;
+
+    const t = imp.age / imp.life;
+    // Expands outward as it ages, and fades as it goes. The band is deliberately wide and
+    // the decay deliberately gentle: a narrow, fast-fading wavefront is technically a
+    // shockwave but visually a flicker, and the whole point of this is that an explosion
+    // should be seen to shove the floor the same way the player's own hull dents it.
+    const wavefront = imp.radius * t;
+    const band = imp.radius * 0.6;
+    const offset = Math.abs(dist - wavefront);
+    if (offset > band) continue;
+
+    const shape = Math.cos((offset / band) * (Math.PI / 2));
+    const decay = 1 - t;
+    const push = imp.strength * shape * decay;
+    out.x += (dx / dist) * push;
+    out.y += (dy / dist) * push;
+  }
+}
+
+/**
+ * A standing well in the grid under a point, which unlike an impulse never expires — the
+ * player's own gravity on the floor. Returned separately so the caller can apply it every
+ * frame without it having to live in the impulse list.
+ * @param {number} x @param {number} y @param {number} sourceX @param {number} sourceY
+ * @param {{x:number, y:number}} out
+ */
+export function gridWell(x, y, sourceX, sourceY, out) {
+  const dx = x - sourceX;
+  const dy = y - sourceY;
+  const distSq = dx * dx + dy * dy;
+  const RADIUS = 175;
+  if (distSq > RADIUS * RADIUS || distSq < 0.001) {
+    out.x = 0;
+    out.y = 0;
+    return;
+  }
+  const dist = Math.sqrt(distSq);
+  const pull = (1 - dist / RADIUS) ** 2 * 13;
+  out.x = -(dx / dist) * pull;
+  out.y = -(dy / dist) * pull;
 }
 
 /**
@@ -90,10 +194,23 @@ export function setEffectSettings(next) {
  * @param {number} x @param {number} y @param {number} count
  * @param {string} color
  * @param {{speed?:number, spread?:number, angle?:number, size?:number, life?:number,
- *   kind?:string}} [options]
+ *   kind?:string, inheritX?:number, inheritY?:number, drag?:number, additive?:boolean}} [options]
+ *   `inheritX/Y` carry the source's own velocity into the debris, so an explosion keeps the
+ *   momentum of whatever just died instead of blooming symmetrically out of nowhere.
  */
 export function burst(x, y, count, color, options = {}) {
-  const { speed = 120, spread = TAU, angle = 0, size = 2.5, life = 0.4, kind = "spark" } = options;
+  const {
+    speed = 120,
+    spread = TAU,
+    angle = 0,
+    size = 2.5,
+    life = 0.4,
+    kind = "spark",
+    inheritX = 0,
+    inheritY = 0,
+    drag = 0.06,
+    additive = true,
+  } = options;
   const budget = Math.min(count, MAX_PARTICLES - particles.count);
 
   for (let i = 0; i < budget; i++) {
@@ -102,13 +219,17 @@ export function burst(x, y, count, color, options = {}) {
     const v = speed * (0.4 + Math.random() * 0.8);
     p.x = x;
     p.y = y;
-    p.vx = Math.cos(a) * v;
-    p.vy = Math.sin(a) * v;
+    p.px = x;
+    p.py = y;
+    p.vx = Math.cos(a) * v + inheritX;
+    p.vy = Math.sin(a) * v + inheritY;
     p.maxLife = life * (0.6 + Math.random() * 0.8);
     p.life = p.maxLife;
     p.size = size * (0.6 + Math.random() * 0.8);
     p.color = color;
     p.kind = kind;
+    p.drag = drag;
+    p.additive = additive;
     p.rotation = Math.random() * TAU;
     p.spin = (Math.random() - 0.5) * 12;
   }
@@ -116,21 +237,74 @@ export function burst(x, y, count, color, options = {}) {
 
 /**
  * An enemy death: the body comes apart into the primitives it was drawn from, which reads
- * as destruction without any authored animation.
+ * as destruction without any authored animation. Half the debris is spun shards, half is
+ * fast streaks, so it has both weight and energy.
+ * @param {number} x @param {number} y @param {string} color @param {number} size
+ * @param {number} [inheritX] @param {number} [inheritY] the dead body's own velocity
  */
-export function fragment(x, y, color, size) {
-  burst(x, y, 8, color, { speed: 150, size: size * 0.45, life: 0.55, kind: "shard" });
+export function fragment(x, y, color, size, inheritX = 0, inheritY = 0) {
+  burst(x, y, 7, color, {
+    speed: 150, size: size * 0.45, life: 0.55, kind: "shard", inheritX, inheritY,
+  });
+  burst(x, y, 9, color, {
+    speed: 260, size: size * 0.3, life: 0.4, kind: "streak", inheritX, inheritY,
+  });
 }
 
 /**
- * A wisp of smoke: slow, soft, long-lived compared to a spark. Used both for a slow-moving
- * ship's trail and for the near-death haze on motherships, bosses and the ally cruiser.
+ * The edges of a dying shape flying apart: one streak per side of the silhouette, launched
+ * along its own outward normal. A pentagon comes apart into five pieces of pentagon rather
+ * than into generic confetti.
+ * @param {number} x @param {number} y @param {string} color @param {number} size
+ * @param {number} sides @param {number} [rotation]
+ * @param {number} [inheritX] @param {number} [inheritY]
+ */
+export function shatterEdges(x, y, color, size, sides, rotation = 0, inheritX = 0, inheritY = 0) {
+  const count = Math.min(sides, MAX_PARTICLES - particles.count);
+  for (let i = 0; i < count; i++) {
+    const a = rotation + ((i + 0.5) / sides) * TAU;
+    const p = particles.spawn();
+    const speed = 120 + Math.random() * 90;
+    p.x = x + Math.cos(a) * size * 0.6;
+    p.y = y + Math.sin(a) * size * 0.6;
+    p.px = p.x;
+    p.py = p.y;
+    p.vx = Math.cos(a) * speed + inheritX;
+    p.vy = Math.sin(a) * speed + inheritY;
+    p.maxLife = 0.5 + Math.random() * 0.25;
+    p.life = p.maxLife;
+    p.size = size * 0.5;
+    p.color = color;
+    p.kind = "shard";
+    p.drag = 0.12;
+    p.additive = true;
+    p.rotation = a;
+    p.spin = (Math.random() - 0.5) * 9;
+  }
+}
+
+/**
+ * A wisp of smoke: slow, soft, long-lived, and the one particle kind drawn on ordinary alpha
+ * rather than additively — smoke that glowed would read as fire.
  * @param {number} x @param {number} y
  * @param {{count?:number, speed?:number, size?:number, life?:number}} [options]
  */
 export function smoke(x, y, options = {}) {
   const { count = 1, speed = 14, size = 5, life = 1.1 } = options;
-  burst(x, y, count, "rgba(190, 190, 200, 0.5)", { speed, spread: TAU, size, life, kind: "spark" });
+  burst(x, y, count, "rgba(150, 152, 165, 0.42)", {
+    speed, spread: TAU, size, life, kind: "smoke", drag: 0.55, additive: false,
+  });
+}
+
+/**
+ * Smoke that hangs in the room long after the blast that made it — a fight leaves the arena
+ * visibly worked over instead of instantly spotless.
+ * @param {number} x @param {number} y @param {number} count @param {number} size
+ */
+export function lingeringSmoke(x, y, count, size) {
+  burst(x, y, count, "rgba(130, 134, 150, 0.34)", {
+    speed: 26, size, life: 2.6, kind: "smoke", drag: 0.72, additive: false,
+  });
 }
 
 /** An expanding ring, for explosions and shockwaves. */
@@ -138,6 +312,8 @@ export function shockwave(x, y, radius, color) {
   const p = particles.spawn();
   p.x = x;
   p.y = y;
+  p.px = x;
+  p.py = y;
   p.vx = 0;
   p.vy = 0;
   p.maxLife = 0.35;
@@ -145,6 +321,30 @@ export function shockwave(x, y, radius, color) {
   p.size = radius;
   p.color = color;
   p.kind = "ring";
+  p.additive = true;
+}
+
+/**
+ * The flash at the muzzle when a shot leaves: a few sparks thrown forward in a tight cone.
+ * The player fires constantly, so this is deliberately tiny — it is texture, not an event.
+ * @param {number} x @param {number} y @param {number} angle @param {string} color
+ */
+export function muzzleFlash(x, y, angle, color) {
+  burst(x, y, 3, color, {
+    speed: 210, spread: 0.7, angle, size: 1.9, life: 0.12, kind: "streak", drag: 0.02,
+  });
+}
+
+/**
+ * Sparks thrown off an impact, sprayed back along the direction the shot came from instead of
+ * puffed out radially — so a hit reads as something striking a surface from somewhere.
+ * @param {number} x @param {number} y @param {number} angle direction of the incoming shot
+ * @param {string} color @param {number} [count]
+ */
+export function impactSparks(x, y, angle, color, count = 6) {
+  burst(x, y, count, color, {
+    speed: 190, spread: 1.5, angle: angle + Math.PI, size: 1.7, life: 0.22, kind: "streak",
+  });
 }
 
 /** @param {number} x @param {number} y @param {number} value @param {boolean} crit */
@@ -153,10 +353,43 @@ export function damageNumber(x, y, value, crit) {
   damageNumbers.push({ x, y, value, life: 0.7, crit });
 }
 
-/** Adds screenshake, capped so a busy moment cannot make the game unplayable. */
-export function addShake(amount) {
+/**
+ * Adds screenshake, capped so a busy moment cannot make the game unplayable.
+ * @param {number} amount
+ * @param {number} [dirX] @param {number} [dirY] direction the impact came from; the shake
+ *   leans along it rather than rattling at random, so force has a direction.
+ */
+export function addShake(amount, dirX = 0, dirY = 0) {
   if (!settings.screenshake) return;
-  shake = Math.min(14, shake + amount);
+  shake = Math.min(16, shake + amount);
+  const mag = Math.hypot(dirX, dirY);
+  if (mag > 0.001) {
+    shakeDirX = dirX / mag;
+    shakeDirY = dirY / mag;
+  } else {
+    shakeDirX = 0;
+    shakeDirY = 0;
+  }
+}
+
+/** A white blow-out over the whole frame, for the one or two biggest moments in a run. */
+export function addFlash(amount) {
+  flash = Math.min(1, flash + amount);
+}
+
+/** Splits the frame into colour fringes briefly. Impact only; it is nauseating if sustained. */
+export function addAberration(amount) {
+  aberration = Math.min(1, aberration + amount);
+}
+
+/** @returns {number} 0..1 white-out for this frame */
+export function flashAmount() {
+  return flash;
+}
+
+/** @returns {number} 0..1 colour-fringe split for this frame */
+export function aberrationAmount() {
+  return aberration;
 }
 
 /** Freezes rendering briefly on a heavy hit. The simulation keeps its fixed step. */
@@ -172,6 +405,8 @@ export function isFrozen() {
 /** @param {number} dt */
 export function updateEffects(dt) {
   if (hitstop > 0) hitstop = Math.max(0, hitstop - dt);
+  if (flash > 0) flash = Math.max(0, flash - dt * 4.5);
+  if (aberration > 0) aberration = Math.max(0, aberration - dt * 3.2);
 
   const items = particles.items;
   for (let i = 0; i < particles.count; ) {
@@ -181,12 +416,16 @@ export function updateEffects(dt) {
       particles.release(i);
       continue;
     }
+    p.px = p.x;
+    p.py = p.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     // Drag, so debris settles instead of flying off forever.
-    const drag = Math.pow(0.06, dt);
+    const drag = Math.pow(p.drag, dt);
     p.vx *= drag;
     p.vy *= drag;
+    // Smoke drifts upward as it cools rather than simply stopping where it was made.
+    if (p.kind === "smoke") p.vy -= 9 * dt;
     p.rotation += p.spin * dt;
     i++;
   }
@@ -194,6 +433,11 @@ export function updateEffects(dt) {
   for (let i = hitRipples.length - 1; i >= 0; i--) {
     hitRipples[i].age += dt;
     if (hitRipples[i].age > HIT_RIPPLE_LIFE) hitRipples.splice(i, 1);
+  }
+
+  for (let i = gridImpulses.length - 1; i >= 0; i--) {
+    gridImpulses[i].age += dt;
+    if (gridImpulses[i].age > gridImpulses[i].life) gridImpulses.splice(i, 1);
   }
 
   for (let i = damageNumbers.length - 1; i >= 0; i--) {
@@ -205,8 +449,13 @@ export function updateEffects(dt) {
 
   if (shake > 0) {
     shake = Math.max(0, shake - dt * 30);
-    shakeX = (Math.random() - 0.5) * shake;
-    shakeY = (Math.random() - 0.5) * shake;
+    // A directional shake leans two thirds along the impact and rattles for the rest, so it
+    // still has life to it rather than being a clean slide.
+    const jitterX = (Math.random() - 0.5) * shake;
+    const jitterY = (Math.random() - 0.5) * shake;
+    const lean = Math.sin(shake * 2.4) * shake;
+    shakeX = jitterX * 0.55 + shakeDirX * lean * 0.7;
+    shakeY = jitterY * 0.55 + shakeDirY * lean * 0.7;
   } else {
     shakeX = 0;
     shakeY = 0;
@@ -225,32 +474,64 @@ export function endShake(ctx) {
   ctx.restore();
 }
 
-/** @param {CanvasRenderingContext2D} ctx */
+/**
+ * Every particle, in two passes: the additive ones together under one composite switch, then
+ * smoke on ordinary alpha. Batching the composite change rather than toggling it per particle
+ * matters — switching `globalCompositeOperation` is one of the more expensive things a 2D
+ * context does.
+ * @param {CanvasRenderingContext2D} ctx
+ */
 export function drawEffects(ctx) {
   const items = particles.items;
-  for (let i = 0; i < particles.count; i++) {
-    const p = items[i];
-    const fade = clamp(p.life / p.maxLife, 0, 1);
-    ctx.save();
-    ctx.globalAlpha = fade;
 
-    if (p.kind === "ring") {
-      // Rings expand as they fade, reading as a pressure wave.
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 3 * fade;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (1.4 - fade * 0.6), 0, TAU);
-      ctx.stroke();
-    } else if (p.kind === "shard") {
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rotation);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(-p.size, -p.size, p.size * 2, p.size * 2);
-    } else {
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * fade, 0, TAU);
-      ctx.fill();
+  for (let pass = 0; pass < 2; pass++) {
+    const additivePass = pass === 0;
+    ctx.save();
+    ctx.globalCompositeOperation = additivePass ? "lighter" : "source-over";
+
+    for (let i = 0; i < particles.count; i++) {
+      const p = items[i];
+      if (p.additive !== additivePass) continue;
+      const fade = clamp(p.life / p.maxLife, 0, 1);
+      ctx.globalAlpha = fade;
+
+      if (p.kind === "ring") {
+        // Rings expand as they fade, reading as a pressure wave.
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3 * fade;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.4 - fade * 0.6), 0, TAU);
+        ctx.stroke();
+      } else if (p.kind === "streak") {
+        // Drawn as the line it actually travelled this frame: at these speeds a dot reads as
+        // a dot, while the same motion drawn as a segment reads as light.
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size * fade;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(p.px, p.py);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      } else if (p.kind === "shard") {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size, -p.size * 0.3, p.size * 2, p.size * 0.6);
+        ctx.restore();
+      } else if (p.kind === "smoke") {
+        // Grows as it dissipates, and never fully opaque.
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = fade * 0.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1.9 - fade), 0, TAU);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * fade, 0, TAU);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -288,8 +569,11 @@ export function clearEffects() {
   particles.clear();
   damageNumbers.length = 0;
   hitRipples.length = 0;
+  gridImpulses.length = 0;
   shake = 0;
   hitstop = 0;
+  flash = 0;
+  aberration = 0;
 }
 
 export function particleCount() {

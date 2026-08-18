@@ -150,6 +150,69 @@ export function createStats() {
     auraRadius: 0,
     auraDamage: 0,
 
+    // --- Arsenal: heavy weapons bolted on alongside the main gun ---
+    // These deliberately run on their own cadence rather than through fireVolley, so they
+    // stack with any weapon transform instead of competing with it for the same trigger.
+    /** Rockets launched per salvo, and how hard they hit. */
+    rockets: 0,
+    rocketDamage: 0,
+    rocketRadius: 0,
+    /** Multiplier on the gap between salvos. Lower is faster. */
+    rocketRate: 1,
+    /** Proximity mines dropped in the player's wake. */
+    mines: 0,
+    mineDamage: 0,
+    /** Sustained beam: damage per second, and how wide the lance is. */
+    beamDamage: 0,
+    beamWidth: 0,
+    /** Multiplier on the gap between beam sweeps. Lower is faster. */
+    beamRate: 1,
+    /** Seconds a beam stays open once it fires. */
+    beamTime: 0,
+
+    // --- Panic buttons: limited, condition-triggered, and loud ---
+    /** Orbital bombardments held in reserve, spent on dropping below the threshold. */
+    bombardCharges: 0,
+    /** Health fraction that calls one in. */
+    bombardThreshold: 0,
+    /** Shells per bombardment. */
+    bombardShells: 0,
+
+    // --- Star power: the invulnerable, lethal-to-the-touch window ---
+    /** Kills needed to charge one activation. 0 disables it entirely. */
+    starKills: 0,
+    /** How long an activation lasts. */
+    starTime: 0,
+    /** Contact damage per second while it is up. */
+    starDamage: 0,
+    /** Speed multiplier while it is up. */
+    starSpeed: 1,
+
+    // --- Deflector: the temporary field that throws enemy fire back ---
+    /** Seconds of reflect granted by being hit. */
+    reflectOnHit: 0,
+    /** Flat chance to reflect any incoming bullet, always on. */
+    reflectChance: 0,
+    /** Damage multiplier applied to a bullet turned around. */
+    reflectDamage: 1,
+
+    // --- Companions: wingmen that show up for part of a room and then leave ---
+    companions: 0,
+    companionTime: 0,
+    companionDamage: 0,
+
+    // --- Field effects ---
+    /** Radius of the slow field dragging on nearby enemies, 0 for none. */
+    timeWarpRadius: 0,
+    /** How much it slows them, 0..0.8. */
+    timeWarpStrength: 0,
+
+    // --- Overload: damage banked from hits, released as one detonation ---
+    /** Fraction of every hit put in the bank. */
+    overload: 0,
+    /** Bank size that triggers the release. */
+    overloadCap: 0,
+
     // --- Weapon transform, set by legendary abilities. Only one may be active. ---
     /** '' | 'shotgun' | 'sniper' | 'minigun' | 'laser' | 'railgun' | 'swarm' | 'boomerang' | 'blackhole' */
     weapon: "",
@@ -223,6 +286,22 @@ function clampStats(stats) {
   stats.armor = Math.max(0, Math.min(0.75, stats.armor));
   stats.lifesteal = Math.max(0, stats.lifesteal);
   stats.choiceCount = Math.max(2, Math.min(5, Math.round(stats.choiceCount)));
+
+  // Arsenal. Counts are rounded and capped for the same reason projectiles are: past a
+  // certain number they stop being readable and start being a performance problem.
+  stats.rockets = Math.max(0, Math.min(8, Math.round(stats.rockets)));
+  stats.mines = Math.max(0, Math.min(6, Math.round(stats.mines)));
+  stats.companions = Math.max(0, Math.min(4, Math.round(stats.companions)));
+  stats.bombardCharges = Math.max(0, Math.min(5, Math.round(stats.bombardCharges)));
+  stats.bombardShells = Math.max(0, Math.min(14, Math.round(stats.bombardShells)));
+  // Rate multipliers are floored well above zero: at zero the cadence would divide by nothing
+  // and fire every single frame, which is an instant lock-up rather than a strong build.
+  stats.rocketRate = Math.max(0.15, stats.rocketRate);
+  stats.beamRate = Math.max(0.15, stats.beamRate);
+  // A permanent free reflect would make bullet enemies purely decorative, so it stops short.
+  stats.reflectChance = Math.max(0, Math.min(0.85, stats.reflectChance));
+  stats.timeWarpStrength = Math.max(0, Math.min(0.8, stats.timeWarpStrength));
+  stats.starSpeed = Math.max(1, stats.starSpeed);
 }
 
 /**

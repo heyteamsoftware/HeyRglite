@@ -9,18 +9,25 @@ import { Rng } from "../core/rng.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
-import { updateBoss } from "./bosses.js";
+import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import { clearEnemies, updateEnemies, updateDashers, resetDashers, spawnEnemy } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
 import { updateAsteroids } from "./asteroids.js";
 import { updateCruiser, CRUISER_DEPART_DURATION } from "./cruiser.js";
-import { createAllySquad, triggerAllySquad, updateAllySquad } from "./allies.js";
+import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arena, arenaCenter } from "./arena.js";
 import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
-import { createSummons, updateSummons, syncSummons, replantTurrets } from "./summons.js";
+import {
+  createSummons,
+  updateSummons,
+  syncSummons,
+  replantTurrets,
+  deployCompanions,
+} from "./summons.js";
+import { createArsenal, updateArsenal, clearArsenal } from "./arsenal.js";
 import {
   updatePickups,
   pedestalUnder,
@@ -82,6 +89,7 @@ export function createRun(
     /** @type {{id:string, stacks:number}[]} */
     acquired: [],
     summons: createSummons(),
+    arsenal: createArsenal(),
     allySquad: createAllySquad(),
     weapon: {
       cooldown: 0,
@@ -116,6 +124,8 @@ export function createRun(
     time: 0,
     kills: 0,
     gold: 0,
+    /** Boss orbs collected in the current boss room. Reset on entering one. */
+    bossOrbs: 0,
     damageDealt: 0,
     biggestHit: 0,
     shotsLanded: 0,
@@ -188,6 +198,17 @@ export function createRun(
     offerChoice(run);
   });
   on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
+
+  // Boss orbs are the whole win condition of a boss room now: shooting only drives the boss
+  // through its phases, and each phase sheds one of these. Collecting the full set calls in
+  // the strike wing that actually finishes it.
+  on(EVENTS.BOSS_ORB, () => {
+    const boss = run.room?.boss;
+    if (!boss || boss.dead) return;
+    run.bossOrbs++;
+    const required = BOSSES[boss.id]?.orbsRequired ?? boss.phaseCount;
+    if (run.bossOrbs >= required) triggerBossStrike(run);
+  });
 
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
   // than free rewards.
@@ -419,6 +440,8 @@ function enterRoom(run) {
   const floor = getFloor(run.floorIndex);
   const type = run.plan[run.roomIndex] ?? "combat";
   run.room = createRoom(floor, run.roomIndex, type, run.rng, run.forceRoomVariant);
+  // Orbs belong to the boss room that shed them, not to the run: they never carry over.
+  run.bossOrbs = 0;
 
   // The player walks in just below the room's centre, not all the way down at the bottom
   // wall as before.
@@ -438,6 +461,10 @@ function enterRoom(run) {
 
   stockShop(run, run.room);
   replantTurrets(run.summons);
+  // Wingmen and heavy ordnance are per-room, not per-run: a fresh escort drops in and every
+  // rocket, mine and beam left over from the last fight is cleared out with the room.
+  deployCompanions(run.summons, run.player.stats);
+  clearArsenal(run.arsenal);
   emit(EVENTS.ENTER_ROOM, { run, room: run.room });
 }
 
@@ -659,11 +686,12 @@ export function updateRun(run, dt) {
   updateDashers(run.player, run.floorIndex, run.rng, dt);
   updateEnemies(run.player, dt);
   updateMissiles(run, dt);
-  updateAsteroids(run.rng, dt);
+  updateAsteroids(run.rng, dt, run.room?.boss ?? null);
   updateCruiser(run, dt);
   updateAllySquad(run, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
+  updateArsenal(run, dt);
   run.kills += updateCombat(run, dt);
   updatePickups(run, dt);
   usePedestal(run);

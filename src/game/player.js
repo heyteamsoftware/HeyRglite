@@ -5,6 +5,7 @@
  * between fixed logic steps and stay smooth on high-refresh screens.
  */
 
+import { emit, EVENTS } from "../core/events.js";
 import { input, DEAD_ZONE } from "../core/input.js";
 import { damp, clamp } from "../core/math.js";
 import { PLAYER_BASE } from "../data/balance.js";
@@ -41,6 +42,15 @@ export function createPlayer() {
     isStill: true,
     /** Visual mutation layer keys, appended as abilities are acquired. */
     mutations: /** @type {string[]} */ ([]),
+    /**
+     * Star power: kills banked toward the next activation, and how long the current one has
+     * left. While it is up the player cannot be hurt and kills whatever they touch, so it is
+     * deliberately charged by play rather than handed out on a timer.
+     */
+    starCharge: 0,
+    starActive: 0,
+    /** Seconds left on the deflector field that throws enemy fire back. */
+    reflectFor: 0,
     /**
      * Unit vector toward the last actual firing target. Holds between shots (a lull with
      * nothing in range does not snap it back to some default), so the renderer's turret has
@@ -95,8 +105,13 @@ export function updatePlayer(player, dt, autoTarget = null) {
   // Below the dead zone the player counts as standing still, which is what enables firing.
   player.isStill = magnitude < DEAD_ZONE;
 
-  const targetVX = player.isStill ? 0 : dirX * player.stats.speed * speedMultiplier * magnitude;
-  const targetVY = player.isStill ? 0 : dirY * player.stats.speed * speedMultiplier * magnitude;
+  // Star power makes the player faster as well as untouchable: the fantasy is barrelling
+  // straight through a room, and that falls flat at walking pace.
+  const speedBoost = player.starActive > 0 ? player.stats.starSpeed : 1;
+  const moveSpeed = player.stats.speed * speedBoost;
+
+  const targetVX = player.isStill ? 0 : dirX * moveSpeed * speedMultiplier * magnitude;
+  const targetVY = player.isStill ? 0 : dirY * moveSpeed * speedMultiplier * magnitude;
 
   // Exponential approach gives weight without the mushiness of a fixed acceleration.
   player.velocityX = damp(player.velocityX, targetVX, PLAYER_BASE.moveSmoothing, dt);
@@ -108,6 +123,16 @@ export function updatePlayer(player, dt, autoTarget = null) {
 
   if (player.invulnerableFor > 0) {
     player.invulnerableFor = Math.max(0, player.invulnerableFor - dt);
+  }
+  if (player.reflectFor > 0) {
+    player.reflectFor = Math.max(0, player.reflectFor - dt);
+  }
+  if (player.starActive > 0) {
+    player.starActive = Math.max(0, player.starActive - dt);
+    // Held rather than merely re-granted each step: damagePlayer() checks this one field, so
+    // keeping it topped up is what makes the whole window airtight.
+    player.invulnerableFor = Math.max(player.invulnerableFor, player.starActive);
+    if (player.starActive <= 0) emit(EVENTS.STAR_END, { x: player.x, y: player.y });
   }
 
   // Conditional-damage trackers. Momentum builds while moving, Steady Aim while still, and

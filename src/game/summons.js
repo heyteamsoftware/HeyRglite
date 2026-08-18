@@ -7,6 +7,7 @@
  */
 
 import { TAU } from "../core/math.js";
+import { emit, EVENTS } from "../core/events.js";
 import { enemies, findNearestEnemy, damageEnemy } from "./enemies.js";
 import { playerShots, enemyShots, fire } from "./projectiles.js";
 import { explode } from "./combat.js";
@@ -25,6 +26,13 @@ export function createSummons() {
     interceptors: [],
     /** @type {{x:number,y:number}[]} */
     clones: [],
+    /**
+     * Wingmen that show up for part of a room and then peel off. Unlike every other summon
+     * here these are NOT reconciled from the stat sheet each frame — they have a lifetime, so
+     * they are created once when a room begins (see `deployCompanions`) and allowed to run out.
+     * @type {{x:number,y:number,life:number,cooldown:number,slot:number}[]}
+     */
+    companions: [],
     auraTimer: 0,
     novaTimer: 0,
     blackHoleTimer: 0,
@@ -76,9 +84,105 @@ export function updateSummons(run, dt) {
   updateTurrets(run, summons, s, dt);
   updateInterceptors(run, summons, dt);
   updateClones(run, summons, s, dt);
+  updateCompanions(run, summons, s, dt);
   updateAura(run, summons, s, dt);
+  updateTimeWarp(run, s, dt);
   updateNova(run, summons, s, dt);
   updateBlackHole(run, summons, s, dt);
+}
+
+/**
+ * Drops the build's wingmen into formation at the start of a room. Called on room entry
+ * rather than from `syncSummons`, because these are a timed event, not a standing count.
+ * @param {Summons} summons @param {import('./abilities.js').Stats} stats
+ */
+export function deployCompanions(summons, stats) {
+  summons.companions.length = 0;
+  if (stats.companions <= 0 || stats.companionTime <= 0) return;
+
+  for (let i = 0; i < stats.companions; i++) {
+    summons.companions.push({
+      x: 0,
+      y: 0,
+      life: stats.companionTime,
+      cooldown: 0,
+      slot: i,
+    });
+  }
+  emit(EVENTS.COMPANION_ARRIVE, { count: summons.companions.length });
+}
+
+/**
+ * Wingmen: they hold a wide escort formation, fire on their own, and leave when their time
+ * is up. Deliberately positioned further out than drones so the two read as different things
+ * on screen even in a build carrying both.
+ */
+function updateCompanions(run, summons, s, dt) {
+  const player = run.player;
+
+  for (let i = summons.companions.length - 1; i >= 0; i--) {
+    const mate = summons.companions[i];
+    mate.life -= dt;
+    if (mate.life <= 0) {
+      summons.companions.splice(i, 1);
+      continue;
+    }
+
+    // Escort slots alternate left and right of the player and sit slightly ahead, so they
+    // never sit on top of the ship or hide it.
+    const side = mate.slot % 2 === 0 ? 1 : -1;
+    const rank = Math.floor(mate.slot / 2);
+    const targetX = player.x + side * (58 + rank * 26);
+    const targetY = player.y - 14 - rank * 20;
+    mate.x += (targetX - mate.x) * Math.min(1, dt * 4);
+    mate.y += (targetY - mate.y) * Math.min(1, dt * 4);
+
+    mate.cooldown -= dt;
+    if (mate.cooldown > 0) continue;
+
+    const targetIndex = findNearestEnemy(mate.x, mate.y, s.range);
+    if (targetIndex < 0) continue;
+
+    mate.cooldown = 1 / Math.max(0.4, s.fireRate * 0.8);
+    const target = enemies.items[targetIndex];
+    const dx = target.x - mate.x;
+    const dy = target.y - mate.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const shot = fire(
+      playerShots,
+      mate.x,
+      mate.y,
+      (dx / distance) * s.projectileSpeed,
+      (dy / distance) * s.projectileSpeed,
+      s.companionDamage,
+      s.range / s.projectileSpeed,
+      "#ffd27e",
+      s.projectileSize * 0.9,
+    );
+    shot.originX = mate.x;
+    shot.originY = mate.y;
+  }
+}
+
+/**
+ * A drag field around the player that slows whatever walks into it.
+ *
+ * Reuses the same `slow`/`slowTime` channel the Frost ability already writes to, rather than
+ * inventing a parallel one — two independent slow systems would stack multiplicatively into
+ * a permanent freeze the moment a build carried both.
+ */
+function updateTimeWarp(run, s, dt) {
+  if (s.timeWarpRadius <= 0 || s.timeWarpStrength <= 0) return;
+
+  const player = run.player;
+  const radiusSq = s.timeWarpRadius * s.timeWarpRadius;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    if ((e.x - player.x) ** 2 + (e.y - player.y) ** 2 > radiusSq) continue;
+    e.slow = Math.min(e.slow, 1 - s.timeWarpStrength);
+    // Refreshed continuously while they stand in it, so leaving the field is what ends it.
+    e.slowTime = Math.max(e.slowTime, 0.3);
+  }
 }
 
 /** Orbs circle the player and damage on contact, on a per-orb cooldown. */

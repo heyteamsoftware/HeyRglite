@@ -18,6 +18,19 @@ const ROOM_LABELS = {
   rest: "DESCANSO",
 };
 
+/**
+ * How many orbs each boss demands. Mirrors `orbsRequired` in game/bosses.js — kept as a
+ * plain map here rather than importing the boss table, so the HUD stays free of any
+ * dependency on the simulation's own modules.
+ */
+const BOSS_ORB_TARGETS = {
+  sentinel: 3,
+  swarm: 3,
+  mirror: 3,
+  clockmaker: 3,
+  devourer: 5,
+};
+
 const ROOM_LABEL_COLORS = {
   elite: "#ff9a5c",
   boss: "#ff4d6d",
@@ -144,6 +157,32 @@ export function renderHud(run, showPause = true) {
           ? "#ff9a5c"
           : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
       text(ctx, label, left, barTop + barHeight + 16, 12, color, "left");
+    }
+  }
+
+  // Boss orb progress. A boss cannot be killed by shooting at all any more — only by
+  // collecting every orb it sheds — so how many are still outstanding is the single most
+  // important number on the screen during a boss fight, and it gets drawn as filled and
+  // hollow pips rather than a figure to read.
+  const boss = run.room?.boss;
+  if (boss && !boss.dead) {
+    const required = BOSS_ORB_TARGETS[boss.id] ?? 3;
+    const y = barTop + barHeight + 16;
+    const radius = 5;
+    const gap = 15;
+    for (let i = 0; i < required; i++) {
+      const cx = right - (required - 1 - i) * gap - radius;
+      const held = i < run.bossOrbs;
+      ctx.beginPath();
+      ctx.arc(cx, y, radius, 0, Math.PI * 2);
+      if (held) {
+        ctx.fillStyle = "#5dffa0";
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = "rgba(93, 255, 160, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
     }
   }
 }

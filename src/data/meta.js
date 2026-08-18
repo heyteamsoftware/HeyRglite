@@ -21,10 +21,10 @@
 /** @type {MetaUpgrade[]} */
 export const META_UPGRADES = [
   { id: "vitality", name: "Vitalidad", desc: "+5% de vida maxima por nivel", levels: 5, baseCost: 30, costStep: 25 },
-  { id: "power", name: "Potencia", desc: "+4% de daño por nivel", levels: 5, baseCost: 35, costStep: 30 },
+  { id: "power", name: "Potencia", desc: "+4% de dmg por nivel", levels: 5, baseCost: 35, costStep: 30 },
   { id: "cadence", name: "Cadencia", desc: "+3% de cadencia por nivel", levels: 5, baseCost: 35, costStep: 30 },
   { id: "agility", name: "Agilidad", desc: "+2% de velocidad por nivel", levels: 5, baseCost: 25, costStep: 20 },
-  { id: "armor", name: "Armadura", desc: "+2% de reduccion de daño por nivel", levels: 5, baseCost: 40, costStep: 35 },
+  { id: "armor", name: "Armadura", desc: "+2% de reduccion de dmg por nivel", levels: 5, baseCost: 40, costStep: 35 },
   { id: "regeneration", name: "Regeneracion", desc: "+0,2 de vida por segundo y nivel", levels: 5, baseCost: 45, costStep: 40 },
   { id: "fortune", name: "Fortuna", desc: "+8% de oro por nivel", levels: 5, baseCost: 25, costStep: 20 },
   { id: "luck", name: "Suerte", desc: "+6% de rareza por nivel", levels: 5, baseCost: 50, costStep: 45 },
@@ -98,7 +98,7 @@ export const CLASSES = [
   {
     id: "unstable",
     name: "Nucleo Inestable",
-    desc: "Daño enorme, pero te dañas al disparar",
+    desc: "Dano enorme, pero te danas al disparar",
     unlockedBy: "mirror",
     apply: (s) => {
       s.damage *= 1.75;

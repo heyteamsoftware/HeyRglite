@@ -70,13 +70,14 @@ import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
+import { rockets, mines, beams } from "../game/arsenal.js";
 import { asteroids } from "../game/asteroids.js";
 import { pedestalAvailable, TRANSITION_TIME } from "../game/run.js";
 import { MOTHERSHIP_TITAN_WARP_DELAY } from "../game/room.js";
 import { CRUISER_DEPART_DURATION } from "../game/cruiser.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm, currentBpm } from "../core/rhythm.js";
-import { drawHitRipples, smoke } from "./effects.js";
+import { drawHitRipples, smoke, gridDisplacement, gridWell } from "./effects.js";
 import {
   square,
   circle,
@@ -88,6 +89,7 @@ import {
   withGlow,
   lerpColor,
   fontString,
+  drawLight,
 } from "./draw.js";
 import { drawPlayerBody } from "./player_render.js";
 import { drawBoss } from "./boss_render.js";
@@ -102,14 +104,26 @@ export function renderScene(run, alpha, hint) {
 
   // Each floor tints its walls and ground, so progress is visible without a single word.
   const theme = run.room?.floor;
+  const isBossRoom = Boolean(run.room?.boss);
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
   drawStarfield(ctx, run.time);
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-  if (theme && run.room) drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time);
-  drawFloorGrid(ctx, run.time);
+  // A boss room is eclipsed rather than lit by its planet: the arena darkens and the sky
+  // above it is taken over by the occulted disc and its corona.
+  if (isBossRoom) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+    drawEclipse(ctx, run.time);
+  } else if (theme && run.room) {
+    drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time);
+  }
+  const px = lerp(run.player.prevX, run.player.x, alpha);
+  const py = lerp(run.player.prevY, run.player.y, alpha);
+  drawFloorGrid(ctx, run.time, px, py);
   drawHitRipples(ctx);
+  drawLightPass(ctx, run, alpha);
 
   // The walls breathe with the beat. Kept to a brightness change on a line that is already
   // there: anything that added area or moved would compete with enemy bullets for attention,
@@ -134,28 +148,41 @@ export function renderScene(run, alpha, hint) {
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
   drawMissiles(ctx, alpha);
+  drawArsenal(ctx, run, alpha);
   drawAsteroids(ctx);
   if (run.room?.cruiser?.alive) drawCruiser(ctx, run.room.cruiser);
   if (run.allySquad.active) drawAllySquad(ctx, run.allySquad, run.time);
   if (run.room) drawTitanWarp(ctx, run.room);
 
-  // Drawn under the enemies and the player rather than over everything: the tutorial's own
-  // text used to sit on top of an enemy standing in front of it, which read as broken.
-  if (hint) {
-    if (run.tutorial) drawTutorialHint(ctx, hint, viewport.height * 0.4);
-    else text(ctx, hint, viewport.width / 2, arena.top - 22, 13, COLORS.muted);
-  }
-  // The kill counter gets the same big, centred treatment as the instructions — stacked
-  // below them so both can be on screen together without overlapping.
-  if (run.tutorial && run.tutorialState && run.tutorialState.phase !== "move") {
-    const y = hint ? viewport.height * 0.4 + 46 : viewport.height * 0.4;
-    drawTutorialHint(ctx, `${run.tutorialState.kills}/10`, y);
-  }
+  // The tutorial hint, first-run hint and kill counter all used to be drawn right here, but
+  // that put them through the bloom pass along with the fight itself — fine for the glowing
+  // shapes everything else is, unreadable for text someone is meant to actually read while
+  // dodging. drawHintLabels() draws the same thing again after post-processing; see its call
+  // site in main.js.
 
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
   drawPlayer(ctx, run, alpha, run.time);
   if (run.transition > 0) drawRoomTransition(ctx, run);
+}
+
+/**
+ * The tutorial's own instructions, the first-run hint and the tutorial kill counter — every
+ * piece of text the player is actually meant to read mid-fight, drawn as its own pass after
+ * post-processing so bloom never touches it.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {string} hint
+ */
+export function drawHintLabels(ctx, run, hint) {
+  if (hint) {
+    if (run.tutorial) drawTutorialHint(ctx, hint, viewport.height * 0.4);
+    else text(ctx, hint, viewport.width / 2, arena.top - 22, 13, COLORS.muted);
+  }
+  if (run.tutorial && run.tutorialState && run.tutorialState.phase !== "move") {
+    const y = hint ? viewport.height * 0.4 + 46 : viewport.height * 0.4;
+    drawTutorialHint(ctx, `${run.tutorialState.kills}/10`, y);
+  }
 }
 
 /**
@@ -366,33 +393,91 @@ const GRID_FLIGHT_SPEED = 70;
  * lines stay put, which is what keeps it reading as a floor and not a sideways scroller.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
-function drawFloorGrid(ctx, time) {
+/** Reused across every grid vertex, so a frame of grid drawing allocates nothing. */
+const gridOffset = { x: 0, y: 0 };
+const gridPull = { x: 0, y: 0 };
+/** How finely each grid line is chopped up before being displaced. */
+const GRID_SEGMENT = 22;
+
+/**
+ * The floor grid — no longer a flat backdrop but a mesh that the fight physically deforms.
+ *
+ * Every vertex is pushed by any live explosion impulse and pulled into a shallow well under
+ * the player, so blasts visibly punch holes in the floor and the ship drags the room along
+ * with it. The lines are also brightened near the player, which is what stops the deformation
+ * from being invisible on a dark grid.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ * @param {number} playerX @param {number} playerY
+ */
+function drawFloorGrid(ctx, time, playerX, playerY) {
   const spacing = 40;
   ctx.save();
   ctx.beginPath();
   ctx.rect(arena.left, arena.top, arena.width, arena.height);
   ctx.clip();
+
   // The grid brightens on the beat. A tiny range on purpose: a strong flash on a full-screen
   // element would be exhausting over a twenty-minute run.
-  ctx.strokeStyle = `rgba(77, 226, 255, ${(0.045 + rhythm.pulse * 0.05).toFixed(3)})`;
+  const base = 0.045 + rhythm.pulse * 0.05;
+  ctx.strokeStyle = `rgba(77, 226, 255, ${base.toFixed(3)})`;
   ctx.lineWidth = 1;
+
+  const speed = ((currentBpm() || 120) / 120) * GRID_FLIGHT_SPEED;
+  const scroll = (time * speed) % spacing;
+
+  /** @param {number} x @param {number} y */
+  const vertex = (x, y) => {
+    gridDisplacement(x, y, gridOffset);
+    gridWell(x, y, playerX, playerY, gridPull);
+    ctx.lineTo(x + gridOffset.x + gridPull.x, y + gridOffset.y + gridPull.y);
+  };
+
   ctx.beginPath();
   for (let x = arena.left; x <= arena.right; x += spacing) {
     ctx.moveTo(x, arena.top);
-    ctx.lineTo(x, arena.bottom);
+    for (let y = arena.top; y <= arena.bottom; y += GRID_SEGMENT) vertex(x, y);
+    vertex(x, arena.bottom);
   }
-  const speed = ((currentBpm() || 120) / 120) * GRID_FLIGHT_SPEED;
-  const scroll = (time * speed) % spacing;
   for (let y = arena.top - spacing + scroll; y <= arena.bottom; y += spacing) {
     ctx.moveTo(arena.left, y);
-    ctx.lineTo(arena.right, y);
+    for (let x = arena.left; x <= arena.right; x += GRID_SEGMENT) vertex(x, y);
+    vertex(arena.right, y);
+  }
+  ctx.stroke();
+
+  // A brighter second pass of the same mesh only near the player, so the well under the ship
+  // is actually legible rather than a deformation nobody can see. A radial gradient rather
+  // than a flat colour, so the extra brightness actually fades out with distance instead of
+  // stopping dead at the edge of the square region it's drawn over — a flat alpha there read
+  // as a visible box around the ship.
+  const reach = 190;
+  const glow = ctx.createRadialGradient(playerX, playerY, 0, playerX, playerY, reach);
+  const peak = base * 1.9;
+  glow.addColorStop(0, `rgba(120, 240, 255, ${peak.toFixed(3)})`);
+  glow.addColorStop(0.55, `rgba(120, 240, 255, ${(peak * 0.5).toFixed(3)})`);
+  glow.addColorStop(1, "rgba(120, 240, 255, 0)");
+  ctx.strokeStyle = glow;
+  ctx.beginPath();
+  for (let x = arena.left; x <= arena.right; x += spacing) {
+    if (Math.abs(x - playerX) > reach) continue;
+    ctx.moveTo(x, Math.max(arena.top, playerY - reach));
+    for (let y = Math.max(arena.top, playerY - reach); y <= Math.min(arena.bottom, playerY + reach); y += GRID_SEGMENT) {
+      vertex(x, y);
+    }
+  }
+  for (let y = arena.top - spacing + scroll; y <= arena.bottom; y += spacing) {
+    if (Math.abs(y - playerY) > reach) continue;
+    ctx.moveTo(Math.max(arena.left, playerX - reach), y);
+    for (let x = Math.max(arena.left, playerX - reach); x <= Math.min(arena.right, playerX + reach); x += GRID_SEGMENT) {
+      vertex(x, y);
+    }
   }
   ctx.stroke();
   ctx.restore();
 }
 
 /** Lazily-built starfield, positions fixed so stars don't jump between frames. */
-/** @type {{x:number, y:number, size:number, speed:number, twinkle:number}[]|null} */
+/** @type {{x:number, y:number, size:number, speed:number, brightness:number, layer:number, twinkle:number}[]|null} */
 let stars = null;
 
 /** Deterministic pseudo-random generator, seeded once — this is presentation only, never fed into the simulation, so it does not need the run's own seeded Rng. */
@@ -403,16 +488,28 @@ function buildStars() {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return (seed % 1000) / 1000;
   };
-  const COUNT = 70;
-  for (let i = 0; i < COUNT; i++) {
-    list.push({
-      x: rand(),
-      y: rand(),
-      size: 0.6 + rand() * 1.3,
-      speed: 6 + rand() * 16,
-      twinkle: rand() * TAU,
-    });
-  }
+
+  // Three depth bands. The far band is dense, dim and barely moves; the near band is sparse,
+  // bright and fast. Parallax between them is what turns a flat sheet of dots into distance.
+  const BANDS = [
+    { count: 90, size: [0.5, 1.0], speed: [3, 8], brightness: 0.1 },
+    { count: 48, size: [0.8, 1.6], speed: [14, 26], brightness: 0.18 },
+    { count: 18, size: [1.0, 2.0], speed: [46, 78], brightness: 0.26 },
+  ];
+
+  BANDS.forEach((band, layer) => {
+    for (let i = 0; i < band.count; i++) {
+      list.push({
+        x: rand(),
+        y: rand(),
+        size: band.size[0] + rand() * (band.size[1] - band.size[0]),
+        speed: band.speed[0] + rand() * (band.speed[1] - band.speed[0]),
+        brightness: band.brightness,
+        layer,
+        twinkle: rand() * TAU,
+      });
+    }
+  });
   return list;
 }
 
@@ -422,18 +519,124 @@ function buildStars() {
  * no colour beyond a cool white, since this is atmosphere, not something to read mid-fight.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
-function drawStarfield(ctx, time) {
+/**
+ * Three bands of stars at different speeds, sizes and brightnesses, so the black behind the
+ * arena has actual depth instead of being one flat sheet of dots. The nearest band moves fast
+ * enough to be drawn as short streaks rather than points, which is what sells the sense of
+ * travelling rather than hanging still.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+export function drawStarfield(ctx, time) {
   if (!stars) stars = buildStars();
   ctx.save();
-  ctx.fillStyle = "#dfe9ff";
+  ctx.globalCompositeOperation = "lighter";
   for (const star of stars) {
     const y = (((star.y * viewport.height + time * star.speed) % viewport.height) + viewport.height) % viewport.height;
     const x = star.x * viewport.width;
-    ctx.globalAlpha = 0.08 + 0.05 * Math.sin(time * 0.8 + star.twinkle);
-    ctx.beginPath();
-    ctx.arc(x, y, star.size, 0, TAU);
-    ctx.fill();
+    const twinkle = 0.75 + 0.25 * Math.sin(time * 0.8 + star.twinkle);
+    ctx.globalAlpha = star.brightness * twinkle;
+
+    if (star.layer === 2) {
+      // The near band streaks: a point moving this fast reads as a line anyway.
+      ctx.strokeStyle = "#dfe9ff";
+      ctx.lineWidth = star.size;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x, y - star.speed * 0.045);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = star.layer === 0 ? "#9fb4dd" : "#dfe9ff";
+      ctx.beginPath();
+      ctx.arc(x, y, star.size, 0, TAU);
+      ctx.fill();
+    }
   }
+  ctx.restore();
+}
+
+/**
+ * The boss arena's eclipse: a dead black disc hanging over the room with its corona burning
+ * around the rim. It sits behind the grid and above the floor, and the whole arena is dimmed
+ * underneath it — a boss room should not look like a combat room with a bigger enemy in it.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawEclipse(ctx, time) {
+  const cx = arena.left + arena.width * 0.5;
+  const cy = arena.top + arena.height * 0.3;
+  const radius = arena.width * 0.42;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(arena.left, arena.top, arena.width, arena.height);
+  ctx.clip();
+
+  // The corona: built from stacked rings rather than one gradient so it can breathe, with a
+  // slow flicker that keeps it from reading as a static decal.
+  const flicker = 0.85 + 0.15 * Math.sin(time * 1.7);
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 12; i >= 1; i--) {
+    const t = i / 12;
+    const alpha = (1 - t) ** 2.4 * 0.34 * flicker;
+    ring(ctx, cx, cy, radius * (1 + t * 0.55), `rgba(255, 214, 150, ${alpha.toFixed(4)})`, radius * 0.09);
+  }
+
+  // Rays, turning slowly. Long, thin and few — a dozen would read as a cartoon sun.
+  ctx.strokeStyle = `rgba(255, 226, 176, ${(0.09 * flicker).toFixed(3)})`;
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 7; i++) {
+    const a = time * 0.06 + (i / 7) * TAU;
+    const inner = radius * 1.05;
+    const outer = radius * (1.5 + 0.35 * Math.sin(time * 0.9 + i));
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+    ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+    ctx.stroke();
+  }
+
+  // The occulting body itself: not quite pure black, so it still reads as an object rather
+  // than a hole punched in the canvas.
+  ctx.globalCompositeOperation = "source-over";
+  circle(ctx, cx, cy, radius, "#02030a");
+  ring(ctx, cx, cy, radius, `rgba(255, 236, 200, ${(0.55 * flicker).toFixed(3)})`, 2.2);
+
+  ctx.restore();
+}
+
+/**
+ * Bullets, the player and the ally cruiser actually lighting the floor they fly over. Drawn as
+ * one additive pass between the grid and the fight, so the arena stops looking like flat
+ * shapes floating on black and starts looking like a lit space.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {number} alpha
+ */
+function drawLightPass(ctx, run, alpha) {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  const player = run.player;
+  drawLight(
+    ctx,
+    lerp(player.prevX, player.x, alpha),
+    lerp(player.prevY, player.y, alpha),
+    88,
+    COLORS.player,
+    0.15,
+  );
+
+  for (let i = 0; i < playerShots.count; i++) {
+    const s = playerShots.items[i];
+    drawLight(ctx, s.x, s.y, 46, COLORS.ally, 0.26);
+  }
+  for (let i = 0; i < enemyShots.count; i++) {
+    const s = enemyShots.items[i];
+    drawLight(ctx, s.x, s.y, 42, COLORS.enemyBullet, 0.3);
+  }
+  const cruiser = run.room?.cruiser;
+  if (cruiser?.alive) drawLight(ctx, cruiser.x, cruiser.y, 110, COLORS.ally, 0.24);
+
+  ctx.globalAlpha = 1;
   ctx.restore();
 }
 
@@ -531,6 +734,78 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time) {
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fill();
 
+  ctx.restore();
+}
+
+/**
+ * A single drifting planet for the main menu, self-contained rather than reusing
+ * drawBackgroundPlanet(): the menu has no arena and no room, so this writes its own centre,
+ * radius and drift instead of borrowing gameplay state that doesn't exist yet.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ * @param {number} seed @param {number} homeX @param {number} homeY
+ * @param {number} radius @param {string} color
+ */
+function drawMenuPlanet(ctx, time, seed, homeX, homeY, radius, color) {
+  const cx = homeX + Math.sin(time * 0.05 + seed * 4) * radius * 0.18;
+  const cy = homeY + Math.cos(time * 0.037 + seed * 2.3) * radius * 0.14;
+
+  ctx.save();
+  for (let i = 14; i >= 1; i--) {
+    ctx.globalAlpha = 0.026;
+    ctx.fillStyle = hexToRgba(color, 1);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * (1 + i * 0.09), 0, TAU);
+    ctx.fill();
+  }
+  const gradient = ctx.createRadialGradient(
+    cx - radius * 0.3, cy - radius * 0.3, radius * 0.05, cx, cy, radius,
+  );
+  gradient.addColorStop(0, hexToRgba(color, 0.8));
+  gradient.addColorStop(0.7, hexToRgba(color, 0.42));
+  gradient.addColorStop(1, hexToRgba(color, 0.12));
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, TAU);
+  ctx.fill();
+  // A thin lit rim on the side the light is notionally coming from, so it reads as a sphere
+  // rather than a soft disc even at a glance.
+  ctx.globalCompositeOperation = "lighter";
+  ring(ctx, cx, cy, radius * 0.98, hexToRgba(color, 0.35), 2);
+  ctx.restore();
+}
+
+/**
+ * The whole main-menu backdrop: a full-screen scrolling grid and two slow planets, on their
+ * own free-running clock rather than any room's. Nothing here reads game state, so it is safe
+ * to call before a run exists.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+export function drawMenuBackdrop(ctx, time) {
+  const w = viewport.width;
+  const h = viewport.height;
+
+  drawMenuPlanet(ctx, time, 0, w * 0.16, h * 0.24, Math.min(w, h) * 0.3, "#7fa8c9");
+  drawMenuPlanet(ctx, time, 1, w * 0.88, h * 0.66, Math.min(w, h) * 0.2, "#c98f5f");
+
+  // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
+  // on its own slow clock instead of a room's beat.
+  const spacing = 44;
+  const pulse = 0.05 + 0.02 * Math.sin(time * 0.9);
+  ctx.save();
+  ctx.strokeStyle = `rgba(77, 226, 255, ${pulse.toFixed(3)})`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += spacing) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+  }
+  const scroll = (time * 12) % spacing;
+  for (let y = -spacing + scroll; y <= h; y += spacing) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+  }
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -672,14 +947,38 @@ function drawPedestals(ctx, run, time) {
       polygon(ctx, item.x, y, 13, style.sides, color, style.rotation + time * style.spin);
     });
     polygon(ctx, item.x, y, 5, style.sides, "#ffffff", style.rotation + time * style.spin);
+    // The name and price used to be drawn right here, but that put them through the bloom
+    // pass with everything else — fine for a glowing icon, unreadable for 11px text sitting
+    // right next to a neon glow. drawPedestalLabels() below draws the same text again, after
+    // post-processing has already run, so it stays crisp. See renderScene()'s caller.
+  }
+}
 
-    // What it is, above the pedestal. Wrapped tight, because three of these sit side by side
-    // on a phone and they must not run into each other.
-    if (item.label) {
-      drawGoodsName(ctx, item.label, item.x, item.y - 30, color);
-    }
+/**
+ * The pedestal name and price, drawn as a second pass over the finished, bloomed frame.
+ *
+ * Deliberately separate from drawPedestals(): the glowing marker belongs in the world and
+ * should bloom like everything else, but the shop is the one place in the game where reading
+ * small text quickly actually matters, and bloom is exactly what was making it swim.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {number} time
+ */
+export function drawPedestalLabels(ctx, run, time) {
+  const room = run.room;
+  if (!room) return;
 
-    // What it costs, below it, in the currency it is actually charged in.
+  for (const item of room.pedestals) {
+    if (item.taken) continue;
+    const usable = pedestalAvailable(run, item);
+    const style = PEDESTAL_STYLE[item.kind] ?? PEDESTAL_STYLE.ability;
+    const isShop = item.kind === "shop";
+    const baseColor = isShop ? (RARITY_COLORS[item.rarity] ?? style.color) : style.color;
+    const color = usable || isShop ? baseColor : "#3a4759";
+    const bob = usable ? Math.sin(time * 2.5 + item.x) * 2 : 0;
+
+    if (item.label) drawGoodsName(ctx, item.label, item.x, item.y - 30, color);
+
     let price = "";
     let priceColor = usable ? color : "#6b7688";
     if (isShop || item.cost > 0) {
@@ -693,8 +992,7 @@ function drawPedestals(ctx, run, time) {
     } else if (item.kind === "heal") {
       price = "+40%";
     }
-
-    if (price) text(ctx, price, item.x, item.y + 40, 13, priceColor);
+    if (price) text(ctx, price, item.x, item.y + bob + 40, 13, priceColor);
   }
 }
 
@@ -781,6 +1079,30 @@ function drawPickups(ctx, alpha, time) {
         circle(ctx, x, y + bob, 9 * pulse, "#b478ff");
       });
       circle(ctx, x, y + bob, 3.5, "#f0e3ff");
+      continue;
+    }
+
+    if (p.kind === "bossOrb") {
+      // The single most important object in a boss room — the fight cannot be won without
+      // every one of them — so it is the loudest pickup in the game: a bright multi-ring
+      // beacon that no amount of bullet clutter can bury. The last one is gold and louder
+      // still, since by then it is the only thing left in the room worth looking at.
+      // The final one is gold: a dense, hard, intensely lit bead rather than a bigger green
+      // one. Deliberately *not* given rays or a wide corona — that read as a small sun
+      // hanging in the arena instead of as an object to go and pick up.
+      const golden = p.value > 0;
+      const pulse = 0.9 + 0.1 * Math.sin(time * (golden ? 7 : 4));
+      const core = golden ? "#ffcf1a" : "#5dffa0";
+      const halo = golden ? "255, 207, 26" : "93, 255, 160";
+      const rings = golden ? 2 : 3;
+      for (let r = rings; r >= 1; r--) {
+        ring(ctx, x, y + bob, (10 + r * 6) * pulse, `rgba(${halo}, ${0.3 / r})`, 2);
+      }
+      withGlow(ctx, `rgba(${halo}, 0.95)`, golden ? 20 : 24, () => {
+        circle(ctx, x, y + bob, (golden ? 9.5 : 10) * pulse, core);
+      });
+      // A tight white-hot centre is what makes it read as intense rather than merely big.
+      circle(ctx, x, y + bob, golden ? 4.5 : 4, "#fffdf0");
       continue;
     }
 
@@ -875,6 +1197,127 @@ function drawMissiles(ctx, alpha) {
   }
 }
 
+/**
+ * The player's heavy arsenal: rockets in flight, mines on the deck, and the beams.
+ *
+ * Drawn in that order deliberately — the beam is the loudest thing on screen when it is up,
+ * so it goes last and sits over everything else it is cutting through.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {number} alpha
+ */
+function drawArsenal(ctx, run, alpha) {
+  // --- Rockets: the player's own, deliberately blue-white so they are never confused with
+  // the red enemy missiles drawn just above. Same silhouette, opposite colour: the shape
+  // says "missile", the colour says whose.
+  for (let i = 0; i < rockets.count; i++) {
+    const r = rockets.items[i];
+    const x = lerp(r.prevX, r.x, alpha);
+    const y = lerp(r.prevY, r.y, alpha);
+    const angle = Math.atan2(r.vy, r.vx);
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    withGlow(ctx, "rgba(120, 220, 255, 0.85)", 14, () => {
+      ctx.fillStyle = "#8fe4ff";
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, 4.5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, -4.5);
+      ctx.closePath();
+      ctx.fill();
+    });
+    // Fins, so it reads as ordnance rather than a fast bullet.
+    ctx.strokeStyle = "#d8f6ff";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-4, -4.5);
+    ctx.lineTo(-8, -6.5);
+    ctx.moveTo(-4, 4.5);
+    ctx.lineTo(-8, 6.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // --- Mines: a dim, blinking shell while arming, a live spiked disc once hot. The two
+  // states have to be unmistakable, because one is safe to stand on and the other is not.
+  for (let i = 0; i < mines.count; i++) {
+    const m = mines.items[i];
+    const arming = m.arm > 0;
+    const blink = 0.5 + 0.5 * Math.sin(m.pulse * (arming ? 9 : 4));
+
+    if (arming) {
+      ring(ctx, m.x, m.y, 7, `rgba(140, 160, 180, ${(0.3 + blink * 0.3).toFixed(3)})`, 1.5);
+      circle(ctx, m.x, m.y, 3, "#5b6b7a");
+      continue;
+    }
+
+    withGlow(ctx, "rgba(255, 176, 61, 0.6)", 12, () => {
+      circle(ctx, m.x, m.y, 5.5, "#2a1a08");
+    });
+    ctx.strokeStyle = "#ffb03d";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, 5.5, 0, TAU);
+    ctx.stroke();
+    // Prongs around the casing, turning slowly so a live mine is visibly alive.
+    ctx.lineWidth = 1.4;
+    for (let p = 0; p < 6; p++) {
+      const a = m.pulse * 0.8 + (p / 6) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(m.x + Math.cos(a) * 5.5, m.y + Math.sin(a) * 5.5);
+      ctx.lineTo(m.x + Math.cos(a) * 9, m.y + Math.sin(a) * 9);
+      ctx.stroke();
+    }
+    circle(ctx, m.x, m.y, 2, blink > 0.5 ? "#ffe9a8" : "#ff6b3d");
+    // The trigger radius, faint — the player has to be able to read where it will go off.
+    ring(ctx, m.x, m.y, 34, `rgba(255, 176, 61, ${(0.06 + blink * 0.06).toFixed(3)})`, 1);
+  }
+
+  // --- Beams: an actual lance of light, not a line of dots. Built from three stacked
+  // strokes (wide soft halo, solid body, white-hot core) which is what sells it as a beam
+  // rather than a thick line, plus a flare at the muzzle and a scorch where it lands.
+  for (let i = 0; i < beams.count; i++) {
+    const b = beams.items[i];
+    // Punches in fast and fades out over its tail, so it has a visible strike and release.
+    const t = b.maxLife > 0 ? b.life / b.maxLife : 0;
+    const intensity = Math.min(1, t * 3.5) * (0.75 + 0.25 * Math.sin(run.time * 40));
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+
+    ctx.strokeStyle = `rgba(90, 200, 255, ${(0.16 * intensity).toFixed(3)})`;
+    ctx.lineWidth = b.width * 4.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.endX, b.endY);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(150, 230, 255, ${(0.5 * intensity).toFixed(3)})`;
+    ctx.lineWidth = b.width * 1.8;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.endX, b.endY);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.95 * intensity).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.5, b.width * 0.55);
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.endX, b.endY);
+    ctx.stroke();
+
+    // Muzzle flare, pulsing hard at the emitter.
+    const flare = b.width * (2.2 + 0.5 * Math.sin(run.time * 32));
+    circle(ctx, b.x, b.y, flare * intensity, `rgba(200, 245, 255, ${(0.5 * intensity).toFixed(3)})`);
+    circle(ctx, b.x, b.y, flare * 0.5 * intensity, `rgba(255, 255, 255, ${(0.8 * intensity).toFixed(3)})`);
+    ctx.restore();
+  }
+}
+
 /** A jagged rock silhouette, cheap and deterministic per asteroid via its own fixed seed. */
 function drawAsteroids(ctx) {
   const items = asteroids.items;
@@ -916,7 +1359,7 @@ function drawAsteroids(ctx) {
  * @param {ReturnType<typeof import('../game/cruiser.js').createCruiser>} cruiser
  */
 function drawCruiser(ctx, cruiser) {
-  const { x, y } = cruiser;
+  let { x, y } = cruiser;
 
   // No health bar: its own body reddens with damage instead, the same language every other
   // ship in the game uses now.
@@ -925,14 +1368,20 @@ function drawCruiser(ctx, cruiser) {
     bodyColor = lerpColor(COLORS.ally, "#ff2d2d", 1 - cruiser.health / cruiser.maxHealth);
   }
 
-  // Departing: a quick shrink-and-streak out through hyperspace, the same passage language
-  // the room transition and the titan's arrival both use.
+  // Departing: a shrink-and-streak out through hyperspace, the same passage language the room
+  // transition and the titan's arrival both use — now with actual outward travel added
+  // (render-only; the simulation's own cruiser.x/y never move once departing starts, so this
+  // costs nothing to combat logic), so it reads as the ship deliberately leaving in the
+  // direction it's facing rather than just shrinking in place wherever it happened to drift to.
   let scale = 1;
   let alpha = 1;
   if (cruiser.departing) {
     const t = clamp(1 - cruiser.departTimer / CRUISER_DEPART_DURATION, 0, 1);
     scale = 1 - t * 0.85;
     alpha = 1 - t;
+    const travel = t * t * 340;
+    x += Math.cos(cruiser.facing) * travel;
+    y += Math.sin(cruiser.facing) * travel;
     ctx.save();
     ctx.globalAlpha = alpha * 0.7;
     ctx.strokeStyle = "rgba(200, 230, 255, 0.9)";
@@ -966,30 +1415,104 @@ function drawCruiser(ctx, cruiser) {
     }
   }
 
+  // A real capital ship rather than a rectangle: a tapered hull with a raised bridge, a spine
+  // running its length, sponsons out on both flanks and a bank of engines at the stern. Built
+  // in its own local space — nose pointing along +X — and rotated into place once.
+  const hw = cruiser.halfWidth;
+  const hh = cruiser.halfHeight;
+  const hull = cruiser.flash > 0 ? "#ffffff" : lerpColor(bodyColor, "#05060a", 0.66);
+  const edge = cruiser.flash > 0 ? "#ffffff" : bodyColor;
+
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
-  ctx.rotate(cruiser.facing + Math.PI / 2);
+  ctx.rotate(cruiser.facing);
   ctx.scale(scale, scale);
-  withGlow(ctx, COLORS.allyGlow, 14, () => {
-    ctx.fillStyle = cruiser.flash > 0 ? "#ffffff" : bodyColor;
-    ctx.fillRect(-cruiser.halfHeight, -cruiser.halfWidth, cruiser.halfHeight * 2, cruiser.halfWidth * 2);
+
+  // Engine bank at the stern, burning continuously.
+  if (!cruiser.departing) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const burn = 0.72 + 0.28 * Math.sin(performance.now() * 0.012);
+    ctx.lineCap = "round";
+    for (const side of [-0.55, 0, 0.55]) {
+      ctx.strokeStyle = COLORS.ally;
+      ctx.globalAlpha = 0.6 * burn;
+      ctx.lineWidth = hh * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(-hw * 0.98, hh * side);
+      ctx.lineTo(-hw * (1.05 + 0.32 * burn), hh * side);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  withGlow(ctx, COLORS.allyGlow, 16, () => {
+    // Hull: blunt stern, long flanks, tapered nose.
+    ctx.beginPath();
+    ctx.moveTo(hw, 0);
+    ctx.lineTo(hw * 0.5, -hh);
+    ctx.lineTo(-hw * 0.72, -hh);
+    ctx.lineTo(-hw, -hh * 0.55);
+    ctx.lineTo(-hw, hh * 0.55);
+    ctx.lineTo(-hw * 0.72, hh);
+    ctx.lineTo(hw * 0.5, hh);
+    ctx.closePath();
+    ctx.fillStyle = hull;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   });
+
+  // Flank sponsons — the blisters the turrets are actually mounted in.
+  ctx.fillStyle = hull;
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 1.4;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(-hw * 0.05, hh * 0.92 * side, hw * 0.3, hh * 0.34, 0, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Spine, and the bridge sitting on it.
+  ctx.strokeStyle = `rgba(77, 226, 255, 0.55)`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-hw * 0.8, 0);
+  ctx.lineTo(hw * 0.72, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(hw * 0.34, -hh * 0.5);
+  ctx.lineTo(hw * 0.05, -hh * 0.5);
+  ctx.lineTo(hw * 0.05, hh * 0.5);
+  ctx.lineTo(hw * 0.34, hh * 0.5);
+  ctx.closePath();
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(-cruiser.halfHeight * 0.4, -cruiser.halfWidth * 0.5, cruiser.halfHeight * 0.8, cruiser.halfWidth);
+  ctx.fill();
+  // Running lights down the flanks.
+  ctx.fillStyle = "#eafcff";
+  for (const fx of [-0.5, -0.15, 0.2]) {
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(hw * fx, hh * 0.78 * side, hh * 0.1, 0, TAU);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 
   if (!cruiser.departing) {
-    // Same belly-mounted model the mothership uses: sunk low into the hull rather than
-    // riding out on the surface, with a shorter barrel to match.
-    const perpX = -Math.sin(cruiser.facing);
-    const perpY = Math.cos(cruiser.facing);
-    const bellyX = x + Math.cos(cruiser.facing) * cruiser.halfHeight * 0.7;
-    const bellyY = y + Math.sin(cruiser.facing) * cruiser.halfHeight * 0.7;
+    // Seated in the flank sponsons drawn above rather than floating over the hull, using the
+    // same recessed model the motherships carry.
+    const cos = Math.cos(cruiser.facing);
+    const sin = Math.sin(cruiser.facing);
+    const alongX = -hw * 0.05;
     for (const turret of cruiser.turrets) {
-      const tx = bellyX + perpX * 22 * turret.offsetSide;
-      const ty = bellyY + perpY * 22 * turret.offsetSide;
-      drawTurrets(ctx, tx, ty, turret.aim, 10, 1, true, cruiser.facing, 0.7);
+      const acrossY = hh * 0.92 * turret.offsetSide;
+      const tx = x + cos * alongX - sin * acrossY;
+      const ty = y + sin * alongX + cos * acrossY;
+      drawTurrets(ctx, tx, ty, turret.aim, 11, 1, true, cruiser.facing, 0.7);
     }
   }
 }
@@ -1035,6 +1558,95 @@ function drawAllySquad(ctx, squad, time) {
       circle(ctx, cx, cy, 26 * pulse, "rgba(255, 243, 196, 0.5)");
     });
   }
+}
+
+/**
+ * The motherships get a hull of their own rather than the shared saucer silhouette: a broad
+ * armoured shell with a stepped superstructure, a lit launch bay along the underside that the
+ * swarmlings visibly come out of, and running lights down the rim. They are the biggest thing
+ * in the room short of a boss and should be the most built.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {any} e one entry from the enemy pool
+ * @param {number} x @param {number} y @param {string} color @param {boolean} flashing
+ */
+function drawMothershipHull(ctx, e, x, y, color, flashing) {
+  const s = e.size;
+  const hull = flashing ? "#ffffff" : lerpColor(color, "#05060a", 0.72);
+  const edge = flashing ? "#ffffff" : lerpColor(color, "#ffffff", 0.3);
+  const line = clamp(s * 0.09, 1.2, 3);
+
+  ctx.save();
+  ctx.translate(x, y);
+  // e.facing is pinned straight down for every mothership, so the hull is authored the same
+  // way: wide across the screen, launch bay underneath.
+  ctx.rotate(e.facing - Math.PI / 2);
+
+  // Main shell.
+  ctx.beginPath();
+  ctx.moveTo(-s * 1.75, 0);
+  ctx.lineTo(-s * 1.1, -s * 0.5);
+  ctx.lineTo(s * 1.1, -s * 0.5);
+  ctx.lineTo(s * 1.75, 0);
+  ctx.lineTo(s * 1.15, s * 0.62);
+  ctx.lineTo(-s * 1.15, s * 0.62);
+  ctx.closePath();
+  ctx.fillStyle = hull;
+  ctx.fill();
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = line;
+  ctx.stroke();
+
+  if (!flashing) {
+    // Stepped superstructure on the spine.
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.72, -s * 0.5);
+    ctx.lineTo(-s * 0.46, -s * 0.92);
+    ctx.lineTo(s * 0.46, -s * 0.92);
+    ctx.lineTo(s * 0.72, -s * 0.5);
+    ctx.closePath();
+    ctx.fillStyle = hull;
+    ctx.fill();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = line * 0.8;
+    ctx.stroke();
+
+    // The bridge dome, lit.
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.92, s * 0.26, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    // Launch bay: a lit slot along the belly, pulsing on the spawn cooldown so the ship
+    // visibly charges before it throws another swarmling out.
+    const charge = 1 - clamp(e.cooldown / 1.6, 0, 1);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.35 + charge * 0.6;
+    ctx.fillRect(-s * 0.85, s * 0.42, s * 1.7, s * 0.22);
+    ctx.restore();
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = line * 0.6;
+    ctx.strokeRect(-s * 0.85, s * 0.42, s * 1.7, s * 0.22);
+
+    // Armour ribs and rim lights.
+    ctx.strokeStyle = `rgba(255, 255, 255, 0.22)`;
+    ctx.lineWidth = line * 0.55;
+    for (const fx of [-0.95, -0.5, 0.5, 0.95]) {
+      ctx.beginPath();
+      ctx.moveTo(s * fx, -s * 0.46);
+      ctx.lineTo(s * fx, s * 0.58);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#ffffff";
+    for (const fx of [-1.35, -0.75, 0.75, 1.35]) {
+      ctx.beginPath();
+      ctx.arc(s * fx, s * 0.08, s * 0.09, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 /** @param {CanvasRenderingContext2D} ctx @param {number} alpha */
@@ -1090,7 +1702,10 @@ function drawEnemies(ctx, alpha) {
       ring(ctx, x, y, e.size * 1.7, "rgba(255, 123, 214, 0.4)", 2);
     }
 
-    const hit = e.flash > 0 || e.dashPhase === "dashing";
+    // No white hit-flash any more — the body's own reddening (below) is the only damage cue,
+    // so a mothership taking a volley of hits doesn't strobe. The dash burst keeps its own
+    // white flare, since that's a movement telegraph, not a damage reaction.
+    const hit = e.dashPhase === "dashing";
     // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
     // on its own travelled speed instead of snapping to face the player like every other shape.
     const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
@@ -1106,17 +1721,55 @@ function drawEnemies(ctx, alpha) {
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.02);
         bodyColor = lerpColor(bodyColor, "#ff2d2d", pulse);
       }
-      // Heavy hulls leak smoke once they're badly hurt — a mothership dying reads as
-      // machinery breaking down, not just a colour change. Trails from behind the hull
-      // (opposite its facing) rather than from a random point over the body, so it reads as
-      // an engine failing rather than the whole ship smouldering uniformly.
-      if (e.behavior === "mothership" && hurtRatio > 0.6 && Math.random() < 0.35) {
-        const behindX = x - Math.cos(e.facing) * e.size * 0.8 + (Math.random() - 0.5) * e.size * 0.3;
-        const behindY = y - Math.sin(e.facing) * e.size * 0.8 + (Math.random() - 0.5) * e.size * 0.3;
-        smoke(behindX, behindY, { size: e.size * 0.3, life: 0.9 });
-      }
     }
-    drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : bodyColor, rotation);
+
+    // Engine trail: drawn behind whatever direction the body is actually travelling, with a
+    // length taken from its real speed. This is the single cue that stops a room full of
+    // shapes from looking like shapes sliding on a plane — everything alive is under thrust.
+    const speed = Math.hypot(e.vx, e.vy);
+    if (speed > 12 && !hit) {
+      const dirX = e.vx / speed;
+      const dirY = e.vy / speed;
+      const len = Math.min(e.size * 2.6, speed * 0.075);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = e.color;
+      ctx.lineCap = "round";
+      const flare = 0.75 + 0.25 * Math.sin(performance.now() * 0.03 + e.phase);
+      for (const side of e.size >= 9 ? [-0.4, 0.4] : [0]) {
+        const ox = -dirY * e.size * side;
+        const oy = dirX * e.size * side;
+        ctx.globalAlpha = 0.5 * flare;
+        ctx.lineWidth = e.size * 0.34;
+        ctx.beginPath();
+        ctx.moveTo(x - dirX * e.size * 0.8 + ox, y - dirY * e.size * 0.8 + oy);
+        ctx.lineTo(x - dirX * (e.size * 0.8 + len) + ox, y - dirY * (e.size * 0.8 + len) + oy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Squash and stretch along the direction of travel, plus a slow idle breath. A shape that
+    // deforms with its own motion reads as a body under load; a rigid one reads as a sprite.
+    const stretch = 1 + Math.min(0.22, speed * 0.0013);
+    const breath = 1 + Math.sin(performance.now() * 0.0021 + e.phase) * 0.028;
+    ctx.save();
+    ctx.translate(x, y);
+    if (speed > 12) {
+      const moveAngle = Math.atan2(e.vy, e.vx);
+      ctx.rotate(moveAngle);
+      ctx.scale(stretch * breath, (1 / stretch) * breath);
+      ctx.rotate(-moveAngle);
+    } else {
+      ctx.scale(breath, breath);
+    }
+    ctx.translate(-x, -y);
+    if (e.behavior === "mothership") {
+      drawMothershipHull(ctx, e, x, y, hit ? "#ffffff" : bodyColor, hit);
+    } else {
+      drawShape(ctx, e.shape, x, y, e.size, hit ? "#ffffff" : bodyColor, rotation, hit);
+    }
+    ctx.restore();
 
     // Every enemy that actually fires at the player gets a small turret riding its body,
     // tracking independently of the body's own facing — this is what reads as "aiming at you"
@@ -1189,6 +1842,22 @@ function drawSummons(ctx, run) {
     ring(ctx, player.x, player.y, player.stats.auraRadius, "rgba(255, 140, 60, 0.28)", 2);
   }
 
+  // The time-dilation field: a slow, wide ripple rather than a hard edge, so it reads as a
+  // region of thick air the enemies are wading through instead of a solid barrier.
+  const warpRadius = player.stats.timeWarpRadius;
+  if (warpRadius > 0 && player.stats.timeWarpStrength > 0) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const phase = (run.time * 0.28 + i / 3) % 1;
+      ctx.strokeStyle = `rgba(170, 130, 255, ${(0.22 * (1 - phase)).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, warpRadius * (0.55 + phase * 0.45), 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   for (const orb of summons.orbs) {
     const ox = player.x + Math.cos(orb.angle) * 44;
     const oy = player.y + Math.sin(orb.angle) * 44;
@@ -1217,6 +1886,27 @@ function drawSummons(ctx, run) {
     square(ctx, clone.x, clone.y, player.stats.size * 0.85, COLORS.ally);
   }
   ctx.restore();
+
+  // Wingmen: solid little gold fighters, pointedly not ghosts — a clone is a copy of you and
+  // is drawn faded to say so, while an escort is another ship that actually turned up. The
+  // last couple of seconds blink, so their leaving is never a surprise.
+  for (const mate of summons.companions) {
+    const leaving = mate.life < 2.5;
+    ctx.save();
+    if (leaving) ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(run.time * 12));
+    withGlow(ctx, "rgba(255, 210, 126, 0.55)", 10, () => {
+      ctx.fillStyle = "#ffd27e";
+      ctx.beginPath();
+      ctx.moveTo(mate.x, mate.y - 7);
+      ctx.lineTo(mate.x + 5.5, mate.y + 5);
+      ctx.lineTo(mate.x, mate.y + 2.5);
+      ctx.lineTo(mate.x - 5.5, mate.y + 5);
+      ctx.closePath();
+      ctx.fill();
+    });
+    circle(ctx, mate.x, mate.y + 4, 1.6, "#fff4d6");
+    ctx.restore();
+  }
 }
 
 /**
@@ -1230,15 +1920,77 @@ function drawPlayer(ctx, run, alpha, time) {
   let x = lerp(player.prevX, player.x, alpha);
   let y = lerp(player.prevY, player.y, alpha);
 
-  // Invulnerability blinks fast enough to read as damage, slow enough to stay visible.
-  if (player.invulnerableFor > 0 && Math.floor(player.invulnerableFor * 20) % 2 === 0) {
-    return;
+  // Invulnerability used to blank the ship out on alternate frames, which read as the player
+  // disappearing at the exact moment they most need to see where they are. Now the hull stays
+  // on screen and is wrapped in a spinning containment ring instead: the same information,
+  // without ever taking the player's own position away from them.
+  let invulnerable = 0;
+  if (player.invulnerableFor > 0) {
+    invulnerable = clamp(player.invulnerableFor, 0, 1);
+    const spin = time * 7;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 3; i++) {
+      const a = spin + (i / 3) * TAU;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.35 + 0.25 * Math.sin(time * 18)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, player.stats.size + 11, a, a + 1.1);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 16));
   }
 
   // A shield is drawn as a bubble, since it is the layer that breaks before health does.
   if (player.shield > 0) {
     const fill = player.shield / Math.max(1, player.stats.shieldMax);
     ring(ctx, x, y, player.stats.size + 9, `rgba(126, 166, 255, ${0.25 + fill * 0.5})`, 2);
+  }
+
+  // The deflector: a hard, faceted bubble that visibly *is* a surface, so a player watching
+  // bullets bounce understands what bounced them.
+  if (player.reflectFor > 0) {
+    const half = player.stats.size + 13;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = `rgba(157, 255, 232, ${(0.35 + 0.25 * Math.sin(time * 14)).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const a = time * 1.6 + (i / 8) * TAU;
+      const px = x + Math.cos(a) * half;
+      const py = y + Math.sin(a) * half;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Star power: the ship becomes the brightest thing on the board. Rotating spikes plus a
+  // hot corona — the visual promise is "nothing can touch me", so it is deliberately louder
+  // than any other player state in the game.
+  if (player.starActive > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const beat = 0.72 + 0.28 * Math.sin(time * 22);
+    const reach = player.stats.size + 20;
+
+    for (let i = 0; i < 8; i++) {
+      const a = time * 5 + (i / 8) * TAU;
+      const long = (i % 2 === 0 ? 1 : 0.62) * reach * beat;
+      ctx.strokeStyle = `rgba(255, 232, 130, ${(0.55 * beat).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * player.stats.size * 0.6, y + Math.sin(a) * player.stats.size * 0.6);
+      ctx.lineTo(x + Math.cos(a) * long, y + Math.sin(a) * long);
+      ctx.stroke();
+    }
+    circle(ctx, x, y, (player.stats.size + 7) * beat, `rgba(255, 214, 92, ${(0.3 * beat).toFixed(3)})`);
+    ring(ctx, x, y, reach * beat, `rgba(255, 255, 210, ${(0.5 * beat).toFixed(3)})`, 2);
+    ctx.restore();
   }
 
   // Falling into the black hole: drawn getting pulled toward the exit, shrinking and spinning
@@ -1259,8 +2011,12 @@ function drawPlayer(ctx, run, alpha, time) {
     ctx.translate(-x, -y);
     drawPlayerBody(ctx, player, x, y, time);
     ctx.restore();
+    ctx.globalAlpha = 1;
     return;
   }
 
   drawPlayerBody(ctx, player, x, y, time);
+  // The invulnerability fade above writes globalAlpha directly; put it back so nothing drawn
+  // after the player inherits a half-transparent context.
+  if (invulnerable > 0) ctx.globalAlpha = 1;
 }

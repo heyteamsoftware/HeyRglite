@@ -12,12 +12,21 @@ import { sfx, playVoice, BOSS_VOICE_VOLUME } from "../core/audio.js";
 import {
   burst,
   fragment,
+  shatterEdges,
   shockwave,
+  smoke,
+  lingeringSmoke,
+  muzzleFlash,
+  impactSparks,
   damageNumber,
   addShake,
   addHitstop,
   addHitRipple,
+  addGridImpulse,
+  addFlash,
+  addAberration,
 } from "../render/effects.js";
+import { shapeSides } from "../render/draw.js";
 import { COLORS } from "../data/balance.js";
 
 let haptics = true;
@@ -90,45 +99,62 @@ function vibrateThrottled(key, pattern, minGapMs) {
  * @param {import('./run.js').Run} run
  */
 export function attachFeedback(run) {
-  on(EVENTS.SHOOT, () => {
+  on(EVENTS.SHOOT, ({ run: r, aimX, aimY }) => {
     sfx.shoot();
+    // A flash at the barrel rather than bullets appearing out of nowhere. Tiny on purpose:
+    // this fires several times a second for the whole run.
+    const p = r.player;
+    const muzzle = p.stats.size * 1.35;
+    muzzleFlash(p.x + aimX * muzzle, p.y + aimY * muzzle, Math.atan2(aimY, aimX), COLORS.ally);
   });
 
   on(EVENTS.HIT, ({ enemy, amount, crit }) => {
     damageNumber(enemy.x, enemy.y - enemy.size - 6, amount, crit);
-    burst(enemy.x, enemy.y, crit ? 6 : 3, crit ? "#fff2a8" : "#ffffff", {
-      speed: 90,
-      size: 1.8,
-      life: 0.25,
-    });
+    // Sprayed back along the line the shot travelled instead of puffed out radially, so a hit
+    // reads as something striking a surface from a direction.
+    const incoming = Math.atan2(enemy.y - run.player.y, enemy.x - run.player.x);
+    impactSparks(enemy.x, enemy.y, incoming, crit ? "#fff2a8" : "#ffffff", crit ? 8 : 4);
     if (crit) {
       sfx.crit();
       // Hitstop on crits only: applied to everything it would just feel like lag.
       addHitstop(0.05);
-      addShake(2.5);
+      addShake(2.5, Math.cos(incoming), Math.sin(incoming));
       vibrate(12);
     } else {
       sfx.hit();
     }
   });
 
-  on(EVENTS.KILL, ({ x, y, color, size, id, finisher }) => {
+  on(EVENTS.KILL, ({ x, y, color, size, id, finisher, vx, vy, shape, facing }) => {
+    const tint = color ?? COLORS.hostile;
+    const radius = size ?? 8;
+    // Debris keeps a fraction of the momentum the body died with, and the silhouette comes
+    // apart into its own edges rather than into generic confetti.
+    const inheritX = (vx ?? 0) * 0.35;
+    const inheritY = (vy ?? 0) * 0.35;
+
     if (finisher) {
       // The kill that clears the room is its punctuation mark, not just one more death in
       // the middle of a wave: a bigger burst, a bright flash ring, a real reverb tail on the
       // explosion, and a haptic thump to match.
-      fragment(x, y, color ?? COLORS.hostile, (size ?? 8) * 1.8);
+      fragment(x, y, tint, radius * 1.8, inheritX, inheritY);
+      shatterEdges(x, y, tint, radius * 1.8, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
       burst(x, y, 26, "#fff3c4", { speed: 220, size: 3.4, life: 0.55 });
-      shockwave(x, y, 70, color ?? COLORS.hostile);
+      shockwave(x, y, 70, tint);
+      addGridImpulse(x, y, 52, 300, 0.9);
+      lingeringSmoke(x, y, 5, radius * 0.9);
       sfx.finisherBoom();
       // The gong is what actually reads as "room done" once the music cuts a beat later —
       // the explosion is fast, this is the sound that lingers into the silence.
       sfx.gong();
       addShake(5);
+      addAberration(0.35);
       vibrate([25, 40, 70]);
       return;
     }
-    fragment(x, y, color ?? COLORS.hostile, size ?? 8);
+    fragment(x, y, tint, radius, inheritX, inheritY);
+    shatterEdges(x, y, tint, radius, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
+    addGridImpulse(x, y, 22, 150, 0.6);
     sfx.killFor(id);
     addShake(1.2);
   });
@@ -140,12 +166,17 @@ export function attachFeedback(run) {
       return;
     }
     sfx.hurt();
-    addShake(6);
+    // Shoved away from whatever hit the player rather than rattled at random.
+    const away = Math.atan2(run.player.y - y, run.player.x - x);
+    addShake(6, Math.cos(away), Math.sin(away));
+    addAberration(0.4);
     // A long pulse, because taking damage is the one thing the player must never miss.
     vibrate(revived ? [40, 60, 120] : 45);
     burst(x, y, 12, COLORS.hostile, { speed: 170, size: 2.6, life: 0.4 });
     if (revived) {
       shockwave(x, y, 90, "#5dffa0");
+      addGridImpulse(x, y, 60, 330);
+      addFlash(0.5);
       addShake(12);
     }
   });
@@ -195,11 +226,49 @@ export function attachFeedback(run) {
     const r = size ?? 22;
     shockwave(x, y, r * 1.6, color ?? COLORS.hostile);
     fragment(x, y, color ?? COLORS.hostile, r * 1.8);
+    lingeringSmoke(x, y, 10, r * 0.8);
+    addGridImpulse(x, y, 74, 380, 1);
     sfx.explosion();
     setTimeout(() => shockwave(x, y, r * 2.4, "#fff3c4"), 110);
     setTimeout(() => shockwave(x, y, r * 3.2, color ?? COLORS.hostile), 230);
     addShake(10);
+    addFlash(0.35);
+    addAberration(0.55);
     vibrate([30, 50, 30, 50, 60]);
+  });
+
+  on(EVENTS.BOSS_DOWNED, ({ x, y }) => {
+    // The boss going quiet is the fight's real turning point, so its death cry belongs here
+    // rather than on the explosion that follows once the allies arrive.
+    playVoice("audio/vo/boss_death.mp3", undefined, BOSS_VOICE_VOLUME);
+    sfx.bossPhase();
+    shockwave(x, y, 120, "#ffd23d");
+    burst(x, y, 30, "#ffd23d", { speed: 200, size: 3, life: 0.8 });
+    addGridImpulse(x, y, 70, 420, 1.1);
+    addShake(9);
+    vibrate([40, 60, 120]);
+  });
+
+  on(EVENTS.SHIELD_BLOCK, ({ x, y, bossX, bossY }) => {
+    // Sparks thrown back out along the plate's own normal, so a blocked shot visibly
+    // ricochets off armour rather than quietly vanishing into the boss.
+    const outward = Math.atan2(y - bossY, x - bossX);
+    impactSparks(x, y, outward + Math.PI, "#c8ebff", 3);
+    vibrateThrottled("shield", 5, 110);
+  });
+
+  on(EVENTS.BOSS_ORB, () => {
+    // Distinct from an ordinary pickup: this is one third (or one fifth) of the whole fight.
+    sfx.upgrade();
+    burst(run.player.x, run.player.y, 20, "#5dffa0", { speed: 200, size: 3, life: 0.6 });
+    vibrate([20, 40, 40]);
+  });
+
+  on(EVENTS.BOSS_STRIKE, () => {
+    // The wing is inbound. The voice line lands here, on the call itself, rather than on the
+    // detonation — so it plays over the run-in instead of on top of the explosion.
+    playVoice("audio/vo/allies_arrive.mp3");
+    addShake(6);
   });
 
   on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
@@ -213,10 +282,15 @@ export function attachFeedback(run) {
     // is a screen-clearing event, and the effect should read that way at a glance.
     shockwave(x, y, 140, "#fff3c4");
     burst(x, y, 60, "#fff3c4", { speed: 380, size: 4, life: 0.7 });
+    burst(x, y, 40, COLORS.ally, { speed: 520, size: 3, life: 0.55, kind: "streak" });
+    addGridImpulse(x, y, 96, 660, 1.2);
+    lingeringSmoke(x, y, 14, 9);
     sfx.explosion();
     setTimeout(() => shockwave(x, y, 220, COLORS.ally), 100);
     setTimeout(() => sfx.explosion(), 90);
     addShake(14);
+    addFlash(0.7);
+    addAberration(0.7);
     vibrate([30, 40, 30, 40, 30, 40, 80]);
   });
 
@@ -226,10 +300,14 @@ export function attachFeedback(run) {
     shockwave(x, y, 60, COLORS.ally);
     fragment(x, y, COLORS.ally, 50);
     burst(x, y, 36, "#fff3c4", { speed: 260, size: 3.6, life: 0.6 });
+    lingeringSmoke(x, y, 12, 8);
+    addGridImpulse(x, y, 80, 450, 1);
     sfx.explosion();
     setTimeout(() => shockwave(x, y, 90, "#fff3c4"), 110);
     setTimeout(() => shockwave(x, y, 120, COLORS.ally), 230);
     addShake(9);
+    addFlash(0.4);
+    addAberration(0.5);
     vibrate([30, 50, 30, 50, 60]);
   });
 
@@ -240,13 +318,21 @@ export function attachFeedback(run) {
     const r = radius ?? 40;
     fragment(x, y, color ?? COLORS.hostile, r * 2.4);
     burst(x, y, 48, "#fff3c4", { speed: 320, size: 4.2, life: 0.75 });
+    burst(x, y, 30, "#ffffff", { speed: 480, size: 3, life: 0.5, kind: "streak" });
     shockwave(x, y, r * 2.2, color ?? COLORS.hostile);
+    lingeringSmoke(x, y, 18, r * 1.1);
+    // Three staggered pushes rather than one, so the floor keeps heaving after the flash.
+    addGridImpulse(x, y, 120, 560, 1.3);
+    setTimeout(() => addGridImpulse(x, y, 78, 650, 1.2), 160);
+    setTimeout(() => addGridImpulse(x, y, 48, 720, 1.1), 340);
     setTimeout(() => shockwave(x, y, r * 3.2, "#fff3c4"), 120);
     setTimeout(() => shockwave(x, y, r * 4.2, color ?? COLORS.hostile), 260);
     sfx.bossDeath();
-    playVoice("audio/vo/boss_death.mp3", undefined, BOSS_VOICE_VOLUME);
     addShake(18);
     addHitstop(0.1);
+    // The one moment in a run that earns a full white-out.
+    addFlash(1);
+    addAberration(1);
     vibrate([40, 60, 40, 60, 200]);
   });
 
@@ -259,6 +345,94 @@ export function attachFeedback(run) {
       addShake(14);
       vibrate([120, 80, 200]);
     }
+  });
+
+  /* --- The arsenal. Each of these has to be legible at a glance in a busy room, so they
+     are pushed apart by colour: rockets and beams are cold blue-white (the player's own),
+     mines are amber, star power is gold, the deflector is mint. --- */
+
+  on(EVENTS.ROCKET_FIRE, ({ x, y, angle }) => {
+    muzzleFlash(x, y, angle, "#8fe4ff");
+    burst(x, y, 5, "#c8f2ff", { speed: 90, size: 2, life: 0.25 });
+    sfx.shoot();
+    vibrateThrottled("rocket", 8, 90);
+  });
+
+  on(EVENTS.MINE_ARM, ({ x, y }) => {
+    // A short, dry click and one ring: the mine announcing it is now dangerous.
+    shockwave(x, y, 18, "#ffb03d");
+    sfx.pickup();
+  });
+
+  on(EVENTS.BEAM_FIRE, ({ x, y, angle }) => {
+    // The beam's own sound is a rising tone rather than the usual pop, so a lance opening up
+    // is audibly a different event from the gun firing.
+    muzzleFlash(x, y, angle, "#e8fbff");
+    burst(x, y, 10, "#ffffff", { speed: 150, size: 2.5, life: 0.3 });
+    shockwave(x, y, 34, "#9de8ff");
+    addFlash(0.12);
+    sfx.crit();
+    vibrate(30);
+  });
+
+  on(EVENTS.BOMBARD_CALL, ({ x, y }) => {
+    // The cavalry arriving is one of the loudest moments in the game by design: it only
+    // happens when the player is nearly dead, and it should feel like a rescue.
+    shockwave(x, y, 130, "#ffd27e");
+    addFlash(0.3);
+    addShake(10);
+    addAberration(0.5);
+    sfx.gong();
+    vibrate([40, 60, 40, 60, 120]);
+  });
+
+  on(EVENTS.BOMBARD_HIT, ({ x, y, radius }) => {
+    shockwave(x, y, radius, "#ffb03d");
+    burst(x, y, 22, "#ffd27e", { speed: radius * 3.4, size: 3.4, life: 0.5 });
+    lingeringSmoke(x, y, 5, 7);
+    sfx.explosion();
+    addShake(7);
+    addGridImpulse(x, y, 34, radius * 1.6);
+  });
+
+  on(EVENTS.STAR_START, ({ x, y }) => {
+    // Gold everywhere, plus a hitstop: the game briefly stops to let the player register
+    // that they just became untouchable.
+    shockwave(x, y, 110, "#ffd65c");
+    burst(x, y, 30, "#ffe882", { speed: 260, size: 3.4, life: 0.7 });
+    addFlash(0.34);
+    addShake(8);
+    addHitstop(0.07);
+    addGridImpulse(x, y, 40, 200);
+    sfx.upgrade();
+    sfx.gong();
+    vibrate([50, 40, 50, 40, 160]);
+  });
+
+  on(EVENTS.STAR_END, ({ x, y }) => {
+    burst(x, y, 12, "#ffd65c", { speed: 130, size: 2, life: 0.4 });
+  });
+
+  on(EVENTS.REFLECT_HIT, ({ x, y }) => {
+    // Sharp and metallic, and cheap: a good deflector build produces a lot of these.
+    burst(x, y, 4, "#9dffe8", { speed: 170, size: 1.8, life: 0.22 });
+    vibrateThrottled("reflect", 5, 90);
+  });
+
+  on(EVENTS.COMPANION_ARRIVE, () => {
+    sfx.door();
+    vibrate(25);
+  });
+
+  on(EVENTS.OVERLOAD_RELEASE, ({ x, y }) => {
+    shockwave(x, y, 96, "#c77dff");
+    burst(x, y, 24, "#d9a8ff", { speed: 300, size: 3, life: 0.55 });
+    addFlash(0.2);
+    addShake(9);
+    addAberration(0.4);
+    addGridImpulse(x, y, 36, 190);
+    sfx.explosion();
+    vibrate([30, 40, 90]);
   });
 
   // Presentation callbacks the simulation calls directly, for effects that need to be placed
@@ -292,6 +466,13 @@ export function attachFeedback(run) {
     /** One puff left behind a homing missile, called at a steady rate as it flies. */
     missileTrail(x, y) {
       burst(x, y, 1, "#ff5a5a", { speed: 6, size: 2, life: 0.32 });
+    },
+    /**
+     * The player rocket's own exhaust. Cold blue against the enemy missile's red, so a
+     * screen full of both still tells you instantly which trails are yours.
+     */
+    rocketTrail(x, y) {
+      burst(x, y, 1, "#7fd8ff", { speed: 8, size: 2.2, life: 0.28 });
     },
   };
 }

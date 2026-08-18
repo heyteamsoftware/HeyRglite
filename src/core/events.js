@@ -80,4 +80,36 @@ export const EVENTS = {
   ALLY_SQUAD_ARRIVE: "onAllySquadArrive",
   /** The ally squad's bombing run — the moment to clear the screen. */
   ALLY_SQUAD_BOMB: "onAllySquadBomb",
+  /** One of the orbs a boss sheds per phase has been collected. */
+  BOSS_ORB: "onBossOrb",
+  /** The full set of boss orbs is in: the strike wing is inbound to finish the boss. */
+  BOSS_STRIKE: "onBossStrike",
+  /** A shot struck a boss's shield plate instead of the boss. */
+  SHIELD_BLOCK: "onShieldBlock",
+  /** A boss's last phase ran out: it switches off and drops the golden orb. */
+  BOSS_DOWNED: "onBossDowned",
+
+  /* --- Player arsenal: the heavy weapons a build can bolt on --- */
+  /** A player rocket left the rail. */
+  ROCKET_FIRE: "onRocketFire",
+  /** A proximity mine finished arming and is now live. */
+  MINE_ARM: "onMineArm",
+  /** An orbital bombardment was called in by dropping to low health. */
+  BOMBARD_CALL: "onBombardCall",
+  /** One shell of a bombardment landed. */
+  BOMBARD_HIT: "onBombardHit",
+  /** A sustained beam opened up. */
+  BEAM_FIRE: "onBeamFire",
+  /** Star power came on: brief invulnerability that also kills on contact. */
+  STAR_START: "onStarStart",
+  /** Star power ran out. */
+  STAR_END: "onStarEnd",
+  /** An enemy bullet was reflected back by the deflector field. */
+  REFLECT_HIT: "onReflectHit",
+  /** Temporary wingmen dropped into formation at the start of a room. */
+  COMPANION_ARRIVE: "onCompanionArrive",
+  /** The player blinked: a short teleport that leaves a shockwave behind. */
+  BLINK: "onBlink",
+  /** Banked damage was released as a single detonation. */
+  OVERLOAD_RELEASE: "onOverloadRelease",
 };

@@ -30,7 +30,7 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall'
+ * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'bossOrb'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -46,8 +46,10 @@ export function dropPickup(kind, x, y, value, random) {
   p.vy = Math.sin(angle) * speed;
   p.kind = kind;
   p.value = value;
-  // Long enough that a player fighting across the room still gets there.
-  p.life = 30;
+  // Long enough that a player fighting across the room still gets there. A boss orb is the
+  // exception and never expires: the boss can only be killed by collecting all of them, so
+  // one timing out would leave the fight permanently unwinnable.
+  p.life = kind === "bossOrb" ? Infinity : 30;
   return p;
 }
 
@@ -75,6 +77,24 @@ export function updatePickups(run, dt) {
       const pull = 90 + (1 - distance / magnet) * 420;
       p.vx += (dx / distance) * pull * dt;
       p.vy += (dy / distance) * pull * dt;
+    }
+
+    // A boss orb makes its own way to the middle of the arena rather than lying wherever it
+    // was shed. A boss fought into a corner would otherwise strand its own orbs there, and
+    // these are the only way to win the fight — they must never be somewhere awkward.
+    if (p.kind === "bossOrb") {
+      const cx = (arena.left + arena.right) / 2;
+      const cy = (arena.top + arena.bottom) / 2;
+      const ox = cx - p.x;
+      const oy = cy - p.y;
+      const away = Math.hypot(ox, oy);
+      if (away > 6) {
+        // The final golden orb hurries: the fight is already over by the time it appears and
+        // making the player wait on a slow drift for it would just be dead time.
+        const glide = p.value > 0 ? 120 : 26;
+        p.vx += (ox / away) * glide * dt;
+        p.vy += (oy / away) * glide * dt;
+      }
     }
 
     // Drag, so the scatter settles instead of drifting forever.
@@ -115,6 +135,8 @@ function collect(run, p) {
     emit(EVENTS.ABILITY_ORB, {});
   } else if (p.kind === "allyCall") {
     emit(EVENTS.ALLY_CALL, {});
+  } else if (p.kind === "bossOrb") {
+    emit(EVENTS.BOSS_ORB, {});
   }
   emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });
 }
@@ -176,15 +198,20 @@ export function eatPickup(index) {
 
 /**
  * Destroys every pickup caught in a blast radius, the same way an explosion destroys loot.
- * The ability orb is exempt: it is the room's reward, not loot lying around, and losing it
- * to a stray blast would leave `abilityOrbPending` stuck true forever — the exit refuses to
- * open while it is, since that flag exists specifically so the reward can never be skipped.
+ *
+ * Two kinds are exempt, and both for the same reason: they are not loot, they are progress.
+ *  - The ability orb is the room's reward. Losing it to a stray blast would leave
+ *    `abilityOrbPending` stuck true forever, and the exit refuses to open while it is.
+ *  - A boss orb is the *entire win condition* of a boss fight — a boss cannot be shot to
+ *    death at all any more. An enemy missile landing on the golden orb used to delete it
+ *    outright, which left the boss switched off, the strike wing never called, and the room
+ *    permanently unwinnable with nothing on screen to explain why.
  */
 export function destroyPickupsInRadius(x, y, radius) {
   const radiusSq = radius * radius;
   for (let i = 0; i < pickups.count; ) {
     const p = pickups.items[i];
-    if (p.kind === "ability") {
+    if (p.kind === "ability" || p.kind === "bossOrb") {
       i++;
       continue;
     }

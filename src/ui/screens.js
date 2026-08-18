@@ -100,13 +100,25 @@ export function showMenuScreen(progress, actions, testTools) {
   const title = document.createElement("h1");
   title.textContent = t("title");
 
+  // A small kanji/katakana subtitle under the wordmark — "galaxy war chronicle" and the
+  // game's own name transliterated — purely decorative flavour text, not a translation the
+  // language system needs to know about.
+  const subtitle = document.createElement("p");
+  subtitle.className = "menu-subtitle";
+  subtitle.lang = "ja";
+  subtitle.append(
+    document.createTextNode("銀河戦記"),
+    document.createElement("br"),
+    document.createTextNode("ヘイルグライト"),
+  );
+
   const status = document.createElement("p");
   status.className = "menu-status";
   status.textContent =
     (progress.bestFloor > 0 ? `${t("reached")}: ${progress.bestFloor}` : "") +
     (progress.wins > 0 ? `   ${t("victory")}: ${progress.wins}` : "");
 
-  screen.append(title, status, button(t("play"), actions.onPlay));
+  screen.append(title, subtitle, status, button(t("play"), actions.onPlay));
 
   if (testTools) screen.append(floorPicker(testTools));
 

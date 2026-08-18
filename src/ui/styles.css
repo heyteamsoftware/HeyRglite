@@ -4,6 +4,25 @@
   font-display: swap;
 }
 
+/*
+ * The game font has no ñ/Ñ glyph at all, so without this every "ñ" in the game (which is a
+ * lot, in Spanish) silently falls back to the browser's own default font — one mismatched
+ * letter sitting in the middle of an otherwise stylised word. A second @font-face entry under
+ * the same family name, restricted via unicode-range to just those two code points, patches
+ * that one gap from Android's own system font instead: the browser's font matching (both for
+ * DOM text and for canvas fillText, which follows the same @font-face rules) picks this
+ * variant only for ñ/Ñ and the primary face for everything else, so nothing else about the
+ * font changes.
+ */
+@font-face {
+  font-family: "SpaceAdventure";
+  src: local("Arial Black"), local("Roboto Black"), local("Roboto"), local("Noto Sans"),
+    local("Arial");
+  font-weight: 900;
+  unicode-range: U+00D1, U+00F1;
+  font-display: swap;
+}
+
 :root {
   --bg: #05060a;
   --ally: #4de2ff;
@@ -71,7 +90,13 @@ body {
   gap: 1.5rem;
   padding: max(2rem, env(safe-area-inset-top)) 2rem
     max(2rem, env(safe-area-inset-bottom));
-  background: radial-gradient(circle at 50% 35%, #0d1420 0%, var(--bg) 70%);
+  /* Translucent rather than opaque: the canvas keeps drifting stars (and, mid-run, the
+     frozen fight) behind every screen instead of hiding it under a flat panel. */
+  background: radial-gradient(
+    circle at 50% 35%,
+    rgba(13, 20, 32, 0.72) 0%,
+    rgba(5, 6, 10, 0.88) 70%
+  );
   text-align: center;
 }
 
@@ -81,6 +106,20 @@ body {
   letter-spacing: 0.12em;
   color: var(--ally);
   text-shadow: 0 0 24px rgba(77, 226, 255, 0.45);
+}
+
+.screen p.menu-subtitle {
+  /* The game font has no CJK glyphs, so this deliberately falls through to the platform's
+     own Japanese font instead of trying to force the stylised Latin face onto it. */
+  font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1.6;
+  color: var(--ally);
+  opacity: 0.75;
+  text-shadow: 0 0 16px rgba(77, 226, 255, 0.35);
+  margin-top: -1rem;
 }
 
 .screen p {

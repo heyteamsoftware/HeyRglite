@@ -58,12 +58,12 @@ function ability(spec) {
 
 const OFFENSIVE = [
   ability({
-    id: "sharp_edge", name: "Filo Afilado", desc: "+18% de daño",
+    id: "sharp_edge", name: "Filo Afilado", desc: "+18% de dmg",
     category: "offense", rarity: "common", maxStacks: 5,
     apply: (s, n) => { s.damage *= 1 + 0.18 * n; },
   }),
   ability({
-    id: "heavy_core", name: "Nucleo Denso", desc: "+35% de daño, −12% de cadencia",
+    id: "heavy_core", name: "Nucleo Denso", desc: "+35% de dmg, −12% de cadencia",
     category: "offense", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.damage *= 1 + 0.35 * n; s.fireRate *= Math.pow(0.88, n); },
   }),
@@ -73,7 +73,7 @@ const OFFENSIVE = [
     apply: (s, n) => { s.fireRate *= 1 + 0.15 * n; },
   }),
   ability({
-    id: "overclock", name: "Sobrecarga", desc: "+40% de cadencia, −15% de daño",
+    id: "overclock", name: "Sobrecarga", desc: "+40% de cadencia, −15% de dmg",
     category: "offense", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.fireRate *= 1 + 0.4 * n; s.damage *= Math.pow(0.85, n); },
   }),
@@ -93,12 +93,12 @@ const OFFENSIVE = [
     apply: (s) => { s.executeThreshold = Math.max(s.executeThreshold, 0.12); },
   }),
   ability({
-    id: "long_barrel", name: "Cañon Largo", desc: "+20% de alcance",
+    id: "long_barrel", name: "Cannon Largo", desc: "+20% de alcance",
     category: "offense", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.range *= 1 + 0.2 * n; },
   }),
   ability({
-    id: "short_barrel", name: "Cañon Recortado", desc: "−25% de alcance, +45% de daño",
+    id: "short_barrel", name: "Cannon Recortado", desc: "−25% de alcance, +45% de dmg",
     category: "offense", rarity: "rare", maxStacks: 2, excludes: ["long_barrel"],
     apply: (s, n) => { s.range *= Math.pow(0.75, n); s.damage *= 1 + 0.45 * n; },
   }),
@@ -108,37 +108,37 @@ const OFFENSIVE = [
     apply: (s, n) => { s.projectileSpeed *= 1 + 0.25 * n; },
   }),
   ability({
-    id: "heavy_shot", name: "Proyectil Pesado", desc: "Proyectiles mas grandes, +15% de daño, −15% de velocidad",
+    id: "heavy_shot", name: "Proyectil Pesado", desc: "Proyectiles mas grandes, +15% de dmg, −15% de velocidad",
     category: "offense", rarity: "common", maxStacks: 4,
     apply: (s, n) => { s.projectileSize += 1.2 * n; s.damage *= 1 + 0.15 * n; s.projectileSpeed *= Math.pow(0.85, n); },
   }),
   ability({
-    id: "point_blank", name: "A Bocajarro", desc: "+50% de daño a corta distancia",
+    id: "point_blank", name: "A Bocajarro", desc: "+50% de dmg a corta distancia",
     category: "offense", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.pointBlank = (s.pointBlank ?? 0) + 0.5 * n; },
   }),
   ability({
-    id: "marksman", name: "Tirador", desc: "+45% de daño a larga distancia",
+    id: "marksman", name: "Tirador", desc: "+45% de dmg a larga distancia",
     category: "offense", rarity: "rare", maxStacks: 3, excludes: ["point_blank"],
     apply: (s, n) => { s.marksman = (s.marksman ?? 0) + 0.45 * n; },
   }),
   ability({
-    id: "adrenaline", name: "Adrenalina", desc: "Hasta +60% de daño cuanto menos vida te queda",
+    id: "adrenaline", name: "Adrenalina", desc: "Hasta +60% de dmg cuanto menos vida te queda",
     category: "offense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.adrenaline += 0.6 * n; },
   }),
   ability({
-    id: "momentum", name: "Impulso", desc: "Moverte acumula daño, hasta +40%",
+    id: "momentum", name: "Impulso", desc: "Moverte acumula dmg, hasta +40%",
     category: "offense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.momentum = (s.momentum ?? 0) + 0.4 * n; },
   }),
   ability({
-    id: "steady_aim", name: "Pulso Firme", desc: "Estar quieto acumula daño, hasta +50%",
+    id: "steady_aim", name: "Pulso Firme", desc: "Estar quieto acumula dmg, hasta +50%",
     category: "offense", rarity: "epic", maxStacks: 2, excludes: ["momentum"],
     apply: (s, n) => { s.steady = (s.steady ?? 0) + 0.5 * n; },
   }),
   ability({
-    id: "glass_cannon", name: "Cañon de Cristal", desc: "+80% de daño, −40% de vida maxima",
+    id: "glass_cannon", name: "Cannon de Cristal", desc: "+80% de dmg, −40% de vida maxima",
     category: "offense", rarity: "epic", maxStacks: 1, mutation: "crystal",
     apply: (s) => { s.damage *= 1.8; s.maxHealth *= 0.6; },
   }),
@@ -148,22 +148,22 @@ const OFFENSIVE = [
     apply: (s, n) => { s.rage = (s.rage ?? 0) + 0.03 * n; },
   }),
   ability({
-    id: "first_strike", name: "Primer Golpe", desc: "+120% de daño contra enemigos a vida completa",
+    id: "first_strike", name: "Primer Golpe", desc: "+120% de dmg contra enemigos a vida completa",
     category: "offense", rarity: "rare", maxStacks: 2,
     apply: (s, n) => { s.firstStrike = (s.firstStrike ?? 0) + 1.2 * n; },
   }),
   ability({
-    id: "finisher", name: "Rematador", desc: "+100% de daño a enemigos por debajo del 30% de vida",
+    id: "finisher", name: "Rematador", desc: "+100% de dmg a enemigos por debajo del 30% de vida",
     category: "offense", rarity: "rare", maxStacks: 2,
     apply: (s, n) => { s.finisher = (s.finisher ?? 0) + 1 * n; },
   }),
   ability({
-    id: "relentless", name: "Implacable", desc: "+6% de daño por cada enemigo vivo en la sala",
+    id: "relentless", name: "Implacable", desc: "+6% de dmg por cada enemigo vivo en la sala",
     category: "offense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.crowdDamage = (s.crowdDamage ?? 0) + 0.06 * n; },
   }),
   ability({
-    id: "duelist", name: "Duelista", desc: "+90% de daño cuando solo queda un enemigo",
+    id: "duelist", name: "Duelista", desc: "+90% de dmg cuando solo queda un enemigo",
     category: "offense", rarity: "epic", maxStacks: 2, excludes: ["relentless"],
     apply: (s, n) => { s.duelist = (s.duelist ?? 0) + 0.9 * n; },
   }),
@@ -185,7 +185,7 @@ const PATTERNS = [
     apply: (s, n) => { s.projectiles += n; s.spread *= 1 + 0.9 * n; },
   }),
   ability({
-    id: "tight_group", name: "Agrupacion Cerrada", desc: "Cierra el abanico y +20% de daño",
+    id: "tight_group", name: "Agrupacion Cerrada", desc: "Cierra el abanico y +20% de dmg",
     category: "pattern", rarity: "rare", maxStacks: 2, requires: ["split_shot"], excludes: ["wide_fan"],
     apply: (s, n) => { s.spread *= Math.pow(0.45, n); s.damage *= 1 + 0.2 * n; },
   }),
@@ -200,7 +200,7 @@ const PATTERNS = [
     apply: (s, n) => { s.sideShots += n; },
   }),
   ability({
-    id: "starburst", name: "Estrella", desc: "Añade las cuatro diagonales",
+    id: "starburst", name: "Estrella", desc: "Más las cuatro diagonales",
     category: "pattern", rarity: "epic", maxStacks: 1, requires: ["flanks"], mutation: "corona",
     apply: (s) => { s.diagonalShots += 1; },
   }),
@@ -225,7 +225,7 @@ const PATTERNS = [
     apply: (s, n) => { s.burst += n; s.fireRate *= Math.pow(0.9, n); },
   }),
   ability({
-    id: "echo_shot", name: "Eco", desc: "Cada volea se repite al 50% de daño",
+    id: "echo_shot", name: "Eco", desc: "Cada volea se repite al 50% de dmg",
     category: "pattern", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.echo += n; },
   }),
@@ -252,7 +252,7 @@ const ELEMENTAL = [
     apply: (s) => { s.contagion = Math.max(s.contagion, 1); },
   }),
   ability({
-    id: "poison", name: "Veneno", desc: "Daño por veneno que ignora la armadura",
+    id: "poison", name: "Veneno", desc: "Dano por veneno que ignora la armadura",
     category: "elemental", rarity: "rare", maxStacks: 4, mutation: "tendrils",
     apply: (s, n) => { s.poison += 2.5 * n; },
   }),
@@ -277,12 +277,12 @@ const ELEMENTAL = [
     apply: (s, n) => { s.chainCount += n; s.chainDamage = Math.max(s.chainDamage, 0.45); },
   }),
   ability({
-    id: "conductive", name: "Conductivo", desc: "Las cadenas hacen un 80% mas de daño",
+    id: "conductive", name: "Conductivo", desc: "Las cadenas hacen un 80% mas de dmg",
     category: "elemental", rarity: "rare", maxStacks: 3, requires: ["chain_lightning"],
     apply: (s, n) => { s.chainDamage += 0.8 * n * 0.45; },
   }),
   ability({
-    id: "acid", name: "Acido", desc: "Los enemigos alcanzados reciben +20% de daño",
+    id: "acid", name: "Acido", desc: "Los enemigos alcanzados reciben +20% de dmg",
     category: "elemental", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.acid = (s.acid ?? 0) + 0.2 * n; },
   }),
@@ -297,7 +297,7 @@ const ELEMENTAL = [
     apply: (s, n) => { s.executeThreshold = Math.max(s.executeThreshold, 0.08 * n); },
   }),
   ability({
-    id: "elemental_fury", name: "Furia Elemental", desc: "+30% a todo el daño por estado",
+    id: "elemental_fury", name: "Furia Elemental", desc: "+30% a todo el dmg por estado",
     category: "elemental", rarity: "epic", maxStacks: 3,
     apply: (s, n) => { s.burn *= 1 + 0.3 * n; s.poison *= 1 + 0.3 * n; s.chainDamage *= 1 + 0.3 * n; },
   }),
@@ -319,12 +319,12 @@ const DEFENSIVE = [
     apply: (s) => { s.maxHealth *= 1.7; s.speed *= 0.85; s.size *= 1.5; },
   }),
   ability({
-    id: "tiny", name: "Diminuto", desc: "−30% de tamaño y +15% de velocidad, −15% de vida",
+    id: "tiny", name: "Diminuto", desc: "−30% de tamano y +15% de velocidad, −15% de vida",
     category: "defense", rarity: "epic", maxStacks: 1, mutation: "tiny", excludes: ["titan"],
     apply: (s) => { s.size *= 0.7; s.speed *= 1.15; s.maxHealth *= 0.85; },
   }),
   ability({
-    id: "plating", name: "Blindaje", desc: "+8% de reduccion de daño",
+    id: "plating", name: "Blindaje", desc: "+8% de reduccion de dmg",
     category: "defense", rarity: "common", maxStacks: 5, mutation: "shell",
     apply: (s, n) => { s.armor += 0.08 * n; },
   }),
@@ -339,7 +339,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.shieldRecharge += 5 * n; },
   }),
   ability({
-    id: "thorns", name: "Espinas", desc: "Devuelve daño al ser golpeado",
+    id: "thorns", name: "Espinas", desc: "Devuelve dmg al ser golpeado",
     category: "defense", rarity: "rare", maxStacks: 4, mutation: "spikes",
     apply: (s, n) => { s.thorns += 12 * n; },
   }),
@@ -354,12 +354,12 @@ const DEFENSIVE = [
     apply: (s, n) => { s.dodge += 0.1 * n; },
   }),
   ability({
-    id: "afterimage", name: "Estela", desc: "Al esquivar, una onda daña a los enemigos cercanos",
+    id: "afterimage", name: "Estela", desc: "Al esquivar, una onda dana a los enemigos cercanos",
     category: "defense", rarity: "epic", maxStacks: 1, requires: ["evasion"], mutation: "wings",
     apply: (s) => { s.dodgeBlast = true; },
   }),
   ability({
-    id: "lifesteal", name: "Robo de Vida", desc: "Recupera vida con parte del daño causado",
+    id: "lifesteal", name: "Robo de Vida", desc: "Recupera vida con parte del dmg causado",
     category: "defense", rarity: "epic", maxStacks: 4, mutation: "tendrils",
     apply: (s, n) => { s.lifesteal += 0.015 * n; },
   }),
@@ -384,7 +384,7 @@ const DEFENSIVE = [
     apply: (s, n) => { s.armor += 0.2 * n; s.speed *= Math.pow(0.8, n); },
   }),
   ability({
-    id: "blood_pact", name: "Pacto de Sangre", desc: "−25% de vida maxima, +30% de cadencia y daño",
+    id: "blood_pact", name: "Pacto de Sangre", desc: "−25% de vida maxima, +30% de cadencia y dmg",
     category: "defense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.maxHealth *= Math.pow(0.75, n); s.fireRate *= 1 + 0.3 * n; s.damage *= 1 + 0.3 * n; },
   }),
@@ -431,7 +431,7 @@ const UTILITY = [
     apply: (s, n) => { s.choiceCount += n; },
   }),
   ability({
-    id: "scavenger", name: "Carroñero", desc: "Los enemigos sueltan curacion de vez en cuando",
+    id: "scavenger", name: "Scav", desc: "Los enemigos sueltan curacion de vez en cuando",
     category: "utility", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.scavenge = (s.scavenge ?? 0) + 0.05 * n; },
   }),
@@ -448,12 +448,12 @@ const UTILITY = [
 
 const SUMMONS = [
   ability({
-    id: "orb", name: "Orbe", desc: "Un orbe gira a tu alrededor y daña al contacto",
+    id: "orb", name: "Orbe", desc: "Un orbe gira a tu alrededor y dana al contacto",
     category: "summon", rarity: "rare", maxStacks: 6, mutation: "orbit",
     apply: (s, n) => { s.orbs += n; s.orbDamage = Math.max(s.orbDamage, 8); },
   }),
   ability({
-    id: "heavy_orb", name: "Orbe Pesado", desc: "Los orbes hacen el triple de daño y giran mas lento",
+    id: "heavy_orb", name: "Orbe Pesado", desc: "Los orbes hacen el triple de dmg y giran mas lento",
     category: "summon", rarity: "epic", maxStacks: 2, requires: ["orb"],
     apply: (s, n) => { s.orbDamage *= 1 + 2 * n; s.orbSpeed = (s.orbSpeed ?? 1) * Math.pow(0.7, n); },
   }),
@@ -468,7 +468,7 @@ const SUMMONS = [
     apply: (s, n) => { s.turrets += n; },
   }),
   ability({
-    id: "damage_aura", name: "Aura Ardiente", desc: "Daña continuamente a los enemigos cercanos",
+    id: "damage_aura", name: "Aura Ardiente", desc: "Dana continuamente a los enemigos cercanos",
     category: "summon", rarity: "rare", maxStacks: 4, mutation: "flame",
     apply: (s, n) => { s.auraRadius = Math.max(s.auraRadius, 52 + 10 * n); s.auraDamage += 6 * n; },
   }),
@@ -488,12 +488,12 @@ const SUMMONS = [
     apply: (s, n) => { s.blackHole = (s.blackHole ?? 0) + n; },
   }),
   ability({
-    id: "swarm_guard", name: "Enjambre Defensivo", desc: "Pequeños fragmentos interceptan proyectiles enemigos",
+    id: "swarm_guard", name: "Enjambre Defensivo", desc: "Pequenos fragmentos interceptan proyectiles enemigos",
     category: "summon", rarity: "epic", maxStacks: 3, mutation: "orbit",
     apply: (s, n) => { s.interceptors = (s.interceptors ?? 0) + n; },
   }),
   ability({
-    id: "clone", name: "Clon", desc: "Un doble tuyo copia tus disparos al 40% de daño",
+    id: "clone", name: "Clon", desc: "Un doble tuyo copia tus disparos al 40% de dmg",
     category: "summon", rarity: "epic", maxStacks: 2, mutation: "double",
     apply: (s, n) => { s.clones = (s.clones ?? 0) + n; },
   }),
@@ -530,7 +530,7 @@ const MUTATIONS = [
     apply: (s, n) => { s.armor += 0.06 * n; s.maxHealth += 15 * n; },
   }),
   ability({
-    id: "mut_crystal", name: "Cristal", desc: "Escarcha y daño",
+    id: "mut_crystal", name: "Cristal", desc: "Escarcha y dmg",
     category: "mutation", rarity: "rare", maxStacks: 3, mutation: "crystal",
     apply: (s, n) => { s.chill = Math.min(0.8, s.chill + 0.1 * n); s.damage *= 1 + 0.12 * n; },
   }),
@@ -562,7 +562,7 @@ const MUTATIONS = [
 
 const LEGENDARY = [
   ability({
-    id: "wpn_shotgun", name: "Escopeta", desc: "Ocho perdigones en cono, mucho daño de cerca",
+    id: "wpn_shotgun", name: "Escopeta", desc: "Ocho perdigones en cono, mucho dmg de cerca",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
     apply: (s) => {
       s.weapon = "shotgun";
@@ -733,12 +733,745 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_fusion", name: "Cañon de Fusion", desc: "Un solo disparo colosal, carga lenta",
+    id: "wpn_fusion", name: "Cannon de Fusion", desc: "Un solo disparo colosal, carga lenta",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
     apply: (s) => {
       s.weapon = "fusion";
       s.projectiles = 1; s.damage *= 6.5; s.pierce += 99;
       s.projectileSize += 6; s.fireRate *= 0.16; s.range *= 2.2;
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 9. Arsenal (18) — the heavy weapons that run on their own cadence
+ *
+ * These deliberately do not touch the main gun's stats. They bolt a second weapon system onto
+ * the build, so a rocket pod and a legendary transform are additive rather than a choice, and
+ * a build can end up genuinely bristling instead of just having bigger numbers.
+ * ------------------------------------------------------------------ */
+
+const ARSENAL = [
+  ability({
+    id: "rocket_pod", name: "Lanzacohetes", desc: "Dispara cohetes guiados que estallan en area",
+    category: "arsenal", rarity: "rare", maxStacks: 3, mutation: "cannons",
+    apply: (s, n) => {
+      s.rockets = Math.max(s.rockets, n);
+      s.rocketDamage += 20 * n;
+      s.rocketRadius = Math.max(s.rocketRadius, 52);
+    },
+  }),
+  ability({
+    id: "rocket_salvo", name: "Salva Cerrada", desc: "+2 cohetes por andanada",
+    category: "arsenal", rarity: "epic", maxStacks: 2, requires: ["rocket_pod"], mutation: "cannons",
+    apply: (s, n) => { s.rockets += 2 * n; },
+  }),
+  ability({
+    id: "rocket_warhead", name: "Ojiva Pesada", desc: "Cohetes con +80% de dmg y radio mayor",
+    category: "arsenal", rarity: "rare", maxStacks: 3, requires: ["rocket_pod"],
+    apply: (s, n) => { s.rocketDamage *= 1 + 0.8 * n; s.rocketRadius += 16 * n; },
+  }),
+  ability({
+    id: "rocket_autoload", name: "Carga Automatica", desc: "Andanadas de cohetes un 40% mas seguidas",
+    category: "arsenal", rarity: "rare", maxStacks: 3, requires: ["rocket_pod"],
+    apply: (s, n) => { s.rocketRate *= Math.pow(0.6, n); },
+  }),
+  ability({
+    id: "rocket_swarm", name: "Enjambre de Cohetes", desc: "Muchos cohetes peque y muy rapidos",
+    category: "arsenal", rarity: "epic", maxStacks: 1, requires: ["rocket_pod"],
+    apply: (s) => { s.rockets += 3; s.rocketDamage *= 0.55; s.rocketRate *= 0.45; },
+  }),
+  ability({
+    id: "rocket_thermobaric", name: "Carga Termobarica", desc: "Radio de explosion enorme, cadencia menor",
+    category: "arsenal", rarity: "epic", maxStacks: 2, requires: ["rocket_pod"], mutation: "flame",
+    apply: (s, n) => { s.rocketRadius += 40 * n; s.rocketDamage *= 1 + 0.5 * n; s.rocketRate *= Math.pow(1.35, n); },
+  }),
+  ability({
+    id: "mine_layer", name: "Sembradora", desc: "Deja minas de proximidad a tu paso",
+    category: "arsenal", rarity: "rare", maxStacks: 3, mutation: "shell",
+    apply: (s, n) => { s.mines = Math.max(s.mines, n + 1); s.mineDamage += 30 * n; },
+  }),
+  ability({
+    id: "mine_heavy", name: "Carga Sismica", desc: "Las minas hacen mas del doble de dmg",
+    category: "arsenal", rarity: "rare", maxStacks: 3, requires: ["mine_layer"],
+    apply: (s, n) => { s.mineDamage *= 1 + 1.1 * n; },
+  }),
+  ability({
+    id: "mine_field", name: "Campo Minado", desc: "+2 minas activas a la vez",
+    category: "arsenal", rarity: "epic", maxStacks: 2, requires: ["mine_layer"],
+    apply: (s, n) => { s.mines += 2 * n; },
+  }),
+  ability({
+    id: "mine_caltrop", name: "Abrojos", desc: "Minas mas debiles pero muchisimas",
+    category: "arsenal", rarity: "epic", maxStacks: 1, requires: ["mine_layer"],
+    apply: (s) => { s.mines += 3; s.mineDamage *= 0.5; },
+  }),
+  ability({
+    id: "beam_emitter", name: "Emisor de Haz", desc: "Un rayo laser barre la sala cada pocos segundos",
+    category: "arsenal", rarity: "epic", maxStacks: 3, mutation: "core",
+    apply: (s, n) => {
+      s.beamDamage += 40 * n;
+      s.beamTime = Math.max(s.beamTime, 1.3);
+      s.beamWidth = Math.max(s.beamWidth, 5);
+    },
+  }),
+  ability({
+    id: "beam_focus", name: "Lente Focal", desc: "El haz hace un 70% mas de dmg",
+    category: "arsenal", rarity: "rare", maxStacks: 3, requires: ["beam_emitter"],
+    apply: (s, n) => { s.beamDamage *= 1 + 0.7 * n; },
+  }),
+  ability({
+    id: "beam_wide", name: "Haz Ancho", desc: "Un rayo mucho mas grueso",
+    category: "arsenal", rarity: "rare", maxStacks: 3, requires: ["beam_emitter"],
+    apply: (s, n) => { s.beamWidth += 7 * n; },
+  }),
+  ability({
+    id: "beam_sustained", name: "Haz Sostenido", desc: "El rayo dura mas y vuelve antes",
+    category: "arsenal", rarity: "epic", maxStacks: 2, requires: ["beam_emitter"],
+    apply: (s, n) => { s.beamTime += 0.9 * n; s.beamRate *= Math.pow(0.7, n); },
+  }),
+  ability({
+    id: "beam_lance", name: "Lanza de Luz", desc: "Un haz finisimo y devastador",
+    category: "arsenal", rarity: "epic", maxStacks: 1, requires: ["beam_emitter"], mutation: "crystal",
+    apply: (s) => { s.beamDamage *= 2.4; s.beamWidth = Math.max(3, s.beamWidth * 0.4); },
+  }),
+  ability({
+    id: "arsenal_link", name: "Enlace de Arsenal", desc: "Cohetes, minas y haz, todo a la vez",
+    category: "arsenal", rarity: "epic", maxStacks: 1,
+    apply: (s) => {
+      s.rockets = Math.max(s.rockets, 1); s.rocketDamage += 16; s.rocketRadius = Math.max(s.rocketRadius, 48);
+      s.mines = Math.max(s.mines, 1); s.mineDamage += 26;
+      s.beamDamage += 30; s.beamTime = Math.max(s.beamTime, 1.1); s.beamWidth = Math.max(s.beamWidth, 4);
+    },
+  }),
+  ability({
+    id: "munitions", name: "Municion Mejorada", desc: "+35% de dmg a cohetes, minas y haz",
+    category: "arsenal", rarity: "rare", maxStacks: 4,
+    apply: (s, n) => {
+      s.rocketDamage *= 1 + 0.35 * n;
+      s.mineDamage *= 1 + 0.35 * n;
+      s.beamDamage *= 1 + 0.35 * n;
+    },
+  }),
+  ability({
+    id: "demolition", name: "Demolicion", desc: "+50% de radio en toda explosion propia",
+    category: "arsenal", rarity: "rare", maxStacks: 3, mutation: "flame",
+    apply: (s, n) => {
+      s.rocketRadius *= 1 + 0.5 * n;
+      s.explosionRadius *= 1 + 0.5 * n;
+      s.explosionDamage *= 1 + 0.3 * n;
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 10. Panic buttons (16) — loud, limited, condition-triggered
+ *
+ * The unifying idea: none of these are always on. Each waits for a specific moment (a full
+ * kill streak, a hit taken, a health threshold) and then pays out spectacularly. They exist so
+ * that the worst moment of a run has a chance of becoming the best one.
+ * ------------------------------------------------------------------ */
+
+const PANIC = [
+  ability({
+    id: "star_core", name: "Nucleo Estelar", desc: "Cada 14 muertes te vuelves invencible y letal al contacto",
+    category: "panic", rarity: "epic", maxStacks: 1, mutation: "corona",
+    apply: (s) => {
+      s.starKills = 14;
+      s.starTime = 4;
+      s.starDamage = 90;
+      s.starSpeed = 1.3;
+    },
+  }),
+  ability({
+    id: "star_quick", name: "Ignicion Rapida", desc: "Necesitas 4 muertes menos para encenderte",
+    category: "panic", rarity: "rare", maxStacks: 3, requires: ["star_core"],
+    apply: (s, n) => { s.starKills = Math.max(4, s.starKills - 4 * n); },
+  }),
+  ability({
+    id: "star_long", name: "Combustion Larga", desc: "+2 s de invencibilidad estelar",
+    category: "panic", rarity: "rare", maxStacks: 3, requires: ["star_core"],
+    apply: (s, n) => { s.starTime += 2 * n; },
+  }),
+  ability({
+    id: "star_burn", name: "Estela Ardiente", desc: "El contacto estelar quema mucho mas",
+    category: "panic", rarity: "epic", maxStacks: 2, requires: ["star_core"], mutation: "flame",
+    apply: (s, n) => { s.starDamage *= 1 + 1.2 * n; },
+  }),
+  ability({
+    id: "star_rush", name: "Embestida", desc: "Muchisima mas velocidad mientras brillas",
+    category: "panic", rarity: "rare", maxStacks: 2, requires: ["star_core"], mutation: "wings",
+    apply: (s, n) => { s.starSpeed += 0.35 * n; },
+  }),
+  ability({
+    id: "deflector", name: "Deflector", desc: "Al recibir un golpe, rebotas las balas 2 s",
+    category: "panic", rarity: "epic", maxStacks: 3, mutation: "orbit",
+    apply: (s, n) => { s.reflectOnHit += 2 * n; },
+  }),
+  ability({
+    id: "mirror_plating", name: "Blindaje Espejo", desc: "12% de las balas rebotan siempre",
+    category: "panic", rarity: "epic", maxStacks: 4, mutation: "crystal",
+    apply: (s, n) => { s.reflectChance += 0.12 * n; },
+  }),
+  ability({
+    id: "return_to_sender", name: "Devuelto al Remitente", desc: "Las balas rebotadas hacen el triple de dmg",
+    category: "panic", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.reflectDamage += 2 * n; },
+  }),
+  ability({
+    id: "last_stand", name: "Ultima Linea", desc: "Al bajar del 35% de vida, cae un bombardeo. 1 uso",
+    category: "panic", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => {
+      s.bombardCharges += n;
+      s.bombardThreshold = Math.max(s.bombardThreshold, 0.35);
+      s.bombardShells = Math.max(s.bombardShells, 7);
+    },
+  }),
+  ability({
+    id: "carpet_bomb", name: "Alfombra de Bombas", desc: "+4 proyectiles por bombardeo",
+    category: "panic", rarity: "rare", maxStacks: 3, requires: ["last_stand"],
+    apply: (s, n) => { s.bombardShells += 4 * n; },
+  }),
+  ability({
+    id: "early_warning", name: "Alerta Temprana", desc: "El bombardeo salta ya al 55% de vida",
+    category: "panic", rarity: "rare", maxStacks: 1, requires: ["last_stand"],
+    apply: (s) => { s.bombardThreshold = Math.max(s.bombardThreshold, 0.55); },
+  }),
+  ability({
+    id: "overload_core", name: "Nucleo Sobrecargado", desc: "Acumulas parte del dmg y estalla al llenarse",
+    category: "panic", rarity: "epic", maxStacks: 3, mutation: "core",
+    apply: (s, n) => {
+      s.overload += 0.18 * n;
+      // The cap grows more slowly than the intake, so stacking makes it fire *more* often.
+      s.overloadCap = Math.max(s.overloadCap, 260 + 90 * n);
+    },
+  }),
+  ability({
+    id: "hair_trigger", name: "Gatillo Sensible", desc: "La sobrecarga estalla con la mitad de carga",
+    category: "panic", rarity: "rare", maxStacks: 2, requires: ["overload_core"],
+    apply: (s, n) => { s.overloadCap *= Math.pow(0.55, n); },
+  }),
+  ability({
+    id: "time_dilation", name: "Dilatacion Temporal", desc: "Los enemigos cercanos se mueven mas lento",
+    category: "panic", rarity: "epic", maxStacks: 3, mutation: "shadow",
+    apply: (s, n) => {
+      s.timeWarpRadius = Math.max(s.timeWarpRadius, 96 + 18 * n);
+      s.timeWarpStrength = Math.min(0.7, s.timeWarpStrength + 0.16 * n);
+    },
+  }),
+  ability({
+    id: "stasis_field", name: "Campo de Estasis", desc: "+70% de radio de dilatacion",
+    category: "panic", rarity: "rare", maxStacks: 3, requires: ["time_dilation"],
+    apply: (s, n) => { s.timeWarpRadius *= 1 + 0.7 * n; },
+  }),
+  ability({
+    id: "phoenix", name: "Fenix", desc: "Revives con invencibilidad estelar en vez de simplemente revivir",
+    category: "panic", rarity: "legendary", maxStacks: 1, requires: ["second_wind"], mutation: "corona",
+    apply: (s) => {
+      s.revives += 1;
+      s.starKills = s.starKills > 0 ? Math.max(4, s.starKills - 4) : 10;
+      s.starTime = Math.max(s.starTime, 5);
+      s.starDamage = Math.max(s.starDamage, 110);
+      s.starSpeed = Math.max(s.starSpeed, 1.35);
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 11. Companions (8) — wingmen that arrive with the room and leave again
+ * ------------------------------------------------------------------ */
+
+const COMPANIONS = [
+  ability({
+    id: "wingman", name: "Escolta", desc: "Un aliado te acompana 14 s en cada sala",
+    category: "companion", rarity: "rare", maxStacks: 3, mutation: "double",
+    apply: (s, n) => {
+      s.companions = Math.max(s.companions, n);
+      s.companionTime = Math.max(s.companionTime, 14);
+      s.companionDamage += 7 * n;
+    },
+  }),
+  ability({
+    id: "wing_squadron", name: "Escuadron", desc: "+2 escoltas por sala",
+    category: "companion", rarity: "epic", maxStacks: 2, requires: ["wingman"],
+    apply: (s, n) => { s.companions += 2 * n; },
+  }),
+  ability({
+    id: "long_contract", name: "Contrato Largo", desc: "Las escoltas se quedan 10 s mas",
+    category: "companion", rarity: "rare", maxStacks: 4, requires: ["wingman"],
+    apply: (s, n) => { s.companionTime += 10 * n; },
+  }),
+  ability({
+    id: "veteran_wing", name: "Escolta Veterana", desc: "Las escoltas hacen el doble de dmg",
+    category: "companion", rarity: "epic", maxStacks: 3, requires: ["wingman"],
+    apply: (s, n) => { s.companionDamage *= 1 + 1 * n; },
+  }),
+  ability({
+    id: "permanent_wing", name: "Ala Permanente", desc: "Las escoltas ya no se marchan",
+    category: "companion", rarity: "legendary", maxStacks: 1, requires: ["wingman"],
+    apply: (s) => { s.companionTime = 9999; s.companionDamage *= 0.7; },
+  }),
+  ability({
+    id: "mercenaries", name: "Mercenarios", desc: "Muchas escoltas, pero por poco tiempo",
+    category: "companion", rarity: "epic", maxStacks: 1, requires: ["wingman"],
+    apply: (s) => { s.companions += 3; s.companionTime = Math.max(5, s.companionTime * 0.45); },
+  }),
+  ability({
+    id: "combined_arms", name: "Armas Combinadas", desc: "Una escolta, un dron y una torreta",
+    category: "companion", rarity: "epic", maxStacks: 2, mutation: "orbit",
+    apply: (s, n) => {
+      s.companions = Math.max(s.companions, n);
+      s.companionTime = Math.max(s.companionTime, 12);
+      s.companionDamage += 5 * n;
+      s.drones += n;
+      s.turrets += n;
+    },
+  }),
+  ability({
+    id: "flight_school", name: "Academia de Vuelo", desc: "+40% de dmg a drones, clones y escoltas",
+    category: "companion", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => {
+      s.companionDamage *= 1 + 0.4 * n;
+      // Drones and clones read the player's own damage, so this is where their share lands.
+      s.damage *= 1 + 0.06 * n;
+      s.orbDamage *= 1 + 0.4 * n;
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 12. More offence (12)
+ * ------------------------------------------------------------------ */
+
+const OFFENSIVE_2 = [
+  ability({
+    id: "hollow_point", name: "Punta Hueca", desc: "+30% de dmg, −1 perforacion",
+    category: "offense", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.damage *= 1 + 0.3 * n; s.pierce = Math.max(0, s.pierce - n); },
+  }),
+  ability({
+    id: "opening_volley", name: "Andanada Inicial", desc: "+150% de dmg durante los primeros 3 s de cada sala",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.firstStrike = (s.firstStrike ?? 0) + 0.75 * n; s.damage *= 1 + 0.08 * n; },
+  }),
+  ability({
+    id: "cold_blood", name: "Sangre Fria", desc: "+45% de dmg mientras tengas el escudo intacto",
+    category: "offense", rarity: "rare", maxStacks: 3, requires: ["shield"],
+    apply: (s, n) => { s.steady = (s.steady ?? 0) + 0.45 * n; s.shieldMax += 10 * n; },
+  }),
+  ability({
+    id: "berserker", name: "Berserker", desc: "+25% de cadencia y dmg, pero pierdes armadura",
+    category: "offense", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.fireRate *= 1 + 0.25 * n; s.damage *= 1 + 0.25 * n; s.armor -= 0.08 * n; },
+  }),
+  ability({
+    id: "precision", name: "Precision Quirurgica", desc: "+14% critico y +0,3 al multiplicador",
+    category: "offense", rarity: "rare", maxStacks: 4, mutation: "eye",
+    apply: (s, n) => { s.critChance += 0.14 * n; s.critMultiplier += 0.3 * n; },
+  }),
+  ability({
+    id: "lucky_strike", name: "Golpe de Suerte", desc: "Los criticos explotan en un area peque",
+    category: "offense", rarity: "epic", maxStacks: 2, requires: ["keen_eye"], mutation: "flame",
+    apply: (s, n) => {
+      s.explosionRadius = Math.max(s.explosionRadius, 30 + 10 * n);
+      s.explosionDamage += 12 * n;
+      s.critChance += 0.05 * n;
+    },
+  }),
+  ability({
+    id: "giant_slayer", name: "Mata Gigantes", desc: "+70% de dmg contra jefes y elites",
+    category: "offense", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.duelist = (s.duelist ?? 0) + 0.7 * n; },
+  }),
+  ability({
+    id: "shrapnel", name: "Metralla", desc: "Cada muerte lanza esquirlas en todas direcciones",
+    category: "offense", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => {
+      s.explosionRadius = Math.max(s.explosionRadius, 36);
+      s.explosionDamage += 9 * n;
+      s.contagion = Math.max(s.contagion, 1);
+    },
+  }),
+  ability({
+    id: "focus_fire", name: "Fuego Concentrado", desc: "Cuanto mas cerca el objetivo, mas rapido disparas",
+    category: "offense", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.pointBlank = (s.pointBlank ?? 0) + 0.3 * n; s.fireRate *= 1 + 0.1 * n; },
+  }),
+  ability({
+    id: "war_machine", name: "Maquina de Guerra", desc: "+8% de dmg por cada arma pesada que lleves",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => {
+      // Reads the sheet as it stands at this point in the acquisition order, which is exactly
+      // the intent: it rewards a build that already committed to the heavy stuff.
+      let systems = 0;
+      if (s.rockets > 0) systems++;
+      if (s.mines > 0) systems++;
+      if (s.beamDamage > 0) systems++;
+      if (s.turrets > 0) systems++;
+      if (s.drones > 0) systems++;
+      s.damage *= 1 + 0.08 * n * systems;
+    },
+  }),
+  ability({
+    id: "bloodlust", name: "Sed de Sangre", desc: "Cada muerte da cadencia acumulable durante mas tiempo",
+    category: "offense", rarity: "rare", maxStacks: 4, requires: ["rage"],
+    apply: (s, n) => { s.rage = (s.rage ?? 0) + 0.05 * n; s.fireRate *= 1 + 0.05 * n; },
+  }),
+  ability({
+    id: "siege_mode", name: "Modo Asedio", desc: "Quieto disparas muchisimo mas, moviendote mucho menos",
+    category: "offense", rarity: "epic", maxStacks: 2, excludes: ["momentum"],
+    apply: (s, n) => { s.steady = (s.steady ?? 0) + 0.8 * n; s.speed *= Math.pow(0.88, n); },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 13. More shot patterns (9)
+ * ------------------------------------------------------------------ */
+
+const PATTERNS_2 = [
+  ability({
+    id: "spiral_shot", name: "Espiral", desc: "Más disparos laterales y diagonales",
+    category: "pattern", rarity: "epic", maxStacks: 2, mutation: "corona",
+    apply: (s, n) => { s.sideShots += n; s.diagonalShots += n; },
+  }),
+  ability({
+    id: "full_circle", name: "Circulo Completo", desc: "Disparas en todas direcciones a la vez",
+    category: "pattern", rarity: "epic", maxStacks: 1, requires: ["starburst"], mutation: "corona",
+    apply: (s) => { s.backShots += 1; s.sideShots += 1; s.diagonalShots += 1; s.damage *= 0.85; },
+  }),
+  ability({
+    id: "double_tap", name: "Doble Toque", desc: "+1 disparo por rafaga sin perder cadencia",
+    category: "pattern", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.burst += n; },
+  }),
+  ability({
+    id: "long_echo", name: "Eco Prolongado", desc: "Los ecos hacen dmg completo",
+    category: "pattern", rarity: "epic", maxStacks: 1, requires: ["echo_shot"],
+    apply: (s) => { s.echo += 1; s.damage *= 1.15; },
+  }),
+  ability({
+    id: "seeker_rounds", name: "Munición Buscadora", desc: "Guiado fuerte y +1 perforacion",
+    category: "pattern", rarity: "epic", maxStacks: 2, mutation: "eye",
+    apply: (s, n) => { s.homing = Math.min(0.95, s.homing + 0.35 * n); s.pierce += n; },
+  }),
+  ability({
+    id: "wall_runner", name: "Corredor de Muros", desc: "+3 rebotes y los rebotes hacen mas dmg",
+    category: "pattern", rarity: "rare", maxStacks: 3, requires: ["ricochet"],
+    apply: (s, n) => { s.bounce += 3 * n; s.damage *= 1 + 0.12 * n; },
+  }),
+  ability({
+    id: "railgun_rounds", name: "Munición de Riel", desc: "Proyectiles muchisimo mas rapidos y perforantes",
+    category: "pattern", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.projectileSpeed *= 1 + 0.4 * n; s.pierce += n; },
+  }),
+  ability({
+    id: "flak", name: "Fuego Antiaereo", desc: "Muchos proyectiles peque muy abiertos",
+    category: "pattern", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => {
+      s.projectiles += 2 * n;
+      s.spread = Math.max(s.spread, 0.5);
+      s.damage *= Math.pow(0.78, n);
+      s.projectileSize = Math.max(1.5, s.projectileSize - 0.5 * n);
+    },
+  }),
+  ability({
+    id: "twin_link", name: "Cannons Gemelos", desc: "+1 proyectil y +1 disparo trasero",
+    category: "pattern", rarity: "rare", maxStacks: 3, mutation: "cannons",
+    apply: (s, n) => { s.projectiles += n; s.backShots += n; s.spread = Math.max(s.spread, 0.1 * s.projectiles); },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 14. More elemental (9)
+ * ------------------------------------------------------------------ */
+
+const ELEMENTAL_2 = [
+  ability({
+    id: "napalm", name: "Napalm", desc: "Quemadura mucho mas fuerte y explosiones ardientes",
+    category: "elemental", rarity: "epic", maxStacks: 3, requires: ["burn"], mutation: "flame",
+    apply: (s, n) => { s.burn *= 1 + 0.9 * n; s.explosionDamage += 8 * n; s.explosionRadius = Math.max(s.explosionRadius, 34); },
+  }),
+  ability({
+    id: "cryo_blast", name: "Estallido Criogenico", desc: "Congelas mas y los congelados reciben mas dmg",
+    category: "elemental", rarity: "epic", maxStacks: 3, requires: ["frost"], mutation: "crystal",
+    apply: (s, n) => { s.freezeChance += 0.1 * n; s.acid = (s.acid ?? 0) + 0.15 * n; },
+  }),
+  ability({
+    id: "storm_caller", name: "Invocatormentas", desc: "Cadenas mucho mas largas y potentes",
+    category: "elemental", rarity: "epic", maxStacks: 3, requires: ["chain_lightning"], mutation: "core",
+    apply: (s, n) => { s.chainCount += 2 * n; s.chainDamage += 0.2 * n; },
+  }),
+  ability({
+    id: "corrosion", name: "Corrosion", desc: "El acido tambien anula la armadura enemiga",
+    category: "elemental", rarity: "rare", maxStacks: 3, requires: ["acid"], mutation: "tendrils",
+    apply: (s, n) => { s.acid = (s.acid ?? 0) + 0.25 * n; s.poison += 1.5 * n; },
+  }),
+  ability({
+    id: "virulence", name: "Virulencia", desc: "El veneno se propaga mucho mas lejos",
+    category: "elemental", rarity: "epic", maxStacks: 2, requires: ["poison"], mutation: "tendrils",
+    apply: (s, n) => { s.poison *= 1 + 0.6 * n; s.contagion = Math.max(s.contagion, 1); },
+  }),
+  ability({
+    id: "hellfire", name: "Fuego Infernal", desc: "El aura arde muchisimo mas",
+    category: "elemental", rarity: "epic", maxStacks: 3, requires: ["damage_aura"], mutation: "flame",
+    apply: (s, n) => { s.auraDamage *= 1 + 0.9 * n; s.burn += 2 * n; },
+  }),
+  ability({
+    id: "absolute_zero", name: "Cero Absoluto", desc: "Ralentizas al maximo a todo lo que tocas",
+    category: "elemental", rarity: "epic", maxStacks: 1, requires: ["frost"], mutation: "crystal",
+    apply: (s) => { s.chill = Math.min(0.8, s.chill + 0.35); s.timeWarpRadius = Math.max(s.timeWarpRadius, 80); s.timeWarpStrength = Math.max(s.timeWarpStrength, 0.2); },
+  }),
+  ability({
+    id: "unstable_isotope", name: "Isotopo Inestable", desc: "Todo estado hace mas dmg, pero te quema a ti tambien",
+    category: "elemental", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => {
+      s.burn *= 1 + 0.5 * n;
+      s.poison *= 1 + 0.5 * n;
+      s.chainDamage *= 1 + 0.5 * n;
+      s.selfDamage += 0.6 * n;
+    },
+  }),
+  ability({
+    id: "elemental_storm", name: "Tormenta Elemental", desc: "Un poco de todos los estados a la vez",
+    category: "elemental", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => {
+      s.burn += 2 * n;
+      s.poison += 1.6 * n;
+      s.chill = Math.min(0.8, s.chill + 0.08 * n);
+      s.chainCount += n;
+      s.chainDamage = Math.max(s.chainDamage, 0.4);
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 15. More defence (11)
+ * ------------------------------------------------------------------ */
+
+const DEFENSIVE_2 = [
+  ability({
+    id: "hardpoint", name: "Punto Duro", desc: "+45 de escudo y recarga mas rapida",
+    category: "defense", rarity: "rare", maxStacks: 4, mutation: "shell",
+    apply: (s, n) => { s.shieldMax += 45 * n; s.shieldRecharge = Math.max(s.shieldRecharge, 6 + 2 * n); },
+  }),
+  ability({
+    id: "overshield", name: "Sobreescudo", desc: "El escudo aguanta el doble pero tarda mas en volver",
+    category: "defense", rarity: "epic", maxStacks: 2, requires: ["shield"],
+    apply: (s, n) => { s.shieldMax *= 1 + 1 * n; s.shieldRecharge *= Math.pow(0.7, n); },
+  }),
+  ability({
+    id: "nanobots", name: "Nanobots", desc: "+2,5 de vida por segundo",
+    category: "defense", rarity: "rare", maxStacks: 4,
+    apply: (s, n) => { s.regen += 2.5 * n; },
+  }),
+  ability({
+    id: "field_medic", name: "Botiquin", desc: "Los enemigos sueltan curacion mucho mas a menudo",
+    category: "defense", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.scavenge = (s.scavenge ?? 0) + 0.09 * n; },
+  }),
+  ability({
+    id: "ablative", name: "Coraza Ablativa", desc: "+12% de armadura, pero te mueves algo peor",
+    category: "defense", rarity: "rare", maxStacks: 4, mutation: "shell",
+    apply: (s, n) => { s.armor += 0.12 * n; s.speed *= Math.pow(0.94, n); },
+  }),
+  ability({
+    id: "ghost_step", name: "Paso Fantasma", desc: "+14% de esquiva y mas velocidad",
+    category: "defense", rarity: "epic", maxStacks: 3, mutation: "shadow",
+    apply: (s, n) => { s.dodge += 0.14 * n; s.speed *= 1 + 0.07 * n; },
+  }),
+  ability({
+    id: "counterattack", name: "Contraataque", desc: "Al esquivar disparas una onda y rebotas balas 1 s",
+    category: "defense", rarity: "epic", maxStacks: 2, requires: ["evasion"],
+    apply: (s, n) => { s.dodgeBlast = true; s.reflectOnHit += 1 * n; },
+  }),
+  ability({
+    id: "vampiric_field", name: "Campo Vampirico", desc: "El aura te cura parte de lo que quema",
+    category: "defense", rarity: "epic", maxStacks: 3, requires: ["damage_aura"], mutation: "tendrils",
+    apply: (s, n) => { s.lifesteal += 0.025 * n; s.auraDamage += 4 * n; },
+  }),
+  ability({
+    id: "iron_will", name: "Voluntad de Hierro", desc: "+80 de vida maxima",
+    category: "defense", rarity: "rare", maxStacks: 4,
+    apply: (s, n) => { s.maxHealth += 80 * n; },
+  }),
+  ability({
+    id: "guardian_swarm", name: "Enjambre Guardian", desc: "+2 interceptores que comen balas",
+    category: "defense", rarity: "epic", maxStacks: 3, mutation: "orbit",
+    apply: (s, n) => { s.interceptors = (s.interceptors ?? 0) + 2 * n; },
+  }),
+  ability({
+    id: "immortal_frame", name: "Chasis Inmortal", desc: "Invulnerabilidad mucho mas larga tras cada golpe",
+    category: "defense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.invulnerability *= 1 + 0.8 * n; },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 16. More utility (7)
+ * ------------------------------------------------------------------ */
+
+const UTILITY_2 = [
+  ability({
+    id: "prospector", name: "Prospector", desc: "+80% de oro y mas radio de recogida",
+    category: "utility", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.goldMultiplier += 0.8 * n; s.magnet *= 1 + 0.3 * n; },
+  }),
+  ability({
+    id: "war_chest", name: "Arcon de Guerra", desc: "Empiezas cada partida con mucho mas oro",
+    category: "utility", rarity: "rare", maxStacks: 4,
+    apply: (s, n) => { s.startingGold += 60 * n; },
+  }),
+  ability({
+    id: "black_market", name: "Mercado Negro", desc: "Tienda mucho mas barata y una opcion mas",
+    category: "utility", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.shopDiscount = Math.min(0.7, s.shopDiscount + 0.25 * n); s.choiceCount += n; },
+  }),
+  ability({
+    id: "clairvoyance", name: "Clarividencia", desc: "Muchisima mas suerte al elegir",
+    category: "utility", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.luck += 0.4 * n; },
+  }),
+  ability({
+    id: "second_chances", name: "Segundas Oportunidades", desc: "+2 rerolls de recompensa",
+    category: "utility", rarity: "rare", maxStacks: 4,
+    apply: (s, n) => { s.rerolls += 2 * n; },
+  }),
+  ability({
+    id: "afterburner", name: "Postcombustion", desc: "+22% de velocidad de movimiento",
+    category: "utility", rarity: "rare", maxStacks: 4, mutation: "wings",
+    apply: (s, n) => { s.speed *= 1 + 0.22 * n; },
+  }),
+  ability({
+    id: "salvage_rights", name: "Derecho de Salvamento", desc: "Oro, curacion y suerte, todo un poco mejor",
+    category: "utility", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => {
+      s.goldMultiplier += 0.3 * n;
+      s.scavenge = (s.scavenge ?? 0) + 0.05 * n;
+      s.luck += 0.15 * n;
+      s.magnet *= 1 + 0.4 * n;
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 17. New legendary transforms (10)
+ * ------------------------------------------------------------------ */
+
+const LEGENDARY_2 = [
+  ability({
+    id: "wpn_rocketeer", name: "Artillero", desc: "Cambias la pistola por un lanzacohetes completo",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
+    apply: (s) => {
+      s.weapon = "rocketeer";
+      s.rockets = Math.max(s.rockets, 4);
+      s.rocketDamage += 46;
+      s.rocketRadius = Math.max(s.rocketRadius, 72);
+      s.rocketRate *= 0.4;
+      s.damage *= 0.7; s.fireRate *= 0.7;
+    },
+  }),
+  ability({
+    id: "wpn_prism", name: "Prisma", desc: "Un haz laser permanente que barre sin parar",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
+    apply: (s) => {
+      s.weapon = "prism";
+      s.beamDamage += 130;
+      s.beamTime = Math.max(s.beamTime, 2.6);
+      s.beamWidth = Math.max(s.beamWidth, 8);
+      s.beamRate *= 0.3;
+      s.damage *= 0.7; s.fireRate *= 0.8;
+    },
+  }),
+  ability({
+    id: "wpn_starlord", name: "Mr Estelar", desc: "Te enciendes cada pocas muertes, casi sin parar",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "corona",
+    apply: (s) => {
+      s.weapon = "starlord";
+      s.starKills = 6;
+      s.starTime = 5;
+      s.starDamage = 140;
+      s.starSpeed = 1.45;
+      s.damage *= 0.8;
+    },
+  }),
+  ability({
+    id: "wpn_bulwark", name: "Fortaleza", desc: "Rebotas casi todo, pero disparas despacio",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shell",
+    apply: (s) => {
+      s.weapon = "bulwark";
+      s.reflectChance += 0.55;
+      s.reflectDamage += 2;
+      s.reflectOnHit += 2.5;
+      s.armor += 0.2;
+      s.maxHealth *= 1.3;
+      s.fireRate *= 0.6; s.speed *= 0.85;
+    },
+  }),
+  ability({
+    id: "wpn_admiral", name: "Almirante", desc: "Una escuadra permanente pelea por ti",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "double",
+    apply: (s) => {
+      s.weapon = "admiral";
+      s.companions = Math.max(s.companions, 4);
+      s.companionTime = 9999;
+      s.companionDamage += 13;
+      s.drones += 2;
+      s.damage *= 0.7; s.fireRate *= 0.85;
+    },
+  }),
+  ability({
+    id: "wpn_minefield", name: "Sembrador", desc: "Dejas un rastro constante de minas potentisimas",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shell",
+    apply: (s) => {
+      s.weapon = "minefield";
+      s.mines = Math.max(s.mines, 6);
+      s.mineDamage += 130;
+      s.damage *= 0.75; s.speed *= 1.15;
+    },
+  }),
+  ability({
+    id: "wpn_doomsday", name: "Juicio Final", desc: "Bombardeos repetidos cada vez que te hieren de gravedad",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "flame",
+    apply: (s) => {
+      s.weapon = "doomsday";
+      s.bombardCharges += 5;
+      s.bombardThreshold = Math.max(s.bombardThreshold, 0.7);
+      s.bombardShells = Math.max(s.bombardShells, 12);
+      s.maxHealth *= 1.25;
+      s.damage *= 0.85;
+    },
+  }),
+  ability({
+    id: "wpn_overlord", name: "Sobrecarga Total", desc: "Todo el dmg se acumula y estalla constantemente",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
+    apply: (s) => {
+      s.weapon = "overlord";
+      s.overload += 0.6;
+      s.overloadCap = 240;
+      s.damage *= 0.75; s.fireRate *= 1.25;
+    },
+  }),
+  ability({
+    id: "wpn_chronos", name: "Cronos", desc: "Todo a tu alrededor se mueve a camara lenta",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shadow",
+    apply: (s) => {
+      s.weapon = "chronos";
+      s.timeWarpRadius = Math.max(s.timeWarpRadius, 210);
+      s.timeWarpStrength = Math.max(s.timeWarpStrength, 0.6);
+      s.chill = Math.min(0.8, s.chill + 0.3);
+      s.fireRate *= 1.2; s.damage *= 0.8;
+    },
+  }),
+  ability({
+    id: "wpn_arsenal", name: "Arsenal Completo", desc: "Cohetes, minas y haz al maximo, pistola minima",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "cannons",
+    apply: (s) => {
+      s.weapon = "arsenal";
+      s.rockets = Math.max(s.rockets, 3); s.rocketDamage += 30; s.rocketRadius = Math.max(s.rocketRadius, 60);
+      s.mines = Math.max(s.mines, 3); s.mineDamage += 55;
+      s.beamDamage += 55; s.beamTime = Math.max(s.beamTime, 1.6); s.beamWidth = Math.max(s.beamWidth, 6);
+      s.rocketRate *= 0.65; s.beamRate *= 0.65;
+      s.damage *= 0.6; s.fireRate *= 0.7;
     },
   }),
 ];
@@ -753,6 +1486,15 @@ export const ABILITIES = [
   ...SUMMONS,
   ...MUTATIONS,
   ...LEGENDARY,
+  ...ARSENAL,
+  ...PANIC,
+  ...COMPANIONS,
+  ...OFFENSIVE_2,
+  ...PATTERNS_2,
+  ...ELEMENTAL_2,
+  ...DEFENSIVE_2,
+  ...UTILITY_2,
+  ...LEGENDARY_2,
 ];
 
 /** @type {Map<string, Ability>} */

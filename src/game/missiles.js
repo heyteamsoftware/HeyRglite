@@ -14,7 +14,7 @@ import { enemies } from "./enemies.js";
 import { explode, hurtPlayer } from "./combat.js";
 import { quantiseToBeats } from "../core/rhythm.js";
 
-const MISSILE_SPEED = 150;
+const MISSILE_SPEED = 112.5;
 /** Radians per second the missile can turn — limited, so it reads as guided, not psychic. */
 const MISSILE_TURN_RATE = 2.2;
 /** Seconds before an un-dodged missile detonates on its own. */

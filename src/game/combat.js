@@ -18,9 +18,10 @@ import {
   spreadStatuses,
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
-import { damageBoss, BOSSES } from "./bosses.js";
+import { damageBoss, shieldBlocks, BOSSES } from "./bosses.js";
 import { destroyPickupsInRadius, dropPickup } from "./pickups.js";
 import { asteroids, hitAsteroid } from "./asteroids.js";
+import { bankOverload, tryBombardment } from "./arsenal.js";
 
 /**
  * Fires one volley in the player's full pattern: the forward fan plus any rear, flank and
@@ -119,6 +120,11 @@ export function updateAutoFire(run, dt) {
   const weapon = run.weapon;
   const s = player.stats;
 
+  // The boss room's own countdown holds the player's guns as well as the boss's. Gating only
+  // the boss meant the fight was already being shot at through its entire "3, 2, 1" intro,
+  // which read as the announcement being decorative rather than the actual start of the fight.
+  if ((run.room?.bossIntroTime ?? 0) > 0) return;
+
   // Pending echo volleys fire on their own schedule, independent of the main cadence.
   for (let i = weapon.echoes.length - 1; i >= 0; i--) {
     const echo = weapon.echoes[i];
@@ -184,7 +190,7 @@ function findTarget(run, x, y, range) {
   let bestSq = best ? (best.x - x) ** 2 + (best.y - y) ** 2 : Infinity;
 
   const boss = run.room?.boss;
-  if (boss && !boss.dead) {
+  if (boss && !boss.dead && !boss.deactivated) {
     // Living parts are the real targets while any remain, since the body cannot be hurt.
     const living = boss.parts.filter((part) => part.alive);
     if (living.length > 0) {
@@ -222,7 +228,7 @@ export function updateCombat(run, dt) {
 
   const kills = resolvePlayerShots(run);
   resolveEnemyShots(run);
-  resolveContact(run);
+  resolveContact(run, dt);
   return kills;
 }
 
@@ -278,12 +284,40 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
 
   if (s.chainCount > 0) chainFrom(run, x, y, damage * s.chainDamage, enemy);
 
+  // Overload banks a slice of every hit and pays it back as one detonation at the cap.
+  bankOverload(run, damage, x, y);
+
   if (died) {
     if (s.explosionRadius > 0) explode(run, x, y, s.explosionRadius, s.explosionDamage);
     if (s.contagion > 0) spreadStatuses(enemy, 70);
+    chargeStar(run);
   }
 
   return died;
+}
+
+/**
+ * Feeds a kill into the star-power meter and lights it up once it is full.
+ *
+ * Charged by kills rather than by a timer on purpose: it should be the reward for clearing a
+ * pack, arriving exactly when the room is at its busiest, instead of ticking over while the
+ * player walks down an empty corridor.
+ * @param {import('./run.js').Run} run
+ */
+function chargeStar(run) {
+  const player = run.player;
+  const s = player.stats;
+  if (s.starKills <= 0 || s.starTime <= 0) return;
+  // Already blazing: kills made during a window do not bank toward the next one, or a strong
+  // build would chain them end to end and simply never be vulnerable again.
+  if (player.starActive > 0) return;
+
+  player.starCharge++;
+  if (player.starCharge < s.starKills) return;
+
+  player.starCharge = 0;
+  player.starActive = s.starTime;
+  emit(EVENTS.STAR_START, { x: player.x, y: player.y, duration: s.starTime });
 }
 
 /** Electric chain: jumps to the nearest untouched enemies. */
@@ -355,20 +389,54 @@ function resolvePlayerShots(run) {
     const shot = shots[s];
     let consumed = false;
 
+    // A shield plate in the way deflects the shot rather than swallowing it, and is tested
+    // before the body itself: a barrier's whole job is to stop things short of the boss, so
+    // it has to catch bullets that were never going to reach the body at all.
+    if (boss && !boss.dead && !boss.deactivated && shieldBlocks(boss, shot.x, shot.y)) {
+      // Reflected about the plate's own surface normal, then pushed clear so it cannot
+      // immediately re-collide and jitter in place. The bar-style shield is a horizontal
+      // barrier, so its normal is straight up; the ring's is the line out from the centre.
+      let ux;
+      let uy;
+      if (BOSSES[boss.id]?.shieldStyle === "bar") {
+        ux = 0;
+        uy = shot.y > boss.y ? 1 : -1;
+        shot.y += uy * 8;
+      } else {
+        const nx = shot.x - boss.x;
+        const ny = shot.y - boss.y;
+        const len = Math.hypot(nx, ny) || 1;
+        ux = nx / len;
+        uy = ny / len;
+        shot.x = boss.x + ux * (len + 8);
+        shot.y = boss.y + uy * (len + 8);
+      }
+      // v' = v - 2(v·n)n
+      const dot = shot.vx * ux + shot.vy * uy;
+      shot.vx -= 2 * dot * ux;
+      shot.vy -= 2 * dot * uy;
+      // A ricochet is not the shot's own bounce budget, and it must not live forever
+      // pinballing around the room either.
+      shot.life = Math.min(shot.life, 0.7);
+      emit(EVENTS.SHIELD_BLOCK, { x: shot.x, y: shot.y, bossX: boss.x, bossY: boss.y });
+      // Survives the bounce, so step past it rather than releasing it — and skip every other
+      // collision test this frame, or it would register against whatever it was deflected
+      // into while still sitting on the plate.
+      s++;
+      continue;
+    }
+
     // The boss is checked first: it is the largest target and the one the player is aiming
     // at, so letting a minion soak the shot in front of it would feel wrong.
-    if (boss && !boss.dead && hitsBoss(boss, shot)) {
+    if (boss && !boss.dead && !boss.deactivated && hitsBoss(boss, shot)) {
       // A boss may reduce incoming damage by direction, which is how the Clockmaker's
       // rotating plates work. The default is to take it in full.
       const factor = BOSSES[boss.id].hitFactor?.(boss, shot.x, shot.y) ?? 1;
-      const justDied = damageBoss(boss, shot.damage * factor, shot.x, shot.y);
+      // Damage can no longer kill a boss at all — it only drives phases, and the strike wing
+      // called in by the orbs is what finishes it (see allies.js, which is also where the
+      // reward drop now lives). So there is deliberately no death branch here.
+      damageBoss(boss, shot.damage * factor, shot.x, shot.y, run.rng);
       if (factor < 1) run.effects?.spark?.(shot.x, shot.y);
-      if (justDied) {
-        emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius });
-        // A boss always leaves a big heal orb behind — scaled off the player's own max
-        // health rather than a flat number, so it stays meaningful at any point in a run.
-        dropPickup("heal", boss.x, boss.y, run.player.stats.maxHealth * 0.35, run.rng.next);
-      }
 
       if (run.player.stats.lifesteal > 0) {
         run.player.health = Math.min(
@@ -420,6 +488,29 @@ function resolvePlayerShots(run) {
 
       // A piercing shot must not hit the same enemy twice as it passes through.
       if (shot.hitList.includes(enemy)) continue;
+
+      // A shielder's aura is a physical barrier now, the same language as a boss's shield
+      // plates: it deflects the shot rather than quietly soaking it, so the player can see
+      // exactly what is stopping their fire and where to aim instead. Left off the hit list
+      // deliberately — once the shield itself is worn down, the very next shot lands for
+      // real on the same enemy rather than needing a fresh shot to arrive.
+      if (enemy.shield > 0) {
+        const nx = shot.x - enemy.x;
+        const ny = shot.y - enemy.y;
+        const len = Math.hypot(nx, ny) || 1;
+        const ux = nx / len;
+        const uy = ny / len;
+        shot.x = enemy.x + ux * (reach + 4);
+        shot.y = enemy.y + uy * (reach + 4);
+        const dot = shot.vx * ux + shot.vy * uy;
+        shot.vx -= 2 * dot * ux;
+        shot.vy -= 2 * dot * uy;
+        shot.life = Math.min(shot.life, 0.7);
+        enemy.shield = Math.max(0, enemy.shield - shot.damage);
+        emit(EVENTS.SHIELD_BLOCK, { x: shot.x, y: shot.y, bossX: enemy.x, bossY: enemy.y });
+        break;
+      }
+
       shot.hitList.push(enemy);
 
       if (landHit(run, e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
@@ -476,6 +567,7 @@ function hitsBoss(boss, shot) {
 /** Enemy bullets against the player. */
 function resolveEnemyShots(run) {
   const player = run.player;
+  const stats = player.stats;
   const shots = enemyShots.items;
   for (let s = 0; s < enemyShots.count; ) {
     const shot = shots[s];
@@ -492,6 +584,30 @@ function resolveEnemyShots(run) {
     );
 
     if (distSq <= reach * reach) {
+      // The deflector gets first refusal on every incoming round: while the field is up (or
+      // on a lucky passive roll) the bullet is turned around and becomes the player's, rather
+      // than being deleted. Sending it back as a *player* shot is the whole point — a
+      // reflected wall of boss fire should be able to kill the thing that fired it.
+      if (player.reflectFor > 0 || (stats.reflectChance > 0 && run.rng.next() < stats.reflectChance)) {
+        const speed = Math.hypot(shot.vx, shot.vy) || 1;
+        const away = Math.atan2(player.y - shot.y, player.x - shot.x) + Math.PI;
+        const bounced = fire(
+          playerShots,
+          player.x + Math.cos(away) * (stats.size + 6),
+          player.y + Math.sin(away) * (stats.size + 6),
+          Math.cos(away) * speed,
+          Math.sin(away) * speed,
+          shot.damage * stats.reflectDamage,
+          1.4,
+          "#9dffe8",
+          shot.radius,
+        );
+        bounced.originX = player.x;
+        bounced.originY = player.y;
+        emit(EVENTS.REFLECT_HIT, { x: shot.x, y: shot.y });
+        enemyShots.release(s);
+        continue;
+      }
       hurtPlayer(run, shot.damage, shot.x, shot.y);
       enemyShots.release(s);
     } else {
@@ -500,9 +616,27 @@ function resolveEnemyShots(run) {
   }
 }
 
-/** Bodily contact between enemies and the player. */
-function resolveContact(run) {
+/** Bodily contact between enemies and the player. @param {number} dt */
+function resolveContact(run, dt) {
   const player = run.player;
+
+  // Star power inverts contact entirely: instead of the player taking a hit for touching
+  // something, whatever they touch burns. Checked before the invulnerability early-return
+  // below, since star power *is* invulnerability and would otherwise skip its own offence.
+  if (player.starActive > 0 && player.stats.starDamage > 0) {
+    const reachBonus = player.stats.size + 10;
+    for (let i = 0; i < enemies.count; ) {
+      const enemy = enemies.items[i];
+      const reach = enemy.size + reachBonus;
+      if ((enemy.x - player.x) ** 2 + (enemy.y - player.y) ** 2 <= reach * reach) {
+        // Scaled by the step so it reads as burning through a crowd rather than one huge
+        // hit landing on whoever happened to be touching on one particular frame.
+        if (damageEnemy(i, player.stats.starDamage * dt, false, player.x, player.y)) continue;
+      }
+      i++;
+    }
+  }
+
   if (player.invulnerableFor > 0) return;
   for (let i = 0; i < enemies.count; i++) {
     const enemy = enemies.items[i];
@@ -544,6 +678,15 @@ export function hurtPlayer(run, amount, fromX, fromY) {
   if (result.shieldBroke && s.shieldBurst) {
     explode(run, player.x, player.y, 95, s.damage * 1.2);
   }
+
+  // Taking a hit is what arms the deflector: it is a counter-punch, not a permanent wall.
+  if (s.reflectOnHit > 0) {
+    player.reflectFor = Math.max(player.reflectFor, s.reflectOnHit);
+  }
+  // And dropping low is what calls the cavalry, checked here because this is the only place
+  // that knows the health bar just moved.
+  tryBombardment(run);
+
   emit(EVENTS.DAMAGED, {
     amount,
     x: player.x,

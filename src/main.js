@@ -15,7 +15,14 @@ import { updateArena, confine } from "./game/arena.js";
 import { createRun, updateRun, chooseAbility, rerollChoices, enterTutorial } from "./game/run.js";
 import { FLOOR_COUNT } from "./game/floor.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
-import { renderScene, drawRoomAnnouncement } from "./render/scene.js";
+import {
+  renderScene,
+  drawRoomAnnouncement,
+  drawPedestalLabels,
+  drawHintLabels,
+  drawStarfield,
+  drawMenuBackdrop,
+} from "./render/scene.js";
 import { renderHud, isPauseButtonHit } from "./render/hud.js";
 import {
   initAudio,
@@ -44,7 +51,10 @@ import {
   clearEffects,
   setEffectSettings,
   drawLowHealthVignette,
+  flashAmount,
+  aberrationAmount,
 } from "./render/effects.js";
+import { applyPost } from "./render/post.js";
 import {
   attachFeedback,
   setHaptics,
@@ -77,6 +87,17 @@ let save;
 let mode = "language";
 /** @type {import('./game/run.js').Run|null} */
 let run = null;
+/** A free-running clock for the menu's own animated backdrop — ticks whenever a run isn't. */
+let menuTime = 0;
+/**
+ * Whether this build carries the test menu at all.
+ *
+ * A literal comparison against a build-time constant on purpose: Vite substitutes both sides
+ * and the dead branch is removed by the minifier, so a store build does not merely hide the
+ * test tools, it does not contain them.
+ */
+const TEST_MENU = import.meta.env.DEV || import.meta.env.VITE_TEST_MENU === "1";
+
 /** Which floor a run opens on and whether it skips straight to the boss — set from the
  * main menu's floor picker, so any floor or boss can be reached in one tap for testing. */
 let testFloor = 1;
@@ -180,9 +201,10 @@ function enterMenu() {
   // always returns to it, whatever the last room happened to be playing.
   applyTrack(MUSIC.mainMenuTrack);
   // Every test-only entry point — the floor/boss jump and the "PROBAR PANTALLAS" screen —
-  // is dev-build only from here down. Vite strips this whole branch out of a production
-  // build, so a beta or store release never shows either one.
-  const testTools = import.meta.env.DEV
+  // is gated from here down. It is on in `npm run dev`, and in a build made with
+  // VITE_TEST_MENU=1 (which is what `npm run build:test` produces for the debug APK), and
+  // compiled out entirely of an ordinary `npm run build`, so the store AAB never carries it.
+  const testTools = TEST_MENU
     ? {
         floorCount: FLOOR_COUNT,
         selectedFloor: testFloor,
@@ -210,13 +232,13 @@ function enterMenu() {
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
       onSettings: () => openPanel(buildSettingsScreen),
-      onTestScreens: import.meta.env.DEV
+      onTestScreens: TEST_MENU
         ? () =>
             showBuiltScreen(
               buildTestScreen({
                 onBack: enterMenu,
-                onStartRoom: (forceRoomType, forceRoomVariant) =>
-                  startRun({ forceRoomType, forceRoomVariant, startFloor: 1, grantRandomAbilities: 6 }),
+                onStartRoom: (forceRoomType, forceRoomVariant, floor) =>
+                  startRun({ forceRoomType, forceRoomVariant, startFloor: floor, grantRandomAbilities: 6 }),
                 onStartBoss: (floor) =>
                   startRun({ startFloor: floor, startAtBoss: true, grantRandomAbilities: 6 }),
               }),
@@ -362,7 +384,10 @@ function startRun(options = {}) {
     forceRoomVariant = "",
     startFloor = testFloor,
     startAtBoss = testBossMode,
-    grantRandomAbilities = 0,
+    // Any run that opens straight onto a boss hands out a build first: base stats against a
+    // floor-five boss is not a test of the boss, it is a test of nothing. The test-menu boss
+    // buttons pass this explicitly; the floor picker's own BOSS toggle gets it by default.
+    grantRandomAbilities = startAtBoss ? 6 : 0,
   } = options;
 
   clearScreen();
@@ -598,7 +623,10 @@ function syncMusicToRoom(run) {
 /** @param {number} dt */
 function update(dt) {
   updateEffects(dt);
-  if (mode !== "playing" || !run) return;
+  if (mode !== "playing" || !run) {
+    menuTime += dt;
+    return;
+  }
 
   // Fed into the rhythm clock before the run advances, so updateRun()'s own updateRhythm()
   // call reads this step's real kick the moment it runs. Only main.js ever calls this — the
@@ -696,15 +724,30 @@ function render(alpha) {
     // The vignette and HUD sit outside the shake, or the interface would wobble too. The
     // pause button itself is only drawn while actually playing: every other state already
     // covers the canvas with a DOM screen, so it would be inert chrome underneath one.
+    // Bloom, colour fringing and the white blow-out all run over the finished fight, but
+    // under the HUD: text that bloomed would smear into an unreadable glow, and the interface
+    // has to stay crisp no matter how much light the arena is throwing around.
+    applyPost(flashAmount(), aberrationAmount());
+    // Every piece of text the player has to actually read mid-fight, redrawn crisp on top of
+    // the now-bloomed frame — see drawPedestalLabels()/drawHintLabels()'s own comments in
+    // scene.js for why these are a second pass instead of being part of the world itself.
+    if (run.room) drawPedestalLabels(ctx, run, run.time);
+    drawHintLabels(ctx, run, hint);
+
     drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
     renderHud(run, mode === "playing");
     // Outside the shake and the HUD both — this is announcing the room, not part of the
     // fight itself.
     if (announceLabel) drawRoomAnnouncement(ctx, announceLabel, run.time - announceStart);
   } else {
-    // Menus own the screen; keep the canvas clean behind them.
+    // The DOM menu owns the screen, but the canvas behind it isn't wasted any more — the same
+    // starfield and bloom the fight uses keep drifting under it, so the title screen doesn't
+    // read as a different, flatter piece of software from the game it opens into.
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, viewport.width, viewport.height);
+    drawStarfield(ctx, menuTime);
+    drawMenuBackdrop(ctx, menuTime);
+    applyPost(0, 0);
   }
 }
 

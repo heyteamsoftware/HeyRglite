@@ -134,11 +134,36 @@ const TEST_ROOMS = [
 /**
  * The test menu: one tap to reach any room type/variant or any boss directly, with a build
  * already handed out so the room is actually worth looking at instead of a fresh, empty kit.
- * @param {{ onStartRoom: (forceRoomType: string, forceRoomVariant: string) => void,
+ * @param {{ onStartRoom: (forceRoomType: string, forceRoomVariant: string, floor: number) => void,
  *   onStartBoss: (floor: number) => void, onBack: () => void }} actions
  */
 export function buildTestScreen(actions) {
   const { screen, body } = shell(t("testScreens"), actions.onBack);
+
+  // Which phase the room tests below run on. Every combat type is worth seeing on every
+  // floor: the same élite room on floor 1 and on floor 5 are barely the same fight.
+  let selectedFloor = 1;
+
+  const floorHeading = document.createElement("p");
+  floorHeading.className = "row-desc";
+  floorHeading.textContent = t("testPhaseHeading");
+  body.append(floorHeading);
+
+  const floorRow = document.createElement("div");
+  floorRow.className = "floor-picker-row";
+  /** @type {HTMLButtonElement[]} */
+  const floorButtons = [];
+  for (let floor = 1; floor <= TEST_BOSSES.length; floor++) {
+    const el = button(`${floor}`, () => {
+      selectedFloor = floor;
+      floorButtons.forEach((b, i) => {
+        b.className = i + 1 === selectedFloor ? "btn btn-small btn-active" : "btn btn-small";
+      });
+    }, floor === selectedFloor ? "btn btn-small btn-active" : "btn btn-small");
+    floorButtons.push(el);
+    floorRow.append(el);
+  }
+  body.append(floorRow);
 
   const roomsHeading = document.createElement("p");
   roomsHeading.className = "row-desc";
@@ -151,7 +176,7 @@ export function buildTestScreen(actions) {
     roomsRow.append(
       button(
         t(/** @type {Parameters<typeof t>[0]} */ (room.textKey)),
-        () => actions.onStartRoom(room.forceRoomType, room.forceRoomVariant),
+        () => actions.onStartRoom(room.forceRoomType, room.forceRoomVariant, selectedFloor),
         "btn btn-small",
       ),
     );
