@@ -90,12 +90,20 @@ export function setAudioSettings(settings) {
   else playTrack();
 }
 
-/** Suspends and resumes with the app lifecycle. */
+/**
+ * Suspends and resumes with the app lifecycle — screen off, app backgrounded, or a real run
+ * being paused. Leaves the jukebox alone while it is actively playing: someone who opened the
+ * soundtrack screen and hit play did so specifically to listen to it, including with the
+ * screen off, and stopping that the instant the screen goes dark would make the whole feature
+ * pointless.
+ */
 export function suspendAudio() {
+  if (jukeboxActive) return;
   ctx?.suspend().catch(() => {});
   pauseTrack();
 }
 export function resumeAudio() {
+  if (jukeboxActive) return;
   ctx?.resume().catch(() => {});
   playTrack();
 }
@@ -340,15 +348,69 @@ export const sfx = {
       setTimeout(() => tone({ type: "sawtooth", freq, duration: 0.5, gain: 0.18 }), i * 160);
     });
   },
-  // The room-clear jump: a fast rising sweep for the starjump launch, then a low suction pull
-  // as the black hole closes over it, both with a real reverb tail so the moment fills the
-  // space the same way the boss and finisher sounds do.
+  /**
+   * The room-to-room jump: three staggered layers, loud from the first instant.
+   *
+   * The original version led with a quiet charge-up tone before the loud part — reasonable
+   * on its own, but a room clear fires a burst of coin/heal pickup chimes (from
+   * collectGroundLoot()) at that exact same moment, and the quiet lead-in was getting
+   * buried under them and effectively never heard at all. This leads with the loudest layer
+   * instead of building up to it.
+   *   1. Launch — a bright dual-oscillator sweep, a low sub-thump for physical weight, and a
+   *      sharp noise crack, all firing together at t=0, loud enough to cut through whatever
+   *      else the room clear is making noise about.
+   *   2. Doppler tail — a long descending sweep plus a matching noise wash falling in pitch,
+   *      the sound of something rocketing away into the distance, given room to actually
+   *      finish via the reverb send.
+   *   3. Sparkle — one high chime timed to land as the streak field is thinning out.
+   */
   warp: () => {
-    tone({ type: "sawtooth", freq: 260, freqTo: 2200, duration: 0.5, attack: 0.02, gain: 0.16, reverbAmount: 0.55 });
-    tone({ type: "square", freq: 180, freqTo: 1400, duration: 0.4, attack: 0.01, gain: 0.1, reverbAmount: 0.5 });
+    tone({
+      type: "sawtooth",
+      freq: 320,
+      freqTo: 2600,
+      duration: 0.5,
+      attack: 0.008,
+      gain: 0.3,
+      reverbAmount: 0.5,
+    });
+    tone({
+      type: "square",
+      freq: 200,
+      freqTo: 1600,
+      duration: 0.4,
+      attack: 0.008,
+      gain: 0.2,
+      reverbAmount: 0.45,
+    });
+    tone({ type: "sine", freq: 65, freqTo: 40, duration: 0.3, attack: 0.004, gain: 0.32 });
+    noise({ duration: 0.14, gain: 0.34, cutoff: 4500, sweepTo: 1200 });
+
+    setTimeout(() => {
+      tone({
+        type: "sine",
+        freq: 1800,
+        freqTo: 300,
+        duration: 0.9,
+        attack: 0.02,
+        gain: 0.16,
+        reverbAmount: 0.7,
+      });
+      noise({ duration: 0.85, gain: 0.2, cutoff: 3000, sweepTo: 200, reverbAmount: 0.75 });
+    }, 90);
+
     setTimeout(
-      () => noise({ duration: 0.45, gain: 0.22, cutoff: 1600, sweepTo: 60, reverbAmount: 0.8 }),
-      120,
+      () =>
+        tone({
+          type: "triangle",
+          freq: 2400,
+          freqTo: 3200,
+          duration: 0.3,
+          attack: 0.02,
+          gain: 0.09,
+          reverbAmount: 0.85,
+        }),
+      380,
     );
   },
 };
@@ -360,8 +422,9 @@ export const sfx = {
 /**
  * The one looping (rather than one-shot) sound in the game: a low sci-fi wail that plays for
  * as long as at least one mothership is alive in the room, so its presence is heard as well as
- * seen. A slow LFO sweeps the oscillator's own pitch up and down, which is what reads as a
- * siren rather than a flat drone.
+ * seen — the classic UFO "wooOOwooOOwoo" rather than a flat drone. An LFO sweeps the
+ * oscillator's own pitch up and down to get that, fast and wide enough to actually read as a
+ * siren rather than a barely-there wobble.
  * @type {{osc:OscillatorNode, lfo:OscillatorNode, gain:GainNode}|null}
  */
 let mothershipHum = null;
@@ -382,15 +445,19 @@ export function setMothershipPresence(present) {
 
       const lfo = ctx.createOscillator();
       lfo.type = "sine";
-      lfo.frequency.value = 0.3;
+      // Faster and wider than before — the old sweep (0.3Hz, ±55Hz) read as barely more than
+      // a wavering hum. This is tuned to actually land as a UFO-style wail: a full up-down
+      // cycle in under two seconds, swinging widely enough either side of the base pitch to
+      // be unmistakably a siren rather than a drone with a slight wobble.
+      lfo.frequency.value = 0.55;
       const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 55;
+      lfoGain.gain.value = 85;
       lfo.connect(lfoGain);
       lfoGain.connect(osc.frequency);
 
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.045, now + 0.8);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.8);
 
       osc.connect(gain);
       gain.connect(sfxBus);
@@ -460,6 +527,11 @@ function getTrack(url) {
       entry.failed = true;
       entry.ready = false;
     });
+    // Only ever fires for the jukebox: every other listener leaves `el.loop` at its default
+    // `true`, which consumes the end of the track internally and never dispatches this event.
+    el.addEventListener("ended", () => {
+      if (currentUrl === url) jukeboxEndedHandler?.(url);
+    });
 
     tracks.set(url, entry);
     attachAnalyser(entry);
@@ -512,8 +584,41 @@ export function preloadTrack(url) {
   getTrack(url);
 }
 
+/** How long a track switch takes to cross-fade, in milliseconds. */
+const TRACK_FADE_MS = 400;
+
 /**
- * Switches to a track, pausing whatever was playing.
+ * Ramps an element's volume from wherever it is to `target` over `TRACK_FADE_MS`, pausing it
+ * at the end if `target` is 0. Driven by its own `requestAnimationFrame` loop rather than the
+ * game's fixed-step one, since a track can be fading while `mode` isn't `"playing"` at all —
+ * crossing into or out of the menu is exactly the case this exists for.
+ * @param {HTMLAudioElement} el @param {number} target
+ */
+function fadeElementVolume(el, target) {
+  const start = el.volume;
+  const startTime = performance.now();
+  // A fade already in flight on this element is superseded, not stacked — the new target and
+  // start point (wherever the volume actually is right now) replace it outright.
+  const generation = ++/** @type {any} */ (el).__fadeGen || (/** @type {any} */ (el).__fadeGen = 1);
+  const step = () => {
+    if (/** @type {any} */ (el).__fadeGen !== generation) return;
+    const t = Math.min(1, (performance.now() - startTime) / TRACK_FADE_MS);
+    el.volume = start + (target - start) * t;
+    if (t < 1) {
+      requestAnimationFrame(step);
+    } else if (target <= 0) {
+      try {
+        el.pause();
+      } catch {
+        // Ignored.
+      }
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * Switches to a track, cross-fading out whatever was playing rather than cutting it off.
  * @param {string} url
  * @returns {boolean} whether this track is usable
  */
@@ -524,19 +629,22 @@ export function playTrackUrl(url) {
   if (currentUrl === url) {
     // Already the current track: just make sure it is running, since a gesture or a resume
     // may have been needed.
-    if (enabled.music && entry.el.paused) entry.el.play().catch(() => {});
+    if (enabled.music && entry.el.paused) {
+      entry.el.volume = enabled.music ? MUSIC.volume : 0;
+      entry.el.play().catch(() => {});
+    }
     return true;
   }
 
   const previous = currentUrl ? tracks.get(currentUrl) : null;
-  try {
-    previous?.el?.pause();
-  } catch {
-    // Ignored.
-  }
+  if (previous?.el && !previous.el.paused) fadeElementVolume(previous.el, 0);
 
   currentUrl = url;
-  if (enabled.music) entry.el.play().catch(() => {});
+  if (enabled.music) {
+    entry.el.volume = entry.el.paused ? 0 : entry.el.volume;
+    entry.el.play().catch(() => {});
+    fadeElementVolume(entry.el, MUSIC.volume);
+  }
   return true;
 }
 
@@ -553,6 +661,75 @@ export function pauseTrack() {
   }
 }
 
+/** Called (if set) when the jukebox's currently playing, non-looping track finishes. */
+/** @type {((url:string) => void)|null} */
+let jukeboxEndedHandler = null;
+
+/** @param {((url:string) => void)|null} handler */
+export function setJukeboxEndedHandler(handler) {
+  jukeboxEndedHandler = handler;
+}
+
+/**
+ * Plays one track for the standalone soundtrack jukebox.
+ *
+ * Deliberately bypasses the in-run music mute toggle (`enabled.music`): a player who muted
+ * ambient combat music has not necessarily said they never want to hear the soundtrack, and a
+ * jukebox screen that silently does nothing when tapped would just look broken. `loop` is
+ * false only for playlist mode, so `ended` actually has something to fire for; standalone
+ * plays loop, the same as every other track in the game, so picking one track just settles
+ * into it until the player picks another.
+ * @param {string} url @param {boolean} [loop]
+ * @returns {boolean} whether the track is usable
+ */
+export function playJukeboxTrack(url, loop = true) {
+  const entry = getTrack(url);
+  if (!entry || entry.failed) return false;
+
+  if (currentUrl && currentUrl !== url) {
+    try {
+      tracks.get(currentUrl)?.el?.pause();
+    } catch {
+      // Ignored.
+    }
+  }
+  currentUrl = url;
+  entry.el.loop = loop;
+  entry.el.volume = MUSIC.volume;
+  try {
+    entry.el.currentTime = 0;
+  } catch {
+    // Not yet seekable; it will simply start from wherever it can.
+  }
+  entry.el.play().catch(() => {});
+  jukeboxActive = true;
+  return true;
+}
+
+/**
+ * Stops jukebox playback and restores the element's default looping behaviour, so it plays
+ * normally again the next time gameplay (rather than the jukebox) picks it up.
+ */
+export function stopJukebox() {
+  if (currentUrl) {
+    const entry = tracks.get(currentUrl);
+    if (entry?.el) {
+      entry.el.pause();
+      entry.el.loop = true;
+    }
+  }
+  jukeboxEndedHandler = null;
+  jukeboxActive = false;
+}
+
+/**
+ * Whether the jukebox is the thing currently playing. Read directly by `suspendAudio()`
+ * below: turning the screen off must still pause an actual run, but it must not cut off
+ * someone who explicitly opened the jukebox to listen to something, which is the entire
+ * point of that screen.
+ */
+let jukeboxActive = false;
+
 /**
  * Current playback position in seconds, or undefined when the track is not actually
  * playing. The rhythm clock uses this to stay in phase, and falls back to counting on its
@@ -566,7 +743,7 @@ export function trackPosition() {
 }
 
 /** Whether a real soundtrack is carrying the music, as opposed to the procedural fallback. */
-export function hasTrack() {
+function hasTrack() {
   const entry = currentUrl ? tracks.get(currentUrl) : null;
   return Boolean(entry) && !entry?.failed;
 }

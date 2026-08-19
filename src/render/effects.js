@@ -397,11 +397,6 @@ export function addHitstop(seconds) {
   hitstop = Math.max(hitstop, seconds);
 }
 
-/** @returns {boolean} whether the world should hold still this frame */
-export function isFrozen() {
-  return hitstop > 0;
-}
-
 /** @param {number} dt */
 export function updateEffects(dt) {
   if (hitstop > 0) hitstop = Math.max(0, hitstop - dt);
@@ -574,8 +569,4 @@ export function clearEffects() {
   hitstop = 0;
   flash = 0;
   aberration = 0;
-}
-
-export function particleCount() {
-  return particles.count;
 }

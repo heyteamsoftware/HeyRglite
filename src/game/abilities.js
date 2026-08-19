@@ -13,7 +13,7 @@
  *    ability subscribes to. There is not one `if (ability.id === ...)` in this codebase.
  */
 
-import { on, clearListeners } from "../core/events.js";
+import { on } from "../core/events.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
@@ -265,13 +265,38 @@ export function recalcStats(player, acquired, metaLevels = {}, classId = "core",
 }
 
 /**
+ * Beyond `threshold`, only `retain` of every extra point still counts. Used to keep a handful
+ * of stats climbing forever readable instead of compounding without limit — 24-30 ability
+ * picks in a single run, several of them multiplicative on the same stat, otherwise turns the
+ * back half of the game into a formality.
+ * @param {number} value @param {number} threshold @param {number} retain
+ */
+function softCap(value, threshold, retain) {
+  if (value <= threshold) return value;
+  return threshold + (value - threshold) * retain;
+}
+
+/**
  * Keeps every stat inside a band the rest of the engine can rely on. Without this, one
  * unlucky combination of multipliers could produce a division by zero or a negative rate.
  * @param {Stats} stats
  */
 function clampStats(stats) {
   stats.maxHealth = Math.max(1, stats.maxHealth);
-  stats.damage = Math.max(0.1, stats.damage);
+  // Balance pass: past 4x base damage, only 40% of every further point counts. Nothing before
+  // that line changes at all — most runs never reach it — but a build stacking every
+  // multiplicative damage pick it's offered no longer compounds without end.
+  stats.damage = softCap(Math.max(0.1, stats.damage), PLAYER_BASE.damage * 4, 0.4);
+  // Same idea for the zero-input, zero-aim damage sources — an aura or orbit ring you never
+  // have to point at anything. These stay strong, they just stop being able to eclipse the
+  // weapon you're actually aiming.
+  stats.auraDamage = softCap(stats.auraDamage ?? 0, 30, 0.4);
+  stats.orbDamage = softCap(stats.orbDamage ?? 0, 40, 0.4);
+  stats.thorns = softCap(stats.thorns ?? 0, 60, 0.4);
+  // Luck compounds with the run's own floor-based bias (see weightFor() below) — capping it
+  // here keeps a heavily-stacked luck build from making every reward screen a guaranteed
+  // epic-or-better.
+  stats.luck = softCap(Math.max(0, stats.luck ?? 0), 1.2, 0.3);
   // The fire-rate ceiling is a legibility limit as much as a performance one.
   stats.fireRate = Math.min(20, Math.max(0.2, stats.fireRate));
   stats.speed = Math.max(30, Math.min(600, stats.speed));
@@ -286,6 +311,11 @@ function clampStats(stats) {
   stats.armor = Math.max(0, Math.min(0.75, stats.armor));
   stats.lifesteal = Math.max(0, stats.lifesteal);
   stats.choiceCount = Math.max(2, Math.min(5, Math.round(stats.choiceCount)));
+  // Was uncapped (the reroll ability alone could reach +5); combined with wider_choice and a
+  // luck build that made every option worth taking anyway, a run could all but eliminate the
+  // chance of an unwanted pick. Capped rather than removed — a reroll is still a real, useful
+  // pick, it just cannot make the reward screen risk-free.
+  stats.rerolls = Math.max(0, Math.min(4, Math.round(stats.rerolls)));
 
   // Arsenal. Counts are rounded and capped for the same reason projectiles are: past a
   // certain number they stop being readable and start being a performance problem.
@@ -414,7 +444,12 @@ function hasWeaponTransform(run) {
 /** Draws one ability by rarity weight, skipping anything already taken this roll. */
 function weightedPick(pool, taken, run) {
   // Luck and depth both push the distribution toward the rare end, but never to certainty.
-  const luckBias = 1 + run.player.stats.luck + (run.floorIndex - 1) * 0.12;
+  // Balance pass: the floor term used to keep climbing all the way to floor 5, so depth alone
+  // stacked with a luck build made the back half of the run roll epics and legendaries almost
+  // for free — on top of every other way the run's power was already compounding there. Capped
+  // at floor 3's worth so the second half doesn't also get an easier reward screen than the
+  // first.
+  const luckBias = 1 + run.player.stats.luck + Math.min(2, run.floorIndex - 1) * 0.12;
 
   let total = 0;
   for (const ability of pool) {
@@ -439,7 +474,3 @@ function weightFor(ability, luckBias) {
   return ability.rarity === "common" ? base / luckBias : base * luckBias;
 }
 
-/** Drops every ability subscription. Called when a run ends. */
-export function resetAbilities() {
-  clearListeners();
-}

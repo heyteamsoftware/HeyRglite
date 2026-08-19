@@ -29,9 +29,10 @@ const SPAWN_INTERVAL_RANGE = [22, 38];
 const METEOR_FIRST_BREAK_HEAL = 4;
 const METEOR_CLEARED_HEAL = 6;
 
-/** One break in ten calls in the ally squad instead — checked on every single break, not
- *  just a lineage's last one, so it can come from cracking the original rock or any split. */
-const ALLY_CALL_CHANCE = 0.1;
+/** One break in twenty calls in the ally squad instead — checked on every single break, not
+ *  just a lineage's last one, so it can come from cracking the original rock or any split.
+ *  Was 0.1, but with several breaks per asteroid lineage that made the orb show up too often. */
+const ALLY_CALL_CHANCE = 0.05;
 
 /** Silhouettes get real variety: each asteroid rolls its own corner count and jaggedness. */
 const SHAPE_SIDES_RANGE = [6, 11];

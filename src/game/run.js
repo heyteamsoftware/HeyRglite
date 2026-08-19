@@ -13,7 +13,7 @@ import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import { clearEnemies, updateEnemies, updateDashers, resetDashers, spawnEnemy } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
-import { updateAsteroids } from "./asteroids.js";
+import { updateAsteroids, resetAsteroids } from "./asteroids.js";
 import { updateCruiser, CRUISER_DEPART_DURATION } from "./cruiser.js";
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
@@ -34,6 +34,7 @@ import {
   clearPickups,
   dropPickup,
   nearestPickup,
+  collectGroundLoot,
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
 import { MUSIC } from "../data/balance.js";
@@ -43,7 +44,45 @@ import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
  * Seconds the screen holds between rooms — a lightspeed dash forward and a screen wipe, long
  * enough to actually read as a jump rather than a blink.
  */
-export const TRANSITION_TIME = 0.6;
+/**
+ * The jump between rooms.
+ *
+ * Rooms are not separate screens any more: taking the exit accelerates the ship forward, the
+ * system you were in falls away behind you, and the next one arrives — one continuous move
+ * with no load, no cut and no black hole to fall into. The room itself is swapped at the
+ * exact midpoint, at peak speed, where the streak field is dense enough to cover it.
+ *
+ * The player keeps the stick throughout and can sweep up the salvage the jump throws past
+ * them, so the beat between fights is a small piece of play rather than a pause.
+ */
+// All four base durations below are 1.5x their original values — the jump reads well enough
+// now that it is worth letting the player actually sit with it a beat longer, rather than
+// hurrying through something that turned out to look this good.
+export const TRANSITION_TIME = 1.65;
+/**
+ * Leaving a floor is a jump between systems rather than between neighbours, so it gets much
+ * longer — long enough for the new world to actually arrive on screen and be looked at.
+ */
+export const FLOOR_TRANSITION_TIME = 4.5;
+/**
+ * The two legs of an orb-triggered jump: how long it takes to spool up to cruise, and how
+ * long it takes to settle back down once the player has chosen. Both noticeably longer than
+ * `TRANSITION_TIME` on their own — and the player's actual choosing time sits between them —
+ * because this jump has somewhere to be seen: the ability-choice screen rides through it
+ * rather than pausing it, so there is no rush to get it over with.
+ */
+export const ORB_ACCEL_TIME = 1.95;
+export const ORB_DECEL_TIME = 1.95;
+/**
+ * Hard cap on the "gather" leg — the ship gliding itself to the arena's centre before the
+ * jump proper begins. Normally over well under a second; this only exists so a player
+ * standing right at the centre already, or an odd corner of the arena, can never leave the
+ * jump waiting on a distance check that happens to sit just past its own tolerance forever.
+ */
+const ORB_GATHER_MAX_TIME = 2;
+/** How long the collected boss orbs hold their victory-lap orbit before the strike wing is
+ * actually called in. Long enough to register as a deliberate beat, not a hitch. */
+export const BOSS_ORBIT_HOLD_TIME = 1.1;
 
 /**
  * @param {number} [seed]
@@ -126,13 +165,53 @@ export function createRun(
     gold: 0,
     /** Boss orbs collected in the current boss room. Reset on entering one. */
     bossOrbs: 0,
+    /**
+     * `""` outside the boss-victory beat, `"orbit"` while the collected orbs circle the ship
+     * and the strike wing has not been called in yet. See `BOSS_ORBIT_HOLD_TIME` and the
+     * `BOSS_ORB`/`BOSS_STRIKE_COMPLETE` handlers below for what drives it.
+     */
+    bossVictoryPhase: "",
+    bossVictoryTimer: 0,
     damageDealt: 0,
     biggestHit: 0,
     shotsLanded: 0,
     rerollsLeft: 0,
     transition: 0,
-    /** True while a choice is pending; the simulation is frozen meanwhile. */
+    /** How long the jump in progress runs in total, so its progress can be read as 0..1. */
+    transitionTotal: 0,
+    /** A jump to a whole new floor rather than the next room — longer, and announced louder. */
+    warpFloorJump: false,
+    /** Whether the room behind the streaks has already been swapped this jump. */
+    warpSwapped: false,
+    /** Seconds until the jump throws another piece of salvage past the player. */
+    warpLootTimer: 0,
+    /**
+     * `""` outside a jump, `"orb"` while the room-clear reward's jump is running. Only the
+     * orb jump ever sets this — a door or floor jump is a single fire-and-forget arc and
+     * never needs to be told apart from "no jump" once it is under way.
+     */
+    warpMode: "",
+    /**
+     * Which leg of an orb jump is running: `""` outside one, `"gather"` while the ship steers
+     * itself to the arena's centre, `"accel"` while it spools up from there, `"cruise"` while
+     * it holds at peak waiting on the player's choice, `"decel"` while it settles into the new
+     * room. See `warpIntensity()` in scene.js for how each leg reads — `"gather"` deliberately
+     * reads as 0 (ordinary flight), since nothing warp-like has started yet.
+     */
+    warpPhase: "",
+    /** Seconds spent in the "gather" leg so far — see `ORB_GATHER_MAX_TIME`'s own comment. */
+    warpGatherTimer: 0,
+    /** True while a choice is pending. Freezes the simulation, EXCEPT during an orb jump's
+     * cruise leg — see `updateRun()`, which checks `warpMode` before this. */
     awaitingChoice: false,
+    /**
+     * Whether the pending choice came from the room-clear reward orb, rather than a shop or
+     * treasure pedestal. The orb is the room's one and only decision, so picking it settles
+     * the jump that has been holding at cruise since the orb was collected — no door to walk
+     * to afterward. A pedestal choice leaves this false, since a shop or treasure room can
+     * still have other pedestals worth a look before the player is actually done with it.
+     */
+    choiceFromOrb: false,
     /** The options on offer. Filled by the run itself, presented by whoever is watching. */
     /** @type {import('../data/abilities.js').Ability[]} */
     pendingChoices: [],
@@ -184,30 +263,88 @@ export function createRun(
   // run has already decided, which is what lets the headless simulator exercise the same path.
   //
   // Every qualifying combat-type clear (regular, élite or themed/rescue) pays out an ability
-  // orb — restored back to one per room after the every-other-clear halving was tried and
+  // choice — restored back to one per room after the every-other-clear halving was tried and
   // found to just slow the run down without making it meaningfully harder.
+  //
+  // There is no walkable orb for this any more. Reaching for it used to be the whole
+  // interaction, but a combat/elite clear has exactly one decision in it — unlike a shop or
+  // treasure room, which can hold several — so making the player fly over to fetch it added
+  // a beat of busywork ahead of a jump that was about to happen anyway. It is granted the
+  // instant the last enemy dies, and the ship glides itself to the arena's centre to start
+  // the jump from, rather than from wherever the fight happened to end.
   on(EVENTS.CLEAR_ROOM, () => {
     const room = run.room;
     if (!room) return;
     const rewardEligible = room.type === "combat" || room.type === "elite";
     if (!rewardEligible) return;
-    dropAbilityOrb(run);
+
+    // The rescue cruiser used to leave its reward orb behind as it flew off; there is no orb
+    // to leave any more, but it still has to actually leave, so that trigger moves here.
+    const cruiser = room.cruiser;
+    if (cruiser && cruiser.alive) {
+      cruiser.departing = true;
+      cruiser.departTimer = CRUISER_DEPART_DURATION;
+    }
+
+    // Whatever coins and heals are still scattered from the fight are swept up right now —
+    // there is nothing left in the room worth walking back for once the ship starts gliding
+    // to the centre.
+    collectGroundLoot();
+
+    // Rolled inline rather than through offerChoice(): whether an orb jump launches at all
+    // depends on whether there is actually anything left to offer, so that has to be known
+    // before the jump — not discovered after gliding into one that turns out to have nothing
+    // at the other end of it.
+    const options = rollChoices(run);
+    if (options.length === 0) {
+      // Everything is already owned. No choice, no jump — the ordinary exit door (still
+      // opened by clearRoom()) is the fallback, exactly as if this were a pedestal room.
+      return;
+    }
+    run.pendingChoices = options;
+    run.choiceFromOrb = true;
+    beginOrbTransition(run);
   });
   on(EVENTS.ABILITY_ORB, () => {
+    // Only ever reached by the tutorial now, through its own dropAbilityOrb() call below — a
+    // real combat/elite room's reward is granted directly by the CLEAR_ROOM handler above,
+    // with no pickup involved any more. This stays a plain freezing choice rather than the
+    // orb-jump cinematic: the tutorial is still mid-fight when this fires, not between
+    // rooms, and launching a room jump here would hijack its own state machine.
     if (run.room) run.room.abilityOrbPending = false;
     offerChoice(run);
   });
   on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
 
   // Boss orbs are the whole win condition of a boss room now: shooting only drives the boss
-  // through its phases, and each phase sheds one of these. Collecting the full set calls in
-  // the strike wing that actually finishes it.
+  // through its phases, and each phase sheds one of these. Collecting the full set does not
+  // call the strike wing in immediately — the full set gets a beat to actually be seen first
+  // (see `bossVictoryPhase`), orbiting the ship the collected orbs have been reduced to a
+  // bare number, and only once that beat is over does the wing that actually finishes the
+  // boss arrive.
   on(EVENTS.BOSS_ORB, () => {
     const boss = run.room?.boss;
     if (!boss || boss.dead) return;
     run.bossOrbs++;
     const required = BOSSES[boss.id]?.orbsRequired ?? boss.phaseCount;
-    if (run.bossOrbs >= required) triggerBossStrike(run);
+    if (run.bossOrbs >= required) {
+      run.bossVictoryPhase = "orbit";
+      run.bossVictoryTimer = BOSS_ORBIT_HOLD_TIME;
+    }
+  });
+  // Once the strike wing has actually flown clear of the arena, the boss room is done in
+  // every sense — the jump to the next floor launches itself right here, the same way a
+  // combat/elite clear's does, rather than waiting for the player to walk to a door that no
+  // longer has anything drawn where it stands.
+  on(EVENTS.BOSS_STRIKE_COMPLETE, () => {
+    // Same sweep the combat/elite path runs before its own auto-launch: whatever gold or
+    // healing is still on the ground from the fight is credited now, not silently deleted by
+    // beginTransition()'s own pickup clear a moment later. That "left behind" rule is for a
+    // door the player chose not to walk back for (a shop, a treasure room) — a boss room's
+    // launch is automatic the same way a combat/elite clear's is, so it gets the same credit,
+    // not the same loss.
+    collectGroundLoot();
+    beginTransition(run);
   });
 
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
@@ -248,33 +385,28 @@ function applyForcedType(run, plan) {
 }
 
 /**
- * Drops the red orb that stands in for the room's reward.
- *
- * Spawned at the arena's centre rather than at wherever the last enemy happened to die, so
- * its position is always predictable and never buried in a corner. It behaves exactly like
- * any other pickup — the magnet pulls it in, the autopilot walks to it — which is what keeps
- * this from needing any special-case movement code.
+ * Drops the violet orb that stands in for a room's reward — the tutorial's own teaching
+ * moment ("Recoge la mejora"), and the only place this still happens. A real combat/elite
+ * room grants its reward directly from the `CLEAR_ROOM` handler above, with no pickup at
+ * all; the tutorial keeps the physical orb on purpose, since reaching for it is the thing it
+ * is demonstrating.
  * @param {Run} run
  */
 function dropAbilityOrb(run) {
   if (!run.room) return;
   run.room.abilityOrbPending = true;
-  // The rescue cruiser leaves its own reward behind as it jumps out, at its own position —
-  // everywhere else, the orb drops from the middle of the room as usual.
-  const cruiser = run.room.cruiser;
-  if (cruiser && cruiser.alive) {
-    cruiser.departing = true;
-    cruiser.departTimer = CRUISER_DEPART_DURATION;
-    dropPickup("ability", cruiser.x, cruiser.y, 0, run.rng.next);
-    return;
-  }
   const center = arenaCenter();
   dropPickup("ability", center.x, center.y, 0, run.rng.next);
 }
 
 /**
- * Rolls the reward for clearing a room and freezes the run until it is taken.
+ * Rolls the reward for a shop or treasure pedestal and freezes the run until it is taken.
+ *
+ * Not used by the room-clear reward orb any more — see the `ABILITY_ORB` handler below,
+ * which rolls its own choice inline because it has to know whether one exists *before*
+ * deciding whether to launch the orb jump at all.
  * @param {Run} run
+ * @param {string} [minRarity]
  */
 function offerChoice(run, minRarity = "") {
   if (run.over) return;
@@ -652,12 +784,23 @@ function stockShop(run, room) {
  * @param {number} dt
  */
 export function updateRun(run, dt) {
-  // A run that is over, mid-transition or waiting on the player's choice does not simulate.
-  if (run.over || run.awaitingChoice) return;
+  if (run.over) return;
+
+  // An orb jump takes priority over the choice freeze below, not just over ordinary
+  // simulation: its whole point is that the choice screen rides through it rather than
+  // stopping it, so `awaitingChoice` becoming true partway through must not halt anything
+  // here. `updateOrbWarp()` owns the choice-pending period itself (the "cruise" leg).
+  if (run.warpMode === "orb") {
+    updateOrbWarp(run, dt);
+    return;
+  }
+
+  // A run waiting on a shop/treasure pedestal choice, or mid a door/floor transition, does
+  // not simulate.
+  if (run.awaitingChoice) return;
 
   if (run.transition > 0) {
-    run.transition -= dt;
-    if (run.transition <= 0) advance(run);
+    updateWarp(run, dt);
     return;
   }
 
@@ -689,6 +832,13 @@ export function updateRun(run, dt) {
   updateAsteroids(run.rng, dt, run.room?.boss ?? null);
   updateCruiser(run, dt);
   updateAllySquad(run, dt);
+  if (run.bossVictoryPhase === "orbit") {
+    run.bossVictoryTimer -= dt;
+    if (run.bossVictoryTimer <= 0) {
+      run.bossVictoryPhase = "";
+      triggerBossStrike(run);
+    }
+  }
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   updateArsenal(run, dt);
@@ -704,15 +854,258 @@ export function updateRun(run, dt) {
     return;
   }
 
-  // Standing in the open exit begins the transition to the next room — unless a reward orb
-  // is still sitting uncollected, in which case leaving would skip it. The autopilot already
-  // walks to the orb before the door on its own; this only matters for a player who rushed
-  // to the exit by hand and outran it.
+  // Standing in the open exit begins the transition to the next room. A combat/elite clear
+  // with anything left to offer never reaches this any more — its own `CLEAR_ROOM` handler
+  // launches the orb jump directly, well before the player could ever reach this door. What
+  // is left for this to catch: a shop/treasure/altar room's door, the rare combat/elite room
+  // where every ability is already owned (see that handler's own early return), and the
+  // tutorial's `abilityOrbPending` gate, which still holds this door shut until its own
+  // physical orb is collected.
   if (run.room && !run.room.abilityOrbPending && isPlayerAtExit(run.room, run.player)) {
-    run.transition = TRANSITION_TIME;
-    clearProjectiles();
-    emit(EVENTS.ROOM_TRANSITION, {});
+    beginTransition(run);
   }
+}
+
+/**
+ * How far through the current jump the run is, 0 at the exit and 1 on arrival.
+ * @param {Run} run
+ */
+export function warpProgress(run) {
+  if (run.transition <= 0 || run.transitionTotal <= 0) return 0;
+  return Math.min(1, Math.max(0, 1 - run.transition / run.transitionTotal));
+}
+
+/**
+ * Advances a jump by one step.
+ *
+ * Deliberately a *reduced* simulation rather than a frozen one. The old transition stopped
+ * the world entirely for its whole length, which is what made a room change read as a screen
+ * swap: nothing the player did mattered for that beat. Here they keep the stick, keep their
+ * momentum, and keep collecting — the jump is part of the run, not an interruption in it.
+ * @param {Run} run @param {number} dt
+ */
+function updateWarp(run, dt) {
+  run.transition -= dt;
+  run.time += dt;
+
+  // Steering only: no auto-target to walk toward, since there is nothing to walk to and the
+  // autopilot would fight the player for the stick.
+  updatePlayer(run.player, dt, null);
+  // A small ally sweep (the asteroid-orb favour) can still be mid-exit when the jump starts
+  // — without this it simply stopped being updated the instant the jump began and sat
+  // frozen on screen for the jump's whole length, since nothing else was moving it. It has
+  // to finish leaving on its own like it always does, jump or no jump.
+  updateAllySquad(run, dt);
+
+  // The system change happens at peak speed, behind the densest part of the streak field.
+  // Doing it here rather than at the end is the whole trick: by the time the streaks thin
+  // out, the new world is already there and was never seen to appear.
+  if (!run.warpSwapped && warpProgress(run) >= 0.5) {
+    run.warpSwapped = true;
+    // The ship does not get teleported back to the middle of the new room mid-flight — it
+    // carries its own lateral position across, which is what keeps the move continuous.
+    const keepX = run.player.x;
+    const keepVX = run.player.velocityX;
+    advance(run);
+    run.player.x = keepX;
+    run.player.prevX = keepX;
+    run.player.velocityX = keepVX;
+  }
+
+  // Salvage streams past on the arrival leg. Deliberately only after the swap: entering a
+  // room clears the pickup field, so anything thrown before that point would be deleted in
+  // front of the player, which is worse than never offering it.
+  if (run.warpSwapped) spawnWarpSalvage(run, dt);
+
+  updatePickups(run, dt);
+
+  if (run.transition <= 0) {
+    run.transition = 0;
+    run.warpSwapped = false;
+    run.warpFloorJump = false;
+    // Whatever salvage spawnWarpSalvage() threw past the ship and the player did not catch
+    // is lost the instant the jump ends, exactly like the gold left behind in the room that
+    // was just cleared — the arrival room does not inherit anything sitting uncollected in
+    // the streaks the moment they thin out.
+    clearPickups();
+  }
+}
+
+/**
+ * Advances an orb jump by one step. See `beginOrbTransition()` for why this cannot be the
+ * same simple countdown `updateWarp()` runs — the middle leg has no fixed length.
+ * @param {Run} run @param {number} dt
+ */
+function updateOrbWarp(run, dt) {
+  run.time += dt;
+
+  // The ship steers itself to the arena's centre before the jump proper starts, rather than
+  // launching from wherever the last enemy happened to die — a jump that visibly starts from
+  // the same spot every time reads as a real departure point, not just wherever the fight
+  // stopped. No warp effects run yet; this still looks like ordinary flight.
+  if (run.warpPhase === "gather") {
+    run.warpGatherTimer += dt;
+    const center = arenaCenter();
+    const distance = Math.hypot(center.x - run.player.x, center.y - run.player.y);
+    updatePlayer(run.player, dt, distance > 2 ? center : null);
+    // Same reasoning as updateWarp()'s own call to this: a small ally sweep still finishing
+    // its exit must not freeze the instant an orb jump's gather leg starts.
+    updateAllySquad(run, dt);
+    if (distance < 6 || run.warpGatherTimer > ORB_GATHER_MAX_TIME) {
+      run.warpPhase = "accel";
+      run.transitionTotal = ORB_ACCEL_TIME;
+      run.transition = ORB_ACCEL_TIME;
+    }
+    updatePickups(run, dt);
+    return;
+  }
+
+  updatePlayer(run.player, dt, null);
+  updateAllySquad(run, dt);
+
+  if (run.warpPhase === "accel") {
+    run.transition -= dt;
+    if (run.transition <= 0) {
+      run.transition = 0;
+      run.warpPhase = "cruise";
+      // The choice screen only actually appears once cruise is reached — see main.js's
+      // presentChoice(), which reads this flag exactly the way it already does for a
+      // pedestal choice, and only differs in that it does *not* freeze anything while this
+      // particular flag is what triggered it.
+      run.awaitingChoice = true;
+    }
+  } else if (run.warpPhase === "decel") {
+    run.transition -= dt;
+    if (run.transition <= 0) {
+      run.transition = 0;
+      run.warpMode = "";
+      run.warpPhase = "";
+      run.warpSwapped = false;
+      run.warpFloorJump = false;
+      // Same reasoning as updateWarp()'s own end-of-jump clear: any salvage still uncaught
+      // when decel finishes is lost, not inherited by the room it lands in.
+      clearPickups();
+    }
+  }
+  // "cruise" has nothing to advance: it holds at peak indefinitely, ended only by
+  // endOrbCruise() from the outside once chooseAbility() runs.
+
+  if (run.warpSwapped) spawnWarpSalvage(run, dt);
+  updatePickups(run, dt);
+}
+
+/**
+ * Throws a piece of salvage past the ship during the arrival leg of a jump.
+ *
+ * Spawned above the view and given real downward speed, so it flies past with the starfield
+ * rather than sitting in space waiting — the player has to actually steer into it. A floor
+ * jump is longer and rarer, so it pays better.
+ * @param {Run} run @param {number} dt
+ */
+function spawnWarpSalvage(run, dt) {
+  run.warpLootTimer -= dt;
+  if (run.warpLootTimer > 0) return;
+  run.warpLootTimer = run.warpFloorJump ? 0.16 : 0.22;
+
+  const x = arena.left + arena.width * run.rng.range(0.12, 0.88);
+  const piece = dropPickup("gold", x, arena.top - 20, 1, run.rng.next);
+  // Overwrite the scatter dropPickup gives it: this is meant to streak downward past the
+  // ship at jump speed, not tumble outward from where it was dropped.
+  piece.vx = run.rng.range(-30, 30);
+  piece.vy = run.rng.range(420, 620);
+  // Short-lived: it is gone by the time the jump ends, so none of it litters the new room.
+  piece.life = 2.4;
+}
+
+/**
+ * Launches the jump to the next room from a player physically standing in the open exit — a
+ * shop, treasure or altar room (where several pedestals can still be worth a look before
+ * leaving is final), or the rare combat/elite room with nothing left to offer.
+ *
+ * This is the single fire-and-forget arc: no pause waits inside it. The orb-triggered jump
+ * below is a different shape entirely, for a different reason — see its own comment.
+ * @param {Run} run
+ */
+function beginTransition(run) {
+  // Whether this jump leaves the floor entirely has to be decided here, before `advance()`
+  // moves the counters, because it sets how long the jump runs for.
+  run.warpFloorJump = run.roomIndex + 1 >= run.plan.length;
+  run.transitionTotal = run.warpFloorJump ? FLOOR_TRANSITION_TIME : TRANSITION_TIME;
+  run.transition = run.transitionTotal;
+  run.warpSwapped = false;
+  run.warpLootTimer = 0;
+  clearProjectiles();
+  // The old room's scenery has to actually go, not just sit frozen on screen until the room
+  // itself swaps at the midpoint — an asteroid, a coin still sitting there uncollected, or an
+  // escort that isn't moving because updateSummons() does not run mid-jump, all read as
+  // following the ship rather than being left behind if they are still visible when it
+  // leaves. Any gold still on the ground here is genuinely lost, not banked — this is the
+  // door-triggered jump, and whatever was not picked up before reaching the door was the
+  // player's to grab and wasn't. The escorts due at the *next* room are deployed fresh once
+  // it actually arrives (see enterRoom()), so clearing them here costs nothing they were
+  // owed.
+  resetAsteroids();
+  clearPickups();
+  run.summons.companions.length = 0;
+  emit(EVENTS.ROOM_TRANSITION, { floorJump: run.warpFloorJump });
+}
+
+/**
+ * Launches the jump a combat/elite room's reward starts the instant the room clears.
+ *
+ * Unlike `beginTransition()`, this one cannot be a single arc: the player's choice sits in
+ * the middle of it, and how long *that* takes is entirely up to them. So it steers to the
+ * arena's centre, spools up to cruise, holds there, and only starts settling once
+ * `endOrbCruise()` is told the choice is made — see `updateOrbWarp()` for the four legs this
+ * drives, and `warpIntensity()` in scene.js for how each one actually looks.
+ *
+ * Always a room-to-room jump, never a floor jump: a combat/elite room, which is the only
+ * kind that ever calls this, is never the last slot in a floor's plan (the boss room always
+ * is), so there is nothing to decide there the way `beginTransition()` has to.
+ * @param {Run} run
+ */
+function beginOrbTransition(run) {
+  run.warpMode = "orb";
+  run.warpPhase = "gather";
+  run.warpGatherTimer = 0;
+  run.transitionTotal = 0;
+  run.transition = 0;
+  run.warpFloorJump = false;
+  run.warpSwapped = false;
+  run.warpLootTimer = 0;
+  clearProjectiles();
+  // Same reasoning as beginTransition()'s own call to this: the room being left has to
+  // actually clear out the instant the ship starts gliding away, not linger through the
+  // whole jump waiting for the later room-swap — EXCEPT pickups: collectGroundLoot() already
+  // marked any leftover gold/heal/allyCall `swept` right before this was called, and they
+  // need to stay alive and flying toward the player for the rest of the jump so updatePickups()
+  // can actually credit them. Clearing them here would erase them the instant they were
+  // marked, before they ever got a chance to visibly arrive — exactly the "vanishes without
+  // being collected" bug this whole swept mechanism exists to avoid.
+  resetAsteroids();
+  run.summons.companions.length = 0;
+  emit(EVENTS.ROOM_TRANSITION, { floorJump: false });
+}
+
+/**
+ * Ends an orb jump's cruise leg once the player has made their choice: swaps the room right
+ * away — hidden behind the still-maximal blur of cruise, the same trick a generic jump plays
+ * at its own midpoint — and starts the deceleration leg that actually lands the player in it.
+ * Called from `chooseAbility()`.
+ * @param {Run} run
+ */
+function endOrbCruise(run) {
+  const keepX = run.player.x;
+  const keepVX = run.player.velocityX;
+  advance(run);
+  run.player.x = keepX;
+  run.player.prevX = keepX;
+  run.player.velocityX = keepVX;
+  run.warpSwapped = true;
+
+  run.warpPhase = "decel";
+  run.transitionTotal = ORB_DECEL_TIME;
+  run.transition = ORB_DECEL_TIME;
 }
 
 /** Moves to the next room, or the next floor, or ends the game in victory. */
@@ -756,6 +1149,12 @@ function advance(run) {
 
 /**
  * Applies a chosen ability and resyncs everything derived from the stat sheet.
+ *
+ * When the choice came from the room's reward orb, the jump has been holding at cruise since
+ * the orb was picked up (see `beginOrbTransition()`) — the room has nothing left to offer, so
+ * this is the moment that ends the hold and starts the landing. A pedestal-bought ability
+ * (shop, treasure, altar) leaves `choiceFromOrb` false and still waits at the door, since
+ * those rooms can have more than one thing worth doing before leaving is final.
  * @param {Run} run
  * @param {string} abilityId
  */
@@ -763,6 +1162,11 @@ export function chooseAbility(run, abilityId) {
   grantAbility(run, abilityId);
   run.pendingChoices = [];
   run.awaitingChoice = false;
+
+  if (run.choiceFromOrb) {
+    run.choiceFromOrb = false;
+    endOrbCruise(run);
+  }
 }
 
 /**

@@ -5,7 +5,7 @@
  * the shared damage pipeline and a death screen.
  */
 
-import { createViewport, viewport } from "./core/viewport.js";
+import { createViewport, viewport, resize as resizeViewport } from "./core/viewport.js";
 import { createLoop } from "./core/loop.js";
 import { bindInput, release, onTap } from "./core/input.js";
 import { loadSave, saveGame, flushSave, resetSaveData } from "./core/storage.js";
@@ -13,7 +13,6 @@ import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
 import { createRun, updateRun, chooseAbility, rerollChoices, enterTutorial } from "./game/run.js";
-import { FLOOR_COUNT } from "./game/floor.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
 import {
   renderScene,
@@ -70,13 +69,14 @@ import {
   showDeathScreen,
   showChoiceScreen,
   showBuiltScreen,
+  showResumePrompt,
 } from "./ui/screens.js";
 import {
   buildLabScreen,
   buildClassScreen,
   buildCodexScreen,
   buildSettingsScreen,
-  buildTestScreen,
+  buildJukeboxScreen,
 } from "./ui/menus.js";
 import { CLASSES } from "./data/meta.js";
 import { bindBackButton, acquireWakeLock, releaseWakeLock } from "./core/platform.js";
@@ -87,19 +87,25 @@ let save;
 let mode = "language";
 /** @type {import('./game/run.js').Run|null} */
 let run = null;
+/** A run quit back to the menu mid-flight, kept alive rather than discarded so "Jugar" can
+ * offer to pick it back up. Cleared the instant the player either resumes it or explicitly
+ * starts fresh — never carried past that choice. Only ever set from a run still in progress,
+ * never from one that already ended (death/victory has its own menu return with nothing to
+ * resume).
+ * @type {import('./game/run.js').Run|null} */
+let pausedRun = null;
 /** A free-running clock for the menu's own animated backdrop — ticks whenever a run isn't. */
 let menuTime = 0;
 /**
- * Whether this build carries the test menu at all.
- *
- * A literal comparison against a build-time constant on purpose: Vite substitutes both sides
- * and the dead branch is removed by the minifier, so a store build does not merely hide the
- * test tools, it does not contain them.
+ * Whether the choice screen is currently up. Tracked separately from `mode`, because an
+ * orb-triggered choice leaves `mode` at `"playing"` (see `presentChoice()`) so the run keeps
+ * simulating underneath it — `update()` would otherwise call `presentChoice()` again on
+ * every single frame the choice stays open, since nothing else would be stopping it.
  */
-const TEST_MENU = import.meta.env.DEV || import.meta.env.VITE_TEST_MENU === "1";
-
-/** Which floor a run opens on and whether it skips straight to the boss — set from the
- * main menu's floor picker, so any floor or boss can be reached in one tap for testing. */
+let choiceScreenOpen = false;
+/** Which floor a run opens on and whether it skips straight to the boss. No longer set from
+ * the menu (the floor/boss picker was pulled out of it), so these just sit at their defaults
+ * now — kept as `startRun()`'s own default values rather than removed outright. */
 let testFloor = 1;
 let testBossMode = false;
 
@@ -155,6 +161,17 @@ async function boot() {
       suspendAudio();
     } else {
       resumeAudio();
+      // The native shell re-hides the system bars on every focus regain (see MainActivity's
+      // onWindowFocusChanged), with the same brief settling delay createViewport() already
+      // works around at boot — this is that same fix, for coming back from the app switcher
+      // or the lock screen rather than for the very first launch. Both the viewport and the
+      // arena that is derived from it need re-measuring, unlike createViewport()'s own
+      // re-trigger, which has to go through a dispatched event instead to reach this same
+      // pair without a circular import between the two modules.
+      setTimeout(() => {
+        resizeViewport();
+        updateArena();
+      }, 120);
     }
   });
   window.addEventListener("blur", release);
@@ -162,7 +179,13 @@ async function boot() {
   // Android's back button pauses a run rather than leaving it, and needs two presses to
   // exit from the menu.
   bindBackButton({
-    isInRun: () => mode === "playing",
+    // `!choiceScreenOpen` matters specifically for the orb jump's mid-flight choice, which
+    // leaves `mode` at `"playing"` on purpose (see presentChoice()) — without this, back
+    // would pause over it, and resuming would find `choiceScreenOpen` still true and never
+    // re-present the screen the pause just erased, stranding the run on a choice with
+    // nothing on screen to make it with. Falling through to onBack()'s menu exit instead
+    // matches what already happens if back is pressed during an ordinary pedestal choice.
+    isInRun: () => mode === "playing" && !choiceScreenOpen,
     onPause: enterPause,
     onBack: () => {
       // Any screen that is not the main menu treats back as "return to the menu".
@@ -193,59 +216,81 @@ function enterLanguagePicker() {
   });
 }
 
+/**
+ * Returns to the menu, preserving whatever run was in progress so "Jugar" can offer to
+ * resume it. The tutorial and a run that already ended (death/victory already ran their own
+ * summary screen before calling this) have nothing worth resuming, so only a genuine
+ * mid-flight quit stashes anything.
+ */
 function enterMenu() {
+  if (run && !run.over && !run.tutorial) pausedRun = run;
   mode = "menu";
   run = null;
   releaseWakeLock();
   // main_menu.mp3 belongs to the menu alone — coming back here (death, quitting mid-run)
   // always returns to it, whatever the last room happened to be playing.
   applyTrack(MUSIC.mainMenuTrack);
-  // Every test-only entry point — the floor/boss jump and the "PROBAR PANTALLAS" screen —
-  // is gated from here down. It is on in `npm run dev`, and in a build made with
-  // VITE_TEST_MENU=1 (which is what `npm run build:test` produces for the debug APK), and
-  // compiled out entirely of an ordinary `npm run build`, so the store AAB never carries it.
-  const testTools = TEST_MENU
-    ? {
-        floorCount: FLOOR_COUNT,
-        selectedFloor: testFloor,
-        bossMode: testBossMode,
-        onSelectFloor: (/** @type {number} */ floor) => {
-          testFloor = floor;
-          enterMenu();
-        },
-        onToggleBoss: () => {
-          testBossMode = !testBossMode;
-          enterMenu();
-        },
-      }
-    : undefined;
+  // The floor/boss jump and the "PROBAR PANTALLAS" screen are pulled out of the menu itself,
+  // by request — `buildTestScreen()` and the floor-picker UI in screens.js are left in place
+  // rather than deleted, since they still work fine and cost nothing sitting unused; this is
+  // only about what the menu offers, not the debug APK's own capabilities.
 
   showMenuScreen(
     { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins },
     {
       // Wrapped rather than passed directly: button() hands the click event through as the
       // first argument, which startRun() would otherwise misread as its options object.
-      onPlay: () => startRun(),
+      // A run quit mid-flight takes priority over everything else "Jugar" might do — offer to
+      // pick it back up before ever considering a fresh one (and so before the first-launch
+      // tutorial redirect below, which only matters when there is nothing to resume).
+      onPlay: () => {
+        if (pausedRun) {
+          showResumePrompt({
+            onResume: () => {
+              const resumed = pausedRun;
+              pausedRun = null;
+              if (!resumed) return;
+              run = resumed;
+              mode = "playing";
+              clearScreen();
+              resumeAudio();
+              syncMusicToRoom(resumed);
+              loop.reset();
+            },
+            onNewRun: () => {
+              pausedRun = null;
+              if (!save.tutorialDone) {
+                save.tutorialDone = true;
+                saveGame(save);
+                startRun({ tutorial: true });
+                return;
+              }
+              startRun();
+            },
+          });
+          return;
+        }
+        // On first launch "Jugar" is silently redirected into the tutorial — everyone plays
+        // it at least once, whether they meant to open it or not. tutorialDone is set the
+        // moment it starts, not when it finishes, so backing out mid-tutorial doesn't loop it
+        // forever.
+        if (!save.tutorialDone) {
+          save.tutorialDone = true;
+          saveGame(save);
+          startRun({ tutorial: true });
+          return;
+        }
+        startRun();
+      },
       onTutorial: () => startRun({ tutorial: true }),
       onLab: () => openPanel(buildLabScreen),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
+      onJukebox: () =>
+        showBuiltScreen(buildJukeboxScreen({ onBack: enterMenu })),
       onSettings: () => openPanel(buildSettingsScreen),
-      onTestScreens: TEST_MENU
-        ? () =>
-            showBuiltScreen(
-              buildTestScreen({
-                onBack: enterMenu,
-                onStartRoom: (forceRoomType, forceRoomVariant, floor) =>
-                  startRun({ forceRoomType, forceRoomVariant, startFloor: floor, grantRandomAbilities: 6 }),
-                onStartBoss: (floor) =>
-                  startRun({ startFloor: floor, startAtBoss: true, grantRandomAbilities: 6 }),
-              }),
-            )
-        : undefined,
     },
-    testTools,
   );
 }
 
@@ -393,6 +438,7 @@ function startRun(options = {}) {
   clearScreen();
   updateArena();
   clearEffects();
+  choiceScreenOpen = false;
   resetMusic();
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
@@ -451,11 +497,21 @@ function startRun(options = {}) {
 /**
  * Presents whatever choice the run has decided to offer. The run owns the decision; this
  * only draws it.
+ *
+ * A shop/treasure/altar choice still freezes play, the way it always has — there is no jump
+ * running underneath it to keep alive. An orb choice does not: the jump that launched the
+ * instant the orb was collected is holding at cruise specifically so this screen can sit on
+ * top of it without stopping anything, so `mode` stays `"playing"` for it and the simulation
+ * keeps running underneath. `choiceScreenOpen` (rather than `mode`) is what stops this
+ * function being called again on every one of those still-simulating frames — see its use at
+ * the bottom of `update()`.
  */
 function presentChoice() {
   if (!run) return;
-  mode = "choosing";
+  const cruising = run.choiceFromOrb;
+  choiceScreenOpen = true;
   release();
+  if (!cruising) mode = "choosing";
   showChoiceScreen(
     run.pendingChoices,
     { rerollsLeft: run.rerollsLeft },
@@ -467,33 +523,45 @@ function presentChoice() {
         // Everything the player has ever been offered goes into the Codex.
         rememberDiscovered(run.acquired.map((entry) => entry.id));
         clearScreen();
-        mode = "playing";
-        loop.reset();
+        choiceScreenOpen = false;
+        if (!cruising) {
+          mode = "playing";
+          loop.reset();
+        }
       },
       onReroll: () => {
         if (!run || !rerollChoices(run)) return;
         presentChoice();
       },
     },
+    cruising,
   );
 }
 
+/** The five floor bosses, in the fixed order every run fights them. */
+const BOSS_ORDER = ["sentinel", "swarm", "mirror", "clockmaker", "devourer"];
+
 /**
- * Unlocks the classes earned by how far the run got.
+ * Unlocks the classes earned by how far the run got, or by how many runs have now been won.
  *
- * Reaching floor N means the boss of floor N-1 was beaten, so the unlock is derived from
- * depth rather than tracked separately and risking the two disagreeing.
+ * Reaching floor N means the boss of floor N-1 was beaten, so a boss-gated class's unlock is
+ * derived from depth rather than tracked separately and risking the two disagreeing. A class
+ * gated on win count instead — there being only five bosses to run out of — reads straight
+ * off `save.stats.wins`, already incremented for this run by the caller before this runs.
  * @param {number} floorReached
  * @param {boolean} won
  */
 function unlockClasses(floorReached, won) {
   const bossesBeaten = won ? 5 : floorReached - 1;
-  for (let i = 0; i < CLASSES.length; i++) {
-    const playerClass = CLASSES[i];
-    // CLASSES is ordered so index i is unlocked by the i-th boss.
-    if (i <= bossesBeaten && !save.unlockedClasses.includes(playerClass.id)) {
-      save.unlockedClasses.push(playerClass.id);
-    }
+  for (const playerClass of CLASSES) {
+    if (save.unlockedClasses.includes(playerClass.id)) continue;
+
+    const winsRequired = playerClass.winsRequired ?? 0;
+    const earned = playerClass.unlockedBy
+      ? BOSS_ORDER.indexOf(playerClass.unlockedBy) + 1 <= bossesBeaten
+      : winsRequired > 0 && save.stats.wins >= winsRequired;
+
+    if (earned) save.unlockedClasses.push(playerClass.id);
   }
 }
 
@@ -686,8 +754,12 @@ function update(dt) {
   }
 
   // The run raises this itself on a room clear; the interface reacts to it rather than
-  // deciding when a reward happens.
-  if (run.awaitingChoice) presentChoice();
+  // deciding when a reward happens. Edge-triggered on `choiceScreenOpen` rather than firing
+  // every frame `awaitingChoice` is true — for a shop/treasure choice `mode` leaving
+  // "playing" already prevented that, but an orb choice deliberately leaves `mode` alone (see
+  // presentChoice()), so this update() body keeps running every frame the choice is up and
+  // needs its own guard against re-presenting the same screen 60 times a second.
+  if (run.awaitingChoice && !choiceScreenOpen) presentChoice();
 }
 
 /**

@@ -56,35 +56,73 @@ export const MUSIC = {
    * The main menu's one and only track — nothing else in the run ever plays it. Started on
    * the title screen's first touch, before any run exists.
    */
-  mainMenuTrack: { bpm: 60, url: "audio/main_menu.mp3" },
+  mainMenuTrack: { bpm: 60, url: "audio/main_menu.mp3", name: "Estación Cero" },
 
   /** Treasure, shop, altar and rest rooms: no fight, a decision to make. */
-  pedestalTrack: { bpm: 10, url: "audio/10bpm_1.mp3" },
+  pedestalTrack: { bpm: 10, url: "audio/10bpm_1.mp3", name: "Deriva Silenciosa" },
 
   /** Elite rooms draw one of these at random, each time — the same variety pool combat rooms use. */
   eliteTracks: [
-    { bpm: 70, url: "audio/70bpm_1.mp3" },
-    { bpm: 100, url: "audio/100bpm_ic.mp3" },
-    { bpm: 190, url: "audio/190bpm_gr.mp3" },
-    { bpm: 190, url: "audio/190bpm_pr.mp3" },
-    { bpm: 190, url: "audio/190bpm_pr2.mp3" },
+    { bpm: 70, url: "audio/70bpm_1.mp3", name: "Cinturón de Asteroides" },
+    { bpm: 100, url: "audio/100bpm_ic.mp3", name: "Contacto Hostil" },
+    { bpm: 190, url: "audio/190bpm_gr.mp3", name: "Gravedad Roja" },
+    { bpm: 190, url: "audio/190bpm_pr.mp3", name: "Protocolo de Purga" },
+    { bpm: 190, url: "audio/190bpm_pr2.mp3", name: "Protocolo de Purga II" },
+    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cúmulo Estelar" },
+    { bpm: 150, url: "audio/150bpm_1.mp3", name: "Corona Solar" },
+    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colisión" },
   ],
 
   /** Every boss room, on every floor. The tempo jump is the announcement. */
-  bossTrack: { bpm: 200, url: "audio/200bpm_boss.mp3" },
+  bossTrack: { bpm: 200, url: "audio/200bpm_boss.mp3", name: "Umbral del Devorador" },
 
   /** Regular combat rooms draw one of these at random, each time — the run's opening room included. */
   combatTracks: [
-    { bpm: 100, url: "audio/100bpm_1.mp3" },
-    { bpm: 170, url: "audio/170bpm_2.mp3" },
-    { bpm: 170, url: "audio/170bpm_1.mp3" },
-    { bpm: 170, url: "audio/170bpm_3.mp3" },
-    { bpm: 100, url: "audio/100bpm_ic.mp3" },
-    { bpm: 190, url: "audio/190bpm_gr.mp3" },
-    { bpm: 190, url: "audio/190bpm_pr.mp3" },
-    { bpm: 190, url: "audio/190bpm_pr2.mp3" },
+    { bpm: 100, url: "audio/100bpm_1.mp3", name: "Patrulla Fronteriza" },
+    { bpm: 170, url: "audio/170bpm_2.mp3", name: "Enjambre en Formación" },
+    { bpm: 170, url: "audio/170bpm_1.mp3", name: "Radiación de Fondo" },
+    { bpm: 170, url: "audio/170bpm_3.mp3", name: "Nebulosa en Llamas" },
+    { bpm: 100, url: "audio/100bpm_ic.mp3", name: "Contacto Hostil" },
+    { bpm: 190, url: "audio/190bpm_gr.mp3", name: "Gravedad Roja" },
+    { bpm: 190, url: "audio/190bpm_pr.mp3", name: "Protocolo de Purga" },
+    { bpm: 190, url: "audio/190bpm_pr2.mp3", name: "Protocolo de Purga II" },
+    { bpm: 90, url: "audio/90bpm_1.mp3", name: "Marea Cósmica" },
+    { bpm: 110, url: "audio/110bpm_1.mp3", name: "Deriva Orbital" },
+    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cúmulo Estelar" },
+    { bpm: 130, url: "audio/130bpm_1.mp3", name: "Horizonte de Sucesos" },
+    { bpm: 140, url: "audio/140bpm_1.mp3", name: "Viento Solar" },
+    { bpm: 150, url: "audio/150bpm_1.mp3", name: "Corona Solar" },
+    { bpm: 160, url: "audio/160bpm_1.mp3", name: "Fuga Hacia el Vacío" },
+    { bpm: 180, url: "audio/180bpm_1.mp3", name: "Alarma de Colisión" },
+    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colisión" },
+    { bpm: 205, url: "audio/205bpm_1.mp3", name: "Sobrecarga de Motores" },
   ],
 };
+
+/**
+ * Every distinct track in the game, named and deduplicated by URL, for the main menu's
+ * jukebox — separate from the room-selection pools above, which repeat entries on purpose
+ * (a track can belong to both the combat and elite rotations) and would otherwise list the
+ * same song twice.
+ * @type {{bpm:number, url:string, name:string}[]}
+ */
+export const JUKEBOX_TRACKS = (() => {
+  const all = [
+    MUSIC.mainMenuTrack,
+    MUSIC.pedestalTrack,
+    MUSIC.bossTrack,
+    ...MUSIC.eliteTracks,
+    ...MUSIC.combatTracks,
+  ];
+  const seen = new Set();
+  const list = [];
+  for (const track of all) {
+    if (seen.has(track.url)) continue;
+    seen.add(track.url);
+    list.push(track);
+  }
+  return list;
+})();
 
 export const COLORS = {
   background: "#05060a",

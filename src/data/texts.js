@@ -35,6 +35,8 @@ export const TEXTS = {
     back: "VOLVER",
     resume: "CONTINUAR",
     quitToMenu: "SALIR AL MENU",
+    resumePrompt: "Tienes una partida en curso",
+    newRun: "EMPEZAR DE CERO",
     paused: "PAUSA",
     tutorialMove: "Arrastra el dedo\npara moverte",
     tutorialAuto: "Disparas solo.\nTu esquiva",
@@ -76,6 +78,13 @@ export const TEXTS = {
     resetData: "REINICIAR DATOS",
     resetConfirm: "¿Seguro? Se borrara todo el progreso.",
     donate: "INVITAME A UN CAFE",
+    jukebox: "BANDA SONORA",
+    jukeboxPlayAll: "REPRODUCIR TODAS",
+    jukeboxStop: "DETENER",
+    jukeboxDownload: "DESCARGAR",
+    jukeboxNowPlaying: "Sonando ahora",
+    winRequiredLabel: "Gana",
+    timesLabel: "veces",
   },
   en: {
     title: "HeyRglite",
@@ -102,6 +111,8 @@ export const TEXTS = {
     back: "BACK",
     resume: "RESUME",
     quitToMenu: "QUIT TO MENU",
+    resumePrompt: "You have a run in progress",
+    newRun: "START OVER",
     paused: "PAUSED",
     tutorialMove: "Drag your finger\nto move",
     tutorialAuto: "You fire on your own.\nDodge",
@@ -143,6 +154,13 @@ export const TEXTS = {
     resetData: "RESET DATA",
     resetConfirm: "Are you sure? All progress will be lost.",
     donate: "BUY ME A COFFEE",
+    jukebox: "SOUNDTRACK",
+    jukeboxPlayAll: "PLAY ALL",
+    jukeboxStop: "STOP",
+    jukeboxDownload: "DOWNLOAD",
+    jukeboxNowPlaying: "Now playing",
+    winRequiredLabel: "Win",
+    timesLabel: "times",
   },
 };
 
@@ -153,10 +171,6 @@ let current = "es";
 /** @param {string} code */
 export function setLanguage(code) {
   if (code in TEXTS) current = code;
-}
-
-export function getLanguage() {
-  return current;
 }
 
 /**

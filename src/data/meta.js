@@ -37,9 +37,6 @@ export const META_UPGRADES = [
   { id: "returnCore", name: "Nucleo de Retorno", desc: "Revives una vez por partida", levels: 1, baseCost: 400, costStep: 0 },
 ];
 
-/** @type {Map<string, MetaUpgrade>} */
-export const META_BY_ID = new Map(META_UPGRADES.map((u) => [u.id, u]));
-
 /**
  * Cost of taking an upgrade from `level` to `level + 1`.
  * @param {MetaUpgrade} upgrade @param {number} level
@@ -52,11 +49,21 @@ export function upgradeCost(upgrade, level) {
  * Unlockable classes. They change the starting stat sheet and opening ability, never the
  * controls: a class is a different run, not a different game.
  *
+ * A class unlocks one of two ways, and never both:
+ *  - `unlockedBy`: the id of the boss whose defeat earns it. The five floor bosses are
+ *    fought in a fixed order (see `BOSS_ORDER` in run.js/main.js), so this alone is enough
+ *    to know how many runs deep a class sits — no separate difficulty number to keep in
+ *    sync with it by hand.
+ *  - `winsRequired`: full victories needed, for the classes past the last boss. The bosses
+ *    run out after five; the climb does not have to.
+ *
  * @typedef {object} PlayerClass
  * @property {string} id
  * @property {string} name
  * @property {string} desc
- * @property {string} unlockedBy  boss id that unlocks it, '' for the default
+ * @property {string} unlockedBy  boss id that unlocks it, '' for the default or a
+ *   `winsRequired`-gated class
+ * @property {number} [winsRequired]  full victories needed, for a class beyond the last boss
  * @property {(stats:any)=>void} apply
  * @property {string[]} startingAbilities
  */
@@ -117,6 +124,79 @@ export const CLASSES = [
       s.maxHealth *= 0.5;
     },
     startingAbilities: ["wpn_sniper"],
+  },
+  {
+    id: "ravenous",
+    name: "Nucleo Devorador",
+    desc: "Roba vida con cada golpe. Muy fragil",
+    // The last of the five bosses, and the last class that comes from beating one — the
+    // fitting thing for a class named after the Devourer to unlock is winning the run it
+    // sits at the end of, not merely reaching it.
+    unlockedBy: "devourer",
+    apply: (s) => {
+      s.damage *= 1.5;
+      s.lifesteal += 0.06;
+      s.maxHealth *= 0.65;
+    },
+    startingAbilities: ["wpn_vampire"],
+  },
+  {
+    id: "phantom",
+    name: "Nucleo Fantasma",
+    desc: "Esquiva muchisimo, casi no aguanta un golpe",
+    unlockedBy: "",
+    winsRequired: 2,
+    apply: (s) => {
+      s.dodge += 0.22;
+      s.speed *= 1.18;
+      s.maxHealth *= 0.55;
+    },
+    startingAbilities: ["evasion"],
+  },
+  {
+    id: "battery",
+    name: "Nucleo Arsenal",
+    desc: "Cohetes propios desde el inicio, pistola mas debil",
+    unlockedBy: "",
+    winsRequired: 3,
+    apply: (s) => {
+      s.damage *= 0.85;
+      s.fireRate *= 0.9;
+    },
+    startingAbilities: ["rocket_pod"],
+  },
+  {
+    id: "stellar",
+    name: "Nucleo Estelar",
+    desc: "Te enciendes con pocas muertes. Muy fragil",
+    unlockedBy: "",
+    winsRequired: 5,
+    apply: (s) => {
+      // Baked straight into the stat sheet rather than granted through an ability: this is
+      // the one class that hands out star power itself, from the very first kill of the run.
+      s.starKills = 8;
+      s.starTime = 3;
+      s.starDamage = 55;
+      s.starSpeed = 1.2;
+      s.maxHealth *= 0.6;
+    },
+    startingAbilities: [],
+  },
+  {
+    id: "absolute",
+    name: "Nucleo Absoluto",
+    desc: "Mejora todo un poco. La vida baja mucho. La recompensa final",
+    unlockedBy: "",
+    winsRequired: 10,
+    apply: (s) => {
+      s.damage *= 1.35;
+      s.fireRate *= 1.15;
+      s.speed *= 1.1;
+      s.armor += 0.1;
+      s.dodge += 0.08;
+      s.maxHealth *= 0.5;
+    },
+    startingAbilities: ["sharp_edge", "vitality"],
   },
 ];
 

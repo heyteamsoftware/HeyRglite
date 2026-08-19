@@ -69,6 +69,26 @@ export function createViewport(canvas) {
   resize();
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", resize);
+  // The Android shell hides the status and navigation bars itself (MainActivity's own
+  // immersive-mode call), asynchronously, slightly after this script starts running. The
+  // very first `resize()` above can measure the window before that settles and lock in a
+  // window.innerHeight that still has the system bars' height subtracted from it — leaving
+  // the canvas visibly shorter than the real screen, letterboxed top and bottom by #stage's
+  // own centering, even though nothing is actually wrong with the math once it re-measures.
+  // A `resize` event does not reliably follow a WindowInsetsController bar-hide on every
+  // Android version, so this does not wait on one: it just re-measures a beat after boot,
+  // once such a transition has had time to finish, and again after the window is next
+  // brought back into focus (returning from the app switcher re-triggers the same hide call
+  // on the native side, with the same settling delay).
+  //
+  // Dispatched as a real `resize` event, rather than calling `resize()` directly, so
+  // main.js's own resize listener (which re-derives the arena from the now-corrected
+  // viewport) fires too — this function cannot import arena.js itself without a circular
+  // dependency between the two.
+  const redispatch = () => window.dispatchEvent(new Event("resize"));
+  window.addEventListener("focus", () => setTimeout(redispatch, 120));
+  setTimeout(redispatch, 60);
+  setTimeout(redispatch, 300);
 
   return viewport;
 }

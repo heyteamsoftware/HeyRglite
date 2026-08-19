@@ -101,6 +101,9 @@ body {
 }
 
 .screen h1 {
+  /* Explicit rather than relying on inheriting it from body — it already does, but this
+     removes any doubt about it on a title that matters this much. */
+  font-family: var(--font);
   font-size: clamp(2rem, 12vw, 3.5rem);
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -155,6 +158,18 @@ body {
 .screen.choice {
   gap: 0.9rem;
   background: rgba(5, 6, 10, 0.94);
+}
+
+/* The orb jump's mid-flight choice: the backdrop goes translucent so the streak field and
+   the falling planet stay visible through it, and the cards themselves pick up a touch more
+   of their own background to stay readable over a busier scene than the ordinary reward
+   screen ever sits on top of. */
+.screen.choice-cruising {
+  background: rgba(5, 6, 10, 0.5);
+}
+
+.screen.choice-cruising .card {
+  background: rgba(8, 10, 18, 0.6);
 }
 
 .choice-title {
@@ -277,6 +292,27 @@ body {
   padding: 0.4rem 0.7rem;
   font-size: 0.85rem;
   flex-shrink: 0;
+}
+
+/* The jukebox packs a name and two small buttons into one row, tighter than any other
+   panel list — the play/download icons stay full size while the track name gives way. */
+.jukebox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.jukebox-list .row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jukebox-list .btn-small {
+  min-width: 2.6rem;
+  padding: 0.4rem 0.5rem;
 }
 
 .btn-disabled {

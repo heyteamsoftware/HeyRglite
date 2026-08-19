@@ -804,7 +804,11 @@ export const BOSSES = {
   mirror: {
     name: "EL ESPEJO",
     orbsRequired: 3,
-    health: 1500,
+    // Was 1500, level with floor 4's clockmaker — too much bar for a floor 3 player's gear,
+    // which is why simulated runs were seen grinding through its later phases for ages
+    // despite steady hits landing. Trimmed to sit ahead of the floor 1 sentinel without
+    // matching a boss two floors later.
+    health: 1150,
     radius: 30,
     color: "#c77dff",
     phases: 3,
@@ -1389,7 +1393,3 @@ export const BOSSES = {
   },
 };
 
-/** Enemy pool cleanup helper used by the room when a boss dies. */
-export function clearBossMinions() {
-  enemies.clear();
-}

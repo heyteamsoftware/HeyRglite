@@ -201,5 +201,9 @@ function updateBossStrike(run, squad, dt) {
     squad.phase = "";
     squad.mode = "sweep";
     squad.ships = [];
+    // The boss died mid-pass, well before this — the room is only actually clear of the
+    // whole spectacle once the wing itself has flown off, which is the moment the jump to
+    // the next floor should actually take over.
+    emit(EVENTS.BOSS_STRIKE_COMPLETE, {});
   }
 }

@@ -85,7 +85,7 @@ export function showLanguageScreen(onPick) {
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
  * @param {{cores:number, bestFloor:number, wins:number}} progress
  * @param {{ onPlay: () => void, onTutorial: () => void, onLab: () => void,
- *   onClasses: () => void, onCodex: () => void, onSettings: () => void,
+ *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onTestScreens?: () => void }} actions dev builds only: onTestScreens is absent in a
  *   production build, and its button is left out entirely rather than shown disabled
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
@@ -93,6 +93,26 @@ export function showLanguageScreen(onPick) {
  *   optional floor/boss jump so every floor and boss can be reached directly instead of
  *   played up to, for testing
  */
+/**
+ * Shown instead of jumping straight into a new run whenever a run was quit mid-flight —
+ * offers to pick it back up or discard it and start clean.
+ * @param {{ onResume: () => void, onNewRun: () => void }} actions
+ */
+export function showResumePrompt(actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen";
+
+  const title = document.createElement("h1");
+  title.textContent = t("resumePrompt");
+
+  screen.append(
+    title,
+    button(t("resume"), actions.onResume),
+    button(t("newRun"), actions.onNewRun),
+  );
+  present(screen);
+}
+
 export function showMenuScreen(progress, actions, testTools) {
   const screen = document.createElement("div");
   screen.className = "screen";
@@ -112,13 +132,7 @@ export function showMenuScreen(progress, actions, testTools) {
     document.createTextNode("ヘイルグライト"),
   );
 
-  const status = document.createElement("p");
-  status.className = "menu-status";
-  status.textContent =
-    (progress.bestFloor > 0 ? `${t("reached")}: ${progress.bestFloor}` : "") +
-    (progress.wins > 0 ? `   ${t("victory")}: ${progress.wins}` : "");
-
-  screen.append(title, subtitle, status, button(t("play"), actions.onPlay));
+  screen.append(title, subtitle, button(t("play"), actions.onPlay));
 
   if (testTools) screen.append(floorPicker(testTools));
 
@@ -127,6 +141,7 @@ export function showMenuScreen(progress, actions, testTools) {
     button(t("lab"), actions.onLab),
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
+    button(t("jukebox"), actions.onJukebox),
     button(t("settings"), actions.onSettings),
   );
   if (actions.onTestScreens) screen.append(button(t("testScreens"), actions.onTestScreens));
@@ -212,10 +227,13 @@ export function showPauseScreen(actions) {
  * @param {import('../data/abilities.js').Ability[]} options
  * @param {{rerollsLeft:number}} state
  * @param {{ onPick: (id:string) => void, onReroll: () => void }} actions
+ * @param {boolean} [cruising] true for the orb jump's mid-flight choice — the backdrop goes
+ *   translucent instead of its usual near-solid black, since the whole point of asking here
+ *   is that the jump is still visibly running behind it.
  */
-export function showChoiceScreen(options, state, actions) {
+export function showChoiceScreen(options, state, actions, cruising = false) {
   const screen = document.createElement("div");
-  screen.className = "screen choice";
+  screen.className = cruising ? "screen choice choice-cruising" : "screen choice";
 
   const title = document.createElement("h2");
   title.className = "choice-title";

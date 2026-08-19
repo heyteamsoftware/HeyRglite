@@ -8,6 +8,8 @@
 import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
+import { JUKEBOX_TRACKS } from "../data/balance.js";
+import { playJukeboxTrack, stopJukebox, setJukeboxEndedHandler } from "../core/audio.js";
 
 /**
  * @param {string} label
@@ -221,7 +223,9 @@ export function buildClassScreen(save, actions) {
     desc.className = "row-desc";
     desc.textContent = unlocked
       ? playerClass.desc
-      : `${t("locked")}: ${t("beatBoss")} ${playerClass.unlockedBy}`;
+      : playerClass.unlockedBy
+        ? `${t("locked")}: ${t("beatBoss")} ${playerClass.unlockedBy}`
+        : `${t("locked")}: ${t("winRequiredLabel")} ${playerClass.winsRequired} ${t("timesLabel")}`;
     info.append(name, desc);
     row.append(info);
 
@@ -382,4 +386,149 @@ export function buildSettingsScreen(save, actions) {
   );
 
   return screen;
+}
+
+/**
+ * The soundtrack jukebox: every track in the game, named, playable on its own or as a
+ * continuous playlist, and downloadable.
+ *
+ * Playback state (which track, playlist mode) is local to this screen's own closure rather
+ * than the save file — it is a listening session, not something that should persist or
+ * follow the player back into a run.
+ * @param {{ onBack: () => void }} actions
+ * @returns {HTMLElement}
+ */
+export function buildJukeboxScreen(actions) {
+  const { screen, body } = shell(t("jukebox"), () => {
+    stopJukebox();
+    actions.onBack();
+  });
+
+  /** @type {string|null} currently playing track url, or null when stopped */
+  let playingUrl = null;
+  let playlistMode = false;
+  /** @type {HTMLElement|null} */
+  let nowPlayingLabel = null;
+  /** @type {Map<string, HTMLButtonElement>} */
+  const playButtons = new Map();
+  /** @type {HTMLButtonElement|null} */
+  let playAllButton = null;
+
+  const setPlaying = (url) => {
+    playingUrl = url;
+    for (const [trackUrl, el] of playButtons) {
+      const isPlaying = trackUrl === url;
+      el.textContent = isPlaying ? "❚❚" : "▶";
+      el.classList.toggle("btn-active", isPlaying);
+    }
+    if (nowPlayingLabel) {
+      const track = JUKEBOX_TRACKS.find((entry) => entry.url === url);
+      nowPlayingLabel.textContent = track ? `${t("jukeboxNowPlaying")}: ${track.name}` : "";
+    }
+  };
+
+  const playAt = (index, loop) => {
+    const track = JUKEBOX_TRACKS[index];
+    if (!track) return;
+    playJukeboxTrack(track.url, loop);
+    setPlaying(track.url);
+  };
+
+  const stopAll = () => {
+    stopJukebox();
+    setPlaying(null);
+    playlistMode = false;
+    if (playAllButton) {
+      playAllButton.textContent = t("jukeboxPlayAll");
+      playAllButton.classList.remove("btn-active");
+    }
+  };
+
+  // The playlist auto-advances only while it is actually the playlist playing — a single
+  // track tapped on its own always loops (see playJukeboxTrack's default), so `ended` never
+  // fires for it and this handler only ever matters in playlist mode.
+  setJukeboxEndedHandler(() => {
+    if (!playlistMode) return;
+    const currentIndex = JUKEBOX_TRACKS.findIndex((entry) => entry.url === playingUrl);
+    const nextIndex = (currentIndex + 1) % JUKEBOX_TRACKS.length;
+    // Every track but the last one in the playlist keeps `loop` off so it can hand off to
+    // the next; the last one loops back to keep the room from ever falling silent.
+    playAt(nextIndex, nextIndex !== JUKEBOX_TRACKS.length - 1);
+  });
+
+  const playAllBtn = button(t("jukeboxPlayAll"), () => {
+    if (playlistMode) {
+      stopAll();
+      return;
+    }
+    playlistMode = true;
+    playAllBtn.textContent = t("jukeboxStop");
+    playAllBtn.classList.add("btn-active");
+    playAt(0, JUKEBOX_TRACKS.length > 1 ? false : true);
+  });
+  playAllButton = playAllBtn;
+  body.append(playAllButton);
+
+  nowPlayingLabel = document.createElement("p");
+  nowPlayingLabel.className = "row-desc";
+  body.append(nowPlayingLabel);
+
+  const list = document.createElement("div");
+  list.className = "jukebox-list";
+
+  JUKEBOX_TRACKS.forEach((track, index) => {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = track.name;
+
+    const playBtn = button("▶", () => {
+      if (playingUrl === track.url) {
+        stopAll();
+        return;
+      }
+      playlistMode = false;
+      if (playAllButton) {
+        playAllButton.textContent = t("jukeboxPlayAll");
+        playAllButton.classList.remove("btn-active");
+      }
+      playAt(index, true);
+    }, "btn btn-small");
+    playButtons.set(track.url, playBtn);
+
+    const downloadBtn = button("⬇", () => downloadTrack(track), "btn btn-small");
+    downloadBtn.title = t("jukeboxDownload");
+
+    row.append(name, playBtn, downloadBtn);
+    list.append(row);
+  });
+
+  body.append(list);
+  return screen;
+}
+
+/**
+ * Saves a track to the device via the browser's own download flow — a Blob and a temporary
+ * `<a download>` click, no native plugin required. This relies on the Android WebView's own
+ * download handling, which is standard on modern versions but worth a real-device check.
+ * @param {{url:string, name:string}} track
+ */
+async function downloadTrack(track) {
+  try {
+    const response = await fetch(track.url);
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = `${track.name.replace(/[^a-z0-9]+/gi, "_")}.mp3`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
+  } catch {
+    // Offline, or the WebView refused the fetch — the track simply doesn't download; nothing
+    // else in the screen depends on this succeeding.
+  }
 }

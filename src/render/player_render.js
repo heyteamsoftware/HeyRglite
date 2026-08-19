@@ -8,7 +8,7 @@
  *    about where the player can be hit.
  */
 
-import { TAU, lerp } from "../core/math.js";
+import { TAU } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
 import { square, circle, ring, polygon, tracePolygon, withGlow, lerpColor } from "./draw.js";
 
@@ -104,7 +104,6 @@ export function drawPlayerBody(ctx, player, x, y, time) {
   square(ctx, x, y + nose * 0.35, half * 0.28, "#ffffff");
   ctx.restore();
 
-  drawAimTurret(ctx, x, y, half, player);
   const weaponMark = WEAPON_MARKS[player.stats.weapon];
   if (weaponMark) weaponMark(ctx, x, y, half, time);
 
@@ -184,51 +183,6 @@ function drawEngineFlame(ctx, player, x, y, half, speed, heading) {
   ctx.globalAlpha = 0.85;
   circle(ctx, x + tailX, y + tailY, half * 0.24 * flicker, "#ffffff");
   ctx.restore();
-}
-
-// `player.aimX/aimY` only actually changes at the moment a shot fires — the simulation has
-// no reason to update it any more often than that. Drawing the barrel straight off it made it
-// snap to a new heading on every shot instead of turning, which read as jumpy rather than
-// tracking. These hold a render-only smoothed direction that chases the real one every frame,
-// independent of the fixed-step simulation and safe to keep as module state since the turret
-// is only ever drawn once per frame.
-let renderedAimX = 1;
-let renderedAimY = 0;
-let lastAimFrameTime = 0;
-
-/**
- * A small barrel riding the body, tracking `player.aimX/aimY` — the same firing direction
- * shots actually leave from (see `fireVolley`'s muzzle offset in combat.js), so the player
- * reads the same way every enemy turret does: bullets visibly come from somewhere.
- * @param {CanvasRenderingContext2D} ctx
- * @param {number} x @param {number} y @param {number} half
- * @param {import('../game/player.js').Player} player
- */
-function drawAimTurret(ctx, x, y, half, player) {
-  const now = performance.now();
-  const dt = lastAimFrameTime ? Math.min(0.1, (now - lastAimFrameTime) / 1000) : 0;
-  lastAimFrameTime = now;
-
-  // Exponential smoothing on the direction vector (not the angle itself, which would need
-  // its own wraparound handling) — fast enough to feel instant, just not an actual snap.
-  const turnRate = 22;
-  const t = 1 - Math.exp(-turnRate * dt);
-  renderedAimX = lerp(renderedAimX, player.aimX, t);
-  renderedAimY = lerp(renderedAimY, player.aimY, t);
-  const mag = Math.hypot(renderedAimX, renderedAimY) || 1;
-  renderedAimX /= mag;
-  renderedAimY /= mag;
-
-  const angle = Math.atan2(renderedAimY, renderedAimX);
-  const length = half * 1.5;
-  const width = half * 0.36;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = "#dfe8f5";
-  ctx.fillRect(0, -width / 2, length, width);
-  ctx.restore();
-  circle(ctx, x, y, half * 0.4, "#1c2a3a");
 }
 
 /**
@@ -671,17 +625,3 @@ const FRONT_LAYERS = {
   },
 };
 
-/**
- * Draws the player's final silhouette on the death screen, at a chosen scale.
- * @param {CanvasRenderingContext2D} ctx
- * @param {import('../game/player.js').Player} player
- * @param {number} x @param {number} y @param {number} scale
- */
-export function drawSilhouette(ctx, player, x, y, scale) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  ctx.translate(-x, -y);
-  drawPlayerBody(ctx, player, x, y, 0);
-  ctx.restore();
-}

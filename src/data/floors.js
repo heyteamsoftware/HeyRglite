@@ -79,8 +79,13 @@ export const FLOORS = [
     boss: "mirror",
     doors: 2,
     waves: [3, 4],
-    healthScale: 2,
-    damageScale: 1.56,
+    // Balance pass: floors 3-5 used to grow health/damage at the same flat +0.5/+0.28 step as
+    // floors 1-2, while the player's own power compounds across the run's ability picks —
+    // the gap between what the player can do and what the room can take widens all through
+    // the back half. From here on the scale steps up faster than it did earlier, so difficulty
+    // keeps pace with the build instead of going flat.
+    healthScale: 2.2,
+    damageScale: 1.7,
   },
   {
     index: 4,
@@ -103,8 +108,8 @@ export const FLOORS = [
     boss: "clockmaker",
     doors: 3,
     waves: [3, 4],
-    healthScale: 2.5,
-    damageScale: 1.84,
+    healthScale: 3.0,
+    damageScale: 2.2,
   },
   {
     index: 5,
@@ -132,8 +137,8 @@ export const FLOORS = [
     boss: "devourer",
     doors: 3,
     waves: [3, 4],
-    healthScale: 3,
-    damageScale: 2.12,
+    healthScale: 4.0,
+    damageScale: 2.8,
   },
 ];
 
@@ -151,6 +156,13 @@ export const ROOM_SEQUENCE = [
   // two separate rooms for what was always the same kind of decision.
   "treasure",
   "shop",
+  // A guaranteed rare-or-better ability, paid for in permanent max health — the one place in
+  // the game that trades a resource other than gold. The mechanic itself (see pedestalAvailable()
+  // and usePedestal()'s "altar" cases in run.js) was already fully built; it just was not in
+  // any floor's plan. Placed right before the élite gauntlet on purpose, so the choice of
+  // whether to pay health for power is made right before the room that would make the player
+  // regret spending it carelessly.
+  "altar",
   "elite",
   "boss",
 ];

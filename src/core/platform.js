@@ -5,16 +5,6 @@
  * run identically in a browser during development.
  */
 
-/** @returns {boolean} whether we are running inside the Capacitor Android shell. */
-export function isNative() {
-  try {
-    const capacitor = /** @type {any} */ (globalThis).Capacitor;
-    return Boolean(capacitor?.isNativePlatform?.());
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Wires the hardware back button.
  *

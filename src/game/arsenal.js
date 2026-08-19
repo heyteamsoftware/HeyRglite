@@ -38,7 +38,14 @@ import { PLAYER_BASE } from "../data/balance.js";
  * @param {import('./abilities.js').Stats} s
  */
 function powerScale(s) {
-  return 0.65 + 0.35 * (s.damage / PLAYER_BASE.damage);
+  // Was an uncapped ratio, so any build that stacked the main gun's damage stat hard also
+  // silently inflated rockets, mines and the beam — three systems that already have their own
+  // upgrade trees and are supposed to be a separate investment, not a free rider on whatever
+  // the main weapon happened to become. Capped at 2.5x base damage: below that a generic
+  // damage build still gets a real, noticeable boost to its arsenal, it just cannot keep
+  // climbing forever off the back of picks that were never meant to touch it.
+  const ratio = Math.min(2.5, s.damage / PLAYER_BASE.damage);
+  return 0.65 + 0.35 * ratio;
 }
 
 /* ------------------------------------------------------------------ *
@@ -47,10 +54,16 @@ function powerScale(s) {
 
 /** Rockets fly slower than bullets on purpose: you should see them travel. */
 const ROCKET_SPEED = 260;
-const ROCKET_TURN_RATE = 3.4;
+// Was 3.4 — against a single fast, erratic enemy (a lone floor-5 elite-room swarmling was the
+// case that exposed it) that turn rate could not close the angle before the fuse ran out,
+// so whole salvos went off empty-handed with nothing to fall back on since the legendary
+// replaces the base gun outright. Raised so a rocket reliably reels itself onto anything
+// it's already tracking well within its own fuse time.
+const ROCKET_TURN_RATE = 5.2;
 const ROCKET_FUSE = 3.2;
-/** Seconds between salvos at `rocketRate` 1. */
-const ROCKET_INTERVAL = 2.6;
+/** Seconds between salvos at `rocketRate` 1. Was 2.6 — shortened alongside the turn-rate fix
+ *  so a salvo that does still whiff leaves a shorter dead gap before the next one. */
+const ROCKET_INTERVAL = 2.1;
 /** Gap between the individual rockets of one salvo, so they leave as a ripple. */
 const ROCKET_STAGGER = 0.09;
 

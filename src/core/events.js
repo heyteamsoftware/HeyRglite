@@ -84,6 +84,9 @@ export const EVENTS = {
   BOSS_ORB: "onBossOrb",
   /** The full set of boss orbs is in: the strike wing is inbound to finish the boss. */
   BOSS_STRIKE: "onBossStrike",
+  /** The strike wing has finished its pass and left the arena entirely — the boss room is
+   * actually clear now, not just the instant the bomb landed. */
+  BOSS_STRIKE_COMPLETE: "onBossStrikeComplete",
   /** A shot struck a boss's shield plate instead of the boss. */
   SHIELD_BLOCK: "onShieldBlock",
   /** A boss's last phase ran out: it switches off and drops the golden orb. */

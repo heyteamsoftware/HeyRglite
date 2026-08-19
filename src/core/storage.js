@@ -82,6 +82,9 @@ export function defaultSave() {
     selectedClass: "core",
     /** Highest Abyss tier cleared, 0 until the first victory. */
     abyss: 0,
+    /** False until the player has played the tutorial once. "Jugar" is redirected to it on
+     * first launch so nobody's very first room is the real game with no explanation. */
+    tutorialDone: false,
     settings: { sound: true, music: true, vibration: true, screenshake: true },
     stats: { runs: 0, wins: 0, bestFloor: 0 },
   };

@@ -82,19 +82,3 @@ export function distanceSq(ax, ay, bx, by) {
   return dx * dx + dy * dy;
 }
 
-/**
- * Axis-aligned bounding box overlap. Entities carry half-extents, hence the sums.
- * @param {{x:number,y:number,halfW:number,halfH:number}} a
- * @param {{x:number,y:number,halfW:number,halfH:number}} b
- */
-export function aabbOverlap(a, b) {
-  return (
-    Math.abs(a.x - b.x) <= a.halfW + b.halfW &&
-    Math.abs(a.y - b.y) <= a.halfH + b.halfH
-  );
-}
-
-/** Guards against NaN and Infinity leaking into the simulation. @param {number} value */
-export function isFiniteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value);
-}

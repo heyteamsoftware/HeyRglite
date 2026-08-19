@@ -72,7 +72,13 @@ import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
 import { rockets, mines, beams } from "../game/arsenal.js";
 import { asteroids } from "../game/asteroids.js";
-import { pedestalAvailable, TRANSITION_TIME } from "../game/run.js";
+import {
+  pedestalAvailable,
+  TRANSITION_TIME,
+  ORB_ACCEL_TIME,
+  ORB_DECEL_TIME,
+  BOSS_ORBIT_HOLD_TIME,
+} from "../game/run.js";
 import { MOTHERSHIP_TITAN_WARP_DELAY } from "../game/room.js";
 import { CRUISER_DEPART_DURATION } from "../game/cruiser.js";
 import { RARITY_COLORS } from "../data/abilities.js";
@@ -107,7 +113,7 @@ export function renderScene(run, alpha, hint) {
   const isBossRoom = Boolean(run.room?.boss);
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
-  drawStarfield(ctx, run.time);
+  drawStarfield(ctx, run.time, warpIntensity(run));
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
   // A boss room is eclipsed rather than lit by its planet: the arena darkens and the sky
@@ -117,7 +123,7 @@ export function renderScene(run, alpha, hint) {
     ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
     drawEclipse(ctx, run.time);
   } else if (theme && run.room) {
-    drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time);
+    drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time, warpIntensity(run));
   }
   const px = lerp(run.player.prevX, run.player.x, alpha);
   const py = lerp(run.player.prevY, run.player.y, alpha);
@@ -162,8 +168,14 @@ export function renderScene(run, alpha, hint) {
 
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
+  if (run.bossVictoryPhase === "orbit") drawBossOrbit(ctx, run);
   drawPlayer(ctx, run, alpha, run.time);
-  if (run.transition > 0) drawRoomTransition(ctx, run);
+  // An orb jump's cruise leg holds `run.transition` at 0 for however long the player takes to
+  // choose — it is still very much mid-jump, just not counting down. `inWarp` is the general
+  // "is a jump of any kind actually happening" test; `drawRoomTransition` itself already
+  // no-ops once `warpIntensity` drops near zero, so this only has to rule out "no jump at all".
+  const inWarp = run.transition > 0 || run.warpMode === "orb";
+  if (inWarp) drawRoomTransition(ctx, run);
 }
 
 /**
@@ -218,46 +230,100 @@ function drawTutorialHint(ctx, label, y) {
 }
 
 /**
- * The beat between rooms: a lightspeed dash forward, stars streaking past, closing to a
- * white flash right as the next room actually loads — so the room change reads as the
- * player jumping to it, not as a screen simply swapping out from under them.
+ * How hard the ship is currently travelling, 0 when parked and 1 at the peak of a jump.
+ *
+ * A door or floor jump is a single arc: it rises, peaks exactly where the system behind the
+ * streaks is swapped, and falls away as the new one settles — nothing else is waiting on the
+ * player, so its whole shape is known the instant it starts.
+ *
+ * An orb jump (see `warpPhase` on the run) cannot be shaped that way, because its middle leg
+ * has no fixed length — it holds at peak for however long the player takes to choose. So it is
+ * three pieces instead of one curve: an ease-in to full thrust, a flat hold at 1 while
+ * `warpPhase` sits at `"cruise"`, and an ease-out once the choice is made and `warpPhase`
+ * becomes `"decel"`. Whatever shape applies, everything that reacts to the jump — the streak
+ * field, the starfield, the planet's fall, the engine — reads this one number, so they can
+ * never disagree about how fast the ship is supposedly going.
+ * @param {import('../game/run.js').Run} run
+ */
+export function warpIntensity(run) {
+  if (run.warpMode === "orb") {
+    if (run.warpPhase === "accel") {
+      const total = run.transitionTotal || ORB_ACCEL_TIME;
+      const progress = clamp(1 - run.transition / total, 0, 1);
+      return Math.sin(progress * (Math.PI / 2));
+    }
+    if (run.warpPhase === "cruise") return 1;
+    if (run.warpPhase === "decel") {
+      const total = run.transitionTotal || ORB_DECEL_TIME;
+      const progress = clamp(1 - run.transition / total, 0, 1);
+      return Math.cos(progress * (Math.PI / 2));
+    }
+    return 0;
+  }
+
+  if (run.transition <= 0) return 0;
+  const total = run.transitionTotal || TRANSITION_TIME;
+  const progress = clamp(1 - run.transition / total, 0, 1);
+  return Math.sin(progress * Math.PI);
+}
+
+/**
+ * The jump between systems: the ship accelerates, the world streams past it, and the next
+ * system is already there when the streaks thin out again.
+ *
+ * There is no flash and no cut. The room behind this is swapped at the exact moment this
+ * field is at its densest (see `updateWarp`), so the change of scenery happens inside the
+ * blur rather than on a frame the player can catch. Streaks run vertically because the ship
+ * flies *forward*, up the screen — the world falls past it, the same direction the floor grid
+ * and the starfield already scroll, so the whole background agrees on which way is travel.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/run.js').Run} run
  */
 function drawRoomTransition(ctx, run) {
-  const progress = clamp(1 - run.transition / TRANSITION_TIME, 0, 1);
-  const px = run.player.x;
-  const py = run.player.y;
+  const thrust = warpIntensity(run);
+  if (thrust <= 0.001) return;
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(arena.left, arena.top, arena.width, arena.height);
   ctx.clip();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
 
-  // Streaks radiate from the player and rush outward, exactly like a hyperspace jump — each
-  // one fixed to its own angle (a cheap deterministic hash, not the seeded Rng, since this is
-  // presentation only) so the field holds together frame to frame instead of sparkling.
-  const streakCount = 40;
-  const reach = Math.max(arena.width, arena.height);
-  ctx.strokeStyle = "rgba(200, 230, 255, 0.8)";
-  ctx.lineWidth = 2;
-  for (let i = 0; i < streakCount; i++) {
-    const angle = (i / streakCount) * TAU + Math.sin(i * 12.9898) * 0.15;
-    const start = reach * 0.05 * progress;
-    const end = reach * progress * progress * (0.4 + 0.6 * ((i % 5) / 5));
-    if (end <= start) continue;
-    ctx.globalAlpha = (1 - progress) * 0.7;
+  // Each streak keeps a fixed lane and a fixed phase from a cheap deterministic hash (this is
+  // presentation only, so it deliberately does not touch the run's seeded Rng), which is what
+  // stops the field from sparkling randomly frame to frame instead of flowing.
+  const LANES = 46;
+  const span = arena.height * 1.4;
+  for (let i = 0; i < LANES; i++) {
+    const hash = Math.abs(Math.sin(i * 12.9898) * 43758.5453);
+    const lane = hash % 1;
+    const depth = 0.35 + ((hash * 7) % 1) * 0.65;
+    const x = arena.left + lane * arena.width;
+
+    // Faster lanes are the near ones: longer, brighter, and further through their loop.
+    const travel = (run.time * (900 * depth) + hash * 1000) % span;
+    const y = arena.top - span * 0.2 + travel;
+    const length = arena.height * (0.08 + 0.5 * depth) * thrust;
+
+    ctx.globalAlpha = 0.5 * thrust * depth;
+    ctx.strokeStyle = depth > 0.8 ? "rgba(220, 245, 255, 1)" : "rgba(150, 205, 255, 1)";
+    ctx.lineWidth = 1 + depth * 1.8;
     ctx.beginPath();
-    ctx.moveTo(px + Math.cos(angle) * start, py + Math.sin(angle) * start);
-    ctx.lineTo(px + Math.cos(angle) * end, py + Math.sin(angle) * end);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + length);
     ctx.stroke();
   }
 
-  // The flash closes the jump out: a fast ramp to white right at the end, so the cut to the
-  // next room lands on a bright frame instead of a bare screen swap.
-  ctx.globalAlpha = Math.pow(progress, 3);
-  ctx.fillStyle = "#eaf4ff";
-  ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+  // A soft wash right at the peak, standing in for the light of the whole sky smearing past.
+  // Kept low and tinted rather than white: the point is that the player never loses sight of
+  // their own ship, which a full blow-out would do.
+  const bloomOut = Math.max(0, thrust - 0.55) / 0.45;
+  if (bloomOut > 0) {
+    ctx.globalAlpha = bloomOut * 0.22;
+    ctx.fillStyle = "#9fd8ff";
+    ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+  }
   ctx.restore();
 }
 
@@ -525,24 +591,31 @@ function buildStars() {
  * enough to be drawn as short streaks rather than points, which is what sells the sense of
  * travelling rather than hanging still.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
+ * @param {number} [warp] 0..1 jump intensity; stretches every star into a streak
  */
-export function drawStarfield(ctx, time) {
+export function drawStarfield(ctx, time, warp = 0) {
   if (!stars) stars = buildStars();
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
+  // Under thrust the whole sky is travelling, not just the near band: every star is pulled
+  // into a streak and the field scrolls at jump speed. Doing it to the real starfield rather
+  // than drawing a separate effect over the top is what makes the jump feel like the ship
+  // moving through the same space it was already in.
+  const rush = warp * warp;
   for (const star of stars) {
-    const y = (((star.y * viewport.height + time * star.speed) % viewport.height) + viewport.height) % viewport.height;
+    const speed = star.speed * (1 + rush * 40);
+    const y = (((star.y * viewport.height + time * speed) % viewport.height) + viewport.height) % viewport.height;
     const x = star.x * viewport.width;
     const twinkle = 0.75 + 0.25 * Math.sin(time * 0.8 + star.twinkle);
-    ctx.globalAlpha = star.brightness * twinkle;
+    ctx.globalAlpha = star.brightness * twinkle * (1 + warp * 1.6);
 
-    if (star.layer === 2) {
-      // The near band streaks: a point moving this fast reads as a line anyway.
+    const trail = star.layer === 2 ? speed * 0.045 : speed * 0.045 * rush;
+    if (trail > 1.5) {
       ctx.strokeStyle = "#dfe9ff";
       ctx.lineWidth = star.size;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(x, y - star.speed * 0.045);
+      ctx.moveTo(x, y - trail);
       ctx.lineTo(x, y);
       ctx.stroke();
     } else {
@@ -680,7 +753,7 @@ const PLANET_COLORS = [
  * @param {number} roomIndex
  * @param {number} time
  */
-function drawBackgroundPlanet(ctx, theme, roomIndex, time) {
+function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   const key = theme.index * 37 + roomIndex;
   const side = key % 2 === 0 ? 1 : -1;
   const radius = arena.height * 0.42;
@@ -690,7 +763,12 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time) {
   // still next to the arena — that loops back above the top once it exits the bottom, plus a
   // small side-to-side sway for an organic feel. Each room's own key offsets both, so no two
   // rooms ever show the same planet at the same point in its fall.
-  const fallSpeed = 9;
+  //
+  // During a jump that drift becomes a rush: the same fall, many times faster, so the world
+  // the player is leaving visibly drops away behind them and the one they arrive at comes up
+  // to meet them. It is the same planet code either way — a jump is just this backdrop moving
+  // at travel speed, which is exactly why the change of system never needs a cut.
+  const fallSpeed = 9 + warp * 900;
   const fallRange = arena.height + radius * 4;
   const fallOffset = (time * fallSpeed + key * 97) % fallRange;
   const driftX = Math.sin(time * 0.09 + key) * 30;
@@ -835,6 +913,18 @@ function drawEliteAlarm(ctx, room, time) {
  * @param {number} time
  */
 function drawDoors(ctx, room, time) {
+  // A combat or elite clear now launches its jump the instant the reward orb's ability is
+  // chosen (see chooseAbility() in run.js) — the door is never walked to in the ordinary
+  // case, so drawing a portal there would be advertising a destination that mostly never
+  // gets used. It still technically opens, as a silent fallback for the rare case where
+  // every ability is already owned and no choice is offered (see offerChoice()'s early
+  // return) — invisible there, but still a real, walkable exit.
+  //
+  // A boss room's jump is the same story from a different trigger: it launches itself once
+  // the strike wing has flown clear (see the BOSS_STRIKE_COMPLETE handler in run.js), so its
+  // door is exactly as unused in the ordinary case and gets the same treatment.
+  if (room.type === "combat" || room.type === "elite" || room.type === "boss") return;
+
   const exit = room.exit;
   if (!exit.open) return;
   drawExitPortal(ctx, exit.x, exit.y, exit.color ?? "#5dffa0", time);
@@ -1910,6 +2000,35 @@ function drawSummons(ctx, run) {
 }
 
 /**
+ * The boss-victory beat: the full set of collected orbs, reduced to a bare count the moment
+ * they were picked up, made visible again — circling the ship for one lap before the strike
+ * wing that actually spends them is called in. A trophy shot, not a mechanic.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ */
+function drawBossOrbit(ctx, run) {
+  const player = run.player;
+  const progress = 1 - Math.max(0, run.bossVictoryTimer) / BOSS_ORBIT_HOLD_TIME;
+  // Spirals in slightly over the hold rather than sitting at a fixed radius, so the beat has
+  // its own visible motion instead of reading as a static ring bolted onto the ship.
+  const radius = 30 - progress * 10;
+  const spin = run.time * 3.2;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < run.bossOrbs; i++) {
+    const angle = spin + (i / run.bossOrbs) * TAU;
+    const ox = player.x + Math.cos(angle) * radius;
+    const oy = player.y + Math.sin(angle) * radius;
+    withGlow(ctx, "rgba(180, 120, 255, 0.8)", 16, () => {
+      circle(ctx, ox, oy, 5, "#b478ff");
+    });
+    circle(ctx, ox, oy, 2, "#f0e3ff");
+  }
+  ctx.restore();
+}
+
+/**
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/run.js').Run} run
  * @param {number} alpha
@@ -1993,26 +2112,25 @@ function drawPlayer(ctx, run, alpha, time) {
     ctx.restore();
   }
 
-  // Falling into the black hole: drawn getting pulled toward the exit, shrinking and spinning
-  // down to nothing, rather than the lightspeed dash simply playing on top of a normal-sized
-  // ship still standing where it was.
-  if (run.transition > 0 && run.room?.exit) {
-    const progress = clamp(1 - run.transition / TRANSITION_TIME, 0, 1);
-    const pull = Math.pow(progress, 1.6);
-    x = lerp(x, run.room.exit.x, pull);
-    y = lerp(y, run.room.exit.y, pull);
-    const scale = Math.max(0.02, 1 - pull);
-    const spin = progress * Math.PI * 6;
-
+  // Mid-jump the ship is flown, not swallowed: it stays full size, keeps its own position and
+  // simply burns harder, because the player still has the stick. The old version pulled it
+  // into the exit and spun it down to nothing, which is precisely the "the screen is taking
+  // over now" feeling the continuous jump exists to get rid of. Same `inWarp` reasoning as
+  // drawRoomTransition() above: an orb jump's cruise leg is still mid-jump with a bare
+  // `run.transition` of 0.
+  if (run.transition > 0 || run.warpMode === "orb") {
+    const thrust = warpIntensity(run);
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(spin);
-    ctx.scale(scale, scale);
-    ctx.translate(-x, -y);
-    drawPlayerBody(ctx, player, x, y, time);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = COLORS.player;
+    ctx.globalAlpha = 0.5 * thrust;
+    ctx.lineWidth = player.stats.size * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x, y + player.stats.size);
+    ctx.lineTo(x, y + player.stats.size + player.stats.size * 6 * thrust);
+    ctx.stroke();
     ctx.restore();
-    ctx.globalAlpha = 1;
-    return;
   }
 
   drawPlayerBody(ctx, player, x, y, time);

@@ -14,7 +14,20 @@ import { arena } from "./arena.js";
  * ------------------------------------------------------------------ */
 
 function createPickup() {
-  return { x: 0, y: 0, prevX: 0, prevY: 0, vx: 0, vy: 0, kind: "gold", value: 0, life: 0 };
+  return {
+    x: 0,
+    y: 0,
+    prevX: 0,
+    prevY: 0,
+    vx: 0,
+    vy: 0,
+    kind: "gold",
+    value: 0,
+    life: 0,
+    /** True once collectGroundLoot() has claimed this piece for the room-clear sweep — pulled
+     * toward the player from any distance until collected, ignoring the ordinary magnet range. */
+    swept: false,
+  };
 }
 
 function resetPickup(p) {
@@ -23,6 +36,7 @@ function resetPickup(p) {
   p.kind = "gold";
   p.value = 0;
   p.life = 0;
+  p.swept = false;
 }
 
 export const pickups = createPool(createPickup, resetPickup, 128);
@@ -72,7 +86,17 @@ export function updatePickups(run, dt) {
     const dy = player.y - p.y;
     const distance = Math.hypot(dx, dy) || 1;
 
-    if (distance < magnet) {
+    if (p.swept) {
+      // Room-clear sweep: pulled in hard from any distance, magnet range or not — this is
+      // the flight visibly carrying leftover loot into the ship before the jump, not an
+      // ordinary walk-over pickup. A flat, strong pull rather than the ordinary
+      // distance-scaled one, tuned to cross the arena's own full diagonal in about three
+      // seconds against the drag below — comfortably inside even the shorter of the two
+      // jumps that use this (the boss-defeat floor jump, a single 4.5s arc with no cruise
+      // hold to fall back on if a piece is still short of the ship when it ends).
+      p.vx += (dx / distance) * 1200 * dt;
+      p.vy += (dy / distance) * 1200 * dt;
+    } else if (distance < magnet) {
       // Pull accelerates as it closes, so collection feels decisive rather than gradual.
       const pull = 90 + (1 - distance / magnet) * 420;
       p.vx += (dx / distance) * pull * dt;
@@ -139,6 +163,33 @@ function collect(run, p) {
     emit(EVENTS.BOSS_ORB, {});
   }
   emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });
+}
+
+/**
+ * Marks every gold and healing pickup still on the ground for the room-clear sweep, so
+ * `updatePickups()` pulls each one toward the player from any distance until it is actually
+ * collected, instead of crediting and deleting it outright.
+ *
+ * Used when a combat/elite room clears: the fight is over, and the ship is about to glide to
+ * the arena's centre and jump — waiting on whatever coins are still scattered where the last
+ * few enemies died would just be a chore between the win and the jump. The first version of
+ * this credited and deleted everything in the same frame, which was cheap but looked like the
+ * loot had simply vanished rather than been collected — nothing ever visibly flew toward the
+ * ship, so a player watching it happen saw nothing at all. Marking it `swept` instead leaves
+ * the actual crediting to the ordinary collision-based `collect()` in `updatePickups()`, which
+ * keeps running through the whole jump — so the loot streaks in and visibly disappears into
+ * the ship over the next moment or two, the same way any ordinary pickup does, rather than
+ * blinking out of existence. Deliberately leaves `ability` and `bossOrb` alone: this only ever
+ * runs outside a boss room, and the ability choice for a combat/elite clear is granted
+ * directly by whoever calls this, not through a pickup any more — see the `CLEAR_ROOM`
+ * handler in run.js.
+ */
+export function collectGroundLoot() {
+  for (let i = 0; i < pickups.count; i++) {
+    const p = pickups.items[i];
+    if (p.kind !== "gold" && p.kind !== "heal" && p.kind !== "allyCall") continue;
+    p.swept = true;
+  }
 }
 
 export function clearPickups() {

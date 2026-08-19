@@ -460,7 +460,7 @@ const SUMMONS = [
   ability({
     id: "drone", name: "Dron", desc: "Un dron te sigue y dispara por su cuenta",
     category: "summon", rarity: "epic", maxStacks: 4, mutation: "orbit",
-    apply: (s, n) => { s.drones += n; },
+    apply: (s, n) => { s.drones += n; s.damage *= 0.95; },
   }),
   ability({
     id: "turret_deploy", name: "Torreta", desc: "Despliega una torreta al entrar en cada sala",
@@ -575,7 +575,8 @@ const LEGENDARY = [
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "eye",
     apply: (s) => {
       s.weapon = "sniper";
-      s.damage *= 4.5; s.fireRate *= 0.3; s.range *= 1.8;
+      // Was damage x4.5 — trimmed alongside the other legendaries flagged in the same pass.
+      s.damage *= 4.0; s.fireRate *= 0.3; s.range *= 1.8;
       s.projectileSpeed *= 2.2; s.pierce += 3; s.critChance += 0.15;
     },
   }),
@@ -602,8 +603,12 @@ const LEGENDARY = [
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "crystal",
     apply: (s) => {
       s.weapon = "railgun";
-      s.damage *= 7; s.fireRate *= 0.2; s.pierce += 99;
-      s.projectileSpeed *= 3; s.range *= 2.4; s.projectileSize += 3;
+      // Was damage x7, range x2.4 — the best DPS-per-risk ratio of any legendary: it clears a
+      // whole line of the room from a safe distance with almost no downside beyond the slow
+      // cadence. Trimmed on both axes so it stays a real room-clearer without also being the
+      // safest way to play.
+      s.damage *= 5.5; s.fireRate *= 0.2; s.pierce += 99;
+      s.projectileSpeed *= 3; s.range *= 2; s.projectileSize += 3;
     },
   }),
   ability({
@@ -640,7 +645,11 @@ const LEGENDARY = [
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "spikes",
     apply: (s) => {
       s.weapon = "whip";
-      s.range *= 0.3; s.damage *= 2.4; s.fireRate *= 1.6;
+      // Was damage x2.4 AND fireRate x1.6 together — a pure buff on both axes at once, with
+      // the melee range cut being the only cost, and the game's auto-navigation keeps the
+      // player close to targets anyway so that cost rarely bites. Fire rate trimmed back to a
+      // real trade-off against the damage gain instead of stacking with it.
+      s.range *= 0.3; s.damage *= 2.4; s.fireRate *= 1.15;
       s.spread = 1.6; s.pierce += 99; s.projectileSpeed *= 3; s.projectileSize += 4;
     },
   }),
@@ -759,6 +768,11 @@ const ARSENAL = [
       s.rockets = Math.max(s.rockets, n);
       s.rocketDamage += 20 * n;
       s.rocketRadius = Math.max(s.rocketRadius, 52);
+      // Balance pass: a flat, one-time tax on the main gun for opening this system at all —
+      // it no longer costs nothing to run several arsenal systems bolted onto an untouched
+      // main weapon. Same tax on mine_layer, beam_emitter and drone below, for the same
+      // reason. Small enough that specialising in one system barely notices it.
+      s.damage *= 0.95; s.fireRate *= 0.95;
     },
   }),
   ability({
@@ -789,7 +803,10 @@ const ARSENAL = [
   ability({
     id: "mine_layer", name: "Sembradora", desc: "Deja minas de proximidad a tu paso",
     category: "arsenal", rarity: "rare", maxStacks: 3, mutation: "shell",
-    apply: (s, n) => { s.mines = Math.max(s.mines, n + 1); s.mineDamage += 30 * n; },
+    apply: (s, n) => {
+      s.mines = Math.max(s.mines, n + 1); s.mineDamage += 30 * n;
+      s.damage *= 0.95; s.fireRate *= 0.95;
+    },
   }),
   ability({
     id: "mine_heavy", name: "Carga Sismica", desc: "Las minas hacen mas del doble de dmg",
@@ -813,6 +830,7 @@ const ARSENAL = [
       s.beamDamage += 40 * n;
       s.beamTime = Math.max(s.beamTime, 1.3);
       s.beamWidth = Math.max(s.beamWidth, 5);
+      s.damage *= 0.95; s.fireRate *= 0.95;
     },
   }),
   ability({
@@ -1375,10 +1393,16 @@ const LEGENDARY_2 = [
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
     apply: (s) => {
       s.weapon = "prism";
-      s.beamDamage += 130;
+      // Was beamDamage +130 and beamRate *= 0.3 — at BEAM_INTERVAL 3.4s that cooldown (about
+      // 1s) was shorter than the beam's own 2.6s active time, so a fresh beam was already
+      // up before the last one finished: a piercing, auto-tracking, hits-everything-in-line
+      // weapon with no real downtime and no need to even move. Cooldown now runs longer than
+      // the beam stays lit, so there is a real gap between sweeps, and the damage is trimmed
+      // to match a weapon that still hits every enemy in the room for free.
+      s.beamDamage += 95;
       s.beamTime = Math.max(s.beamTime, 2.6);
       s.beamWidth = Math.max(s.beamWidth, 8);
-      s.beamRate *= 0.3;
+      s.beamRate *= 0.65;
       s.damage *= 0.7; s.fireRate *= 0.8;
     },
   }),

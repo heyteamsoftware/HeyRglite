@@ -17,10 +17,14 @@ import { FLOORS, ROOM_SEQUENCE } from "../data/floors.js";
  */
 export function generateFloorPlan(rng, floorIndex) {
   const plan = ROOM_SEQUENCE.slice();
-  // Floor 1 drops the shop: a player with no gold yet would find an empty room confusing.
   if (floorIndex === 1) {
+    // Floor 1 drops the shop: a player with no gold yet would find an empty room confusing.
     const shopAt = plan.indexOf("shop");
     if (shopAt > 0) plan[shopAt] = "combat";
+    // And the altar: trading away max health is a real decision that wants a build worth
+    // protecting first, not the very first choice of the run.
+    const altarAt = plan.indexOf("altar");
+    if (altarAt > 0) plan[altarAt] = "combat";
   }
   return plan;
 }
