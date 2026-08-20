@@ -4,4 +4,12 @@
     <string name="title_activity_main">HeyRglite</string>
     <string name="package_name">com.heyteamsoftware.heyrglite</string>
     <string name="custom_url_scheme">com.heyteamsoftware.heyrglite</string>
+    <!-- Play Games Services project number, from Play Console's "Configuración de los
+         Servicios de Juegos de Google Play" screen. Not a secret — this is the public app
+         identifier Play Games sign-in reads at launch. -->
+    <string name="game_services_project_id" translatable="false">513096409471</string>
+    <!-- The "HeyRglite" leaderboard's own id, from Play Console's leaderboard editor —
+         distinct from the project id above, this one addresses the specific board a score
+         submission goes to. -->
+    <string name="leaderboard_id" translatable="false">CgkI_8K3t_cOEAIQAA</string>
 </resources>

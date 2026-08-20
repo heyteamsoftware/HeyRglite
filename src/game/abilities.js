@@ -142,6 +142,8 @@ export function createStats() {
     interceptors: 0,
     /** Ghost copies that fire alongside the player. */
     clones: 0,
+    /** Loot-finding drones — never fight, just widen the effective pickup range. */
+    collectors: 0,
     /** Periodic shockwave stacks. */
     nova: 0,
     /** Periodic gravity well stacks. */

@@ -149,3 +149,42 @@ export const COLORS = {
   text: "#e8eef5",
   muted: "#8b97a8",
 };
+
+/**
+ * One shot colour per legendary weapon transform, grouped by the same flavour family as the
+ * mutation each one already carries (fire, crystal, shadow, corona...) — so a build's bullets
+ * read as belonging to what it turned into, not just to "the player", the moment it fires.
+ * The base gun (no `weapon` set) keeps `COLORS.ally`.
+ */
+export const WEAPON_COLORS = {
+  shotgun: "#ff8a3d",
+  sniper: "#ffe066",
+  minigun: "#ff5533",
+  laser: "#4de2ff",
+  railgun: "#7fd4ff",
+  swarm: "#7dffb0",
+  boomerang: "#5ec8ff",
+  singularity: "#9b5cff",
+  whip: "#ff4d6d",
+  chain: "#fff066",
+  mine: "#ff9d4d",
+  ricochet: "#5ef2c4",
+  focus: "#ffcf4d",
+  barrage: "#ff7a3d",
+  vampire: "#ff3d6b",
+  drones: "#5ec8ff",
+  tracer: "#ff7de0",
+  thorns: "#ff5ec8",
+  detonator: "#ff5c3d",
+  fusion: "#fff3c4",
+  rocketeer: "#ff8a3d",
+  prism: "#c77dff",
+  starlord: "#ffd54d",
+  bulwark: "#7fa8d9",
+  admiral: "#4de2ff",
+  minefield: "#ff9d4d",
+  doomsday: "#ff3d3d",
+  overlord: "#b06bff",
+  chronos: "#4dd9c7",
+  arsenal: "#ff7a3d",
+};

@@ -95,6 +95,24 @@ const EVASIVE_CHARGE_MULTIPLIER = 1.4;
  * individual chasers once its formation timer runs out.
  */
 const INVADE_FORMATION_TIME = 3.2;
+/** Seconds a replicant survives before it throws off a copy of itself. */
+const REPLICATE_INTERVAL = 5.5;
+/** Hard ceiling on how much a room's own headcount a chain of replicants can eat on its own. */
+const MAX_REPLICANTS_ALIVE = 24;
+/** How long the summoner élite waits between each spawn. */
+const SUMMON_INTERVAL = 6;
+/** How long "Doble amenaza" spends in its ranged phase before switching to a melee charge. */
+const DUAL_THREAT_RANGED_DURATION = 4;
+/** Seconds a regenerating élite must go without taking damage before its regen resumes. */
+const REGEN_PAUSE_AFTER_HIT = 2.5;
+/** How close an escort drone must stay to its core for the core to benefit from the reduction. */
+const ESCORT_PROTECT_RADIUS = 160;
+/** Multiplier on incoming damage to an escorted core while at least one of its escorts lives. */
+const ESCORT_DAMAGE_REDUCTION = 0.4;
+/** Seconds the swarm ring takes to close from its starting radius down to its lunge range. */
+const SWARM_RING_CLOSE_TIME = 3.4;
+const SWARM_RING_START_RADIUS = 220;
+const SWARM_RING_MIN_RADIUS = 60;
 // A single row of ten, not a grid — this is what makes the swarm read as one connected line
 // flying in together, Galaga-style, instead of a loose block.
 const INVADE_COLS = 10;
@@ -301,6 +319,15 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
     );
   }
 
+  // An escorted core brings its own escorts in on the same spawn, same idea as groupSize
+  // above — the wave/door system stays unaware that one slot became several.
+  if (data.escortId && data.escortCount) {
+    for (let i = 0; i < data.escortCount; i++) {
+      const angle = (i / data.escortCount) * Math.PI * 2;
+      spawnEnemy(data.escortId, x + Math.cos(angle) * 60, y + Math.sin(angle) * 60, healthScale);
+    }
+  }
+
   return primary;
 }
 
@@ -345,9 +372,13 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // silently produce another square.
   e.shape = data.shape ?? "pentagon";
   e.armorArc = data.armorArc ?? 0;
+  e.behaviorAtHalf = data.behaviorAtHalf ?? "";
   e.spawns = data.spawns ?? "";
   e.spawnCount = data.spawnCount ?? 0;
   e.auraRadius = data.auraRadius ?? 0;
+  e.regenRate = data.regenRate ?? 0;
+  e.regenPauseTime = 0;
+  e.isEscort = data.isEscort ?? false;
   e.state = "approach";
   // Derived from the spawn point rather than Math.random(), so a seeded run stays
   // byte-for-byte reproducible while a group of orbiters still fans out.
@@ -359,6 +390,12 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // roll of the dice.
   e.turretCount =
     data.id === "mothershipTitan" ? 2 : turretHash - Math.floor(turretHash) < TWIN_TURRET_CHANCE ? 2 : 1;
+  // Without this, cooldown's default of 0 would make a fresh replicant clone itself the
+  // instant it exists — it needs the same head start every other cooldown-driven behaviour
+  // gets explicitly, just set here instead of at first use since "just spawned" and "timer
+  // ran out" must not look the same to it.
+  if (data.behavior === "replicate") e.cooldown = REPLICATE_INTERVAL;
+  if (data.behavior === "summon") e.cooldown = SUMMON_INTERVAL;
   e.groupSlot = groupSlot;
   e.groupTotal = groupTotal;
   // Spiral progress starts slightly staggered per slot too, on top of the angular offset
@@ -798,6 +835,165 @@ const BEHAVIORS = {
       ally.shield = SHIELD_AMOUNT;
       break;
     }
+  },
+
+  /**
+   * Advances like an ordinary chase, but `facing` is pinned to point straight at the player
+   * rather than following the steered heading the way aggressiveChase's does — the frontal
+   * cone this unlocks (see damageEnemy's directional-guard check) only means anything if it
+   * reliably points away from the player, not wherever momentum happens to carry the body.
+   */
+  guard(e, target, dt) {
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    steerVelocity(e, (dx / distance) * e.speed, (dy / distance) * e.speed, dt);
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.facing = Math.atan2(dy, dx);
+  },
+
+  /**
+   * A stationary/orbiting hazard, not a melee threat on its own — its actual danger is the
+   * slow field it projects (see temporalAuraSlow(), read every frame before the player moves).
+   * Movement is just keepDistance's own weave, so it never sits still enough to be a free kill.
+   */
+  temporalDistort(e, target, dt) {
+    BEHAVIORS.keepDistance(e, target, dt);
+  },
+
+  /**
+   * A tank that leans on its escort drones instead of its own health bar — see the escort
+   * damage-reduction check in damageEnemy(). Movement is an ordinary chase; the escorts (data
+   * `escortId`/`escortCount`, spawned alongside it) are what actually make it worth avoiding.
+   */
+  escortedCore(e, target, dt) {
+    aggressiveChase(e, target, dt);
+  },
+
+  /**
+   * Élite invocador: holds its range like a keepDistance shooter instead of closing in, and on
+   * its own clock throws off a weaker ally (its data's `spawns` id) rather than reinforcing
+   * itself directly — the room gets harder over time even if this one enemy is left alone.
+   */
+  summon(e, target, dt) {
+    BEHAVIORS.keepDistance(e, target, dt);
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = SUMMON_INTERVAL;
+    if (!e.spawns || enemies.count >= MAX_REPLICANTS_ALIVE) return;
+    const hash = Math.abs(Math.sin(e.x * 7.91 + e.y * 3.14 + e.stateTime) * 65432.1);
+    const angle = (hash - Math.floor(hash)) * Math.PI * 2;
+    spawnEnemy(e.spawns, e.x + Math.cos(angle) * e.size * 2.5, e.y + Math.sin(angle) * e.size * 2.5, 1);
+  },
+
+  /**
+   * Doble amenaza: alternates a keepDistance ranged phase with a full charge-dash phase (the
+   * same approach/winding/dashing steps `charge` uses, just namespaced under `chargeX` so the
+   * two phases' state strings never collide) — the two threats a player has to answer are
+   * never simultaneous, but neither ever lets up on its own.
+   */
+  dualThreat(e, target, dt) {
+    if (e.state === "approach" || e.state === "") {
+      e.state = "ranged";
+      e.stateTime = 0;
+    }
+
+    if (e.state === "ranged") {
+      BEHAVIORS.keepDistance(e, target, dt);
+      e.stateTime += dt;
+      if (e.stateTime > DUAL_THREAT_RANGED_DURATION) {
+        e.state = "chargeApproach";
+        e.stateTime = 0;
+      }
+      return;
+    }
+
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    if (e.state === "chargeApproach") {
+      steerVelocity(e, (dx / distance) * e.speed * 1.3, (dy / distance) * e.speed * 1.3, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.stateTime += dt;
+      if (distance < e.range * 0.6 || e.stateTime > 2.2) {
+        e.state = "chargeWinding";
+        e.stateTime = Math.max(e.telegraph, timeToBeat(1));
+        e.aimX = dx / distance;
+        e.aimY = dy / distance;
+      }
+    } else if (e.state === "chargeWinding") {
+      e.vx = 0;
+      e.vy = 0;
+      e.stateTime -= dt;
+      if (e.stateTime <= 0) {
+        e.state = "chargeDashing";
+        e.stateTime = 0.45;
+      }
+    } else if (e.state === "chargeDashing") {
+      const dashSpeed = e.speed * 5;
+      e.x += e.aimX * dashSpeed * dt;
+      e.y += e.aimY * dashSpeed * dt;
+      e.stateTime -= dt;
+      if (e.stateTime <= 0) {
+        e.state = "ranged";
+        e.stateTime = 0;
+      }
+    }
+    e.facing = Math.atan2(dy, dx);
+  },
+
+  /**
+   * Chases normally, but every REPLICATE_INTERVAL seconds it is still alive it throws off a
+   * copy of itself at the same health scale it spawned with — so a build too weak to kill it
+   * quickly watches the problem multiply instead of just enduring one enemy a little longer.
+   * The clone's own timer restarts fresh, so a truly ignored one can compound more than once.
+   */
+  replicate(e, target, dt) {
+    aggressiveChase(e, target, dt);
+    e.cooldown -= dt;
+    if (e.cooldown > 0) return;
+    e.cooldown = REPLICATE_INTERVAL;
+    // A hard ceiling on the room's own enemy count already exists in the pool itself; this
+    // just keeps a single ignored replicant from being the thing that fills it on its own.
+    if (enemies.count >= MAX_REPLICANTS_ALIVE) return;
+    const scale = e.maxHealth / Math.max(1, ENEMIES_BY_ID.get(e.id)?.health ?? 1);
+    // Same deterministic-hash trick pickTemperament() uses — this file never reaches for
+    // Math.random(), so a run replays byte-for-byte from its seed.
+    const hash = Math.abs(Math.sin(e.x * 12.9898 + e.y * 78.233) * 43758.5453);
+    const angle = Math.atan2(e.vy, e.vx) + Math.PI * (0.5 + (hash - Math.floor(hash)));
+    spawnEnemy(e.id, e.x + Math.cos(angle) * e.size * 2.5, e.y + Math.sin(angle) * e.size * 2.5, scale);
+  },
+
+  /**
+   * A whole brood (see `groupSize`) holding an evenly-spaced ring around the player and
+   * spinning it closed together, rather than each one beelining independently — the ring
+   * itself is the threat: there is no gap to slip through until it breaks. Once it has
+   * tightened all the way in, every member switches to an ordinary individual chase for the
+   * final lunge, same as the invader swarm's own formation-then-break structure.
+   */
+  swarmRing(e, target, dt) {
+    if (e.state === "lunging") {
+      aggressiveChase(e, target, dt);
+      return;
+    }
+    e.stateTime += dt;
+    const closeProgress = Math.min(1, e.stateTime / SWARM_RING_CLOSE_TIME);
+    const radius = SWARM_RING_START_RADIUS * (1 - closeProgress) + SWARM_RING_MIN_RADIUS * closeProgress;
+    // The whole ring turns together as it tightens, rather than every member holding a fixed
+    // bearing — a slowly rotating noose reads as coordinated in a way a static ring does not.
+    const angle = (e.groupSlot / e.groupTotal) * TAU + e.stateTime * 0.9;
+    const aimX = target.x + Math.cos(angle) * radius;
+    const aimY = target.y + Math.sin(angle) * radius;
+    const dx = aimX - e.x;
+    const dy = aimY - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    steerVelocity(e, (dx / distance) * e.speed, (dy / distance) * e.speed, dt);
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+    if (closeProgress >= 1) e.state = "lunging";
   },
 
   /**
@@ -1247,6 +1443,30 @@ function updateEvasiveCourage(dt) {
  * @param {{x:number, y:number}} target
  * @param {number} dt
  */
+/** How much a temporal-distortion élite slows the player while they stand in its aura. */
+const TEMPORAL_DISTORT_SLOW = 0.55;
+
+/**
+ * The player's movement multiplier from every living temporal-distortion élite in range —
+ * multiple auras stack multiplicatively, so standing between two is genuinely worse than one.
+ * Read before the player moves each step, so it always reflects last frame's enemy positions.
+ * @param {number} px @param {number} py
+ * @returns {number} 1 with no aura in range, smaller the deeper inside one (or several)
+ */
+export function temporalAuraSlow(px, py) {
+  let slow = 1;
+  const items = enemies.items;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = items[i];
+    if (e.behavior !== "temporalDistort" || e.auraRadius <= 0) continue;
+    const dx = px - e.x;
+    const dy = py - e.y;
+    if (dx * dx + dy * dy > e.auraRadius * e.auraRadius) continue;
+    slow *= TEMPORAL_DISTORT_SLOW;
+  }
+  return slow;
+}
+
 export function updateEnemies(target, dt) {
   updateEvasiveCourage(dt);
   resolveMothershipBlasts();
@@ -1398,6 +1618,41 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
     if (angleDelta(incomingAngle, e.facing) < e.armorArc) incoming *= 0.15;
   }
 
+  // Directional guard: a guardian standing between the shooter and this target — this target
+  // sitting roughly in the guardian's own shadow, cone-wise — soaks most of the hit instead.
+  // Checked against every living guardian in the room, not just one, so a pack with two of
+  // them covering different angles is genuinely harder to punch through than either alone.
+  for (let i = 0; i < enemies.count; i++) {
+    const guard = enemies.items[i];
+    if (guard === e || guard.behavior !== "guard") continue;
+    const gx = e.x - guard.x;
+    const gy = e.y - guard.y;
+    if (gx * gx + gy * gy > guard.auraRadius * guard.auraRadius) continue;
+    const towardTarget = Math.atan2(gy, gx);
+    const towardShooter = Math.atan2(fromY - guard.y, fromX - guard.x);
+    // The target counts as shielded when it sits on the far side of the guardian from the
+    // shooter — i.e. roughly opposite the direction the shot actually came from.
+    if (angleDelta(towardTarget, towardShooter + Math.PI) < guard.armorArc) {
+      incoming *= 0.3;
+      break;
+    }
+  }
+
+  // Núcleo escoltado: soaks most of a hit while at least one of its escorts is still alive and
+  // close enough to be the one doing the shielding, not just anywhere in the room.
+  if (e.behavior === "escortedCore") {
+    for (let i = 0; i < enemies.count; i++) {
+      const other = enemies.items[i];
+      if (!other.isEscort) continue;
+      const dx = other.x - e.x;
+      const dy = other.y - e.y;
+      if (dx * dx + dy * dy <= ESCORT_PROTECT_RADIUS * ESCORT_PROTECT_RADIUS) {
+        incoming *= ESCORT_DAMAGE_REDUCTION;
+        break;
+      }
+    }
+  }
+
   // Acid makes the target take more from every source, applied after armour so it is a
   // genuine answer to armoured enemies rather than a flat multiplier on nothing.
   if (e.vulnerable > 0) incoming *= 1 + e.vulnerable;
@@ -1411,7 +1666,23 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
 
   e.health -= incoming;
   e.flash = 0.06;
-  emit(EVENTS.HIT, { enemy: e, amount: incoming, crit });
+  // Regenerativo: any real hit resets its own cooldown, so a player who can't keep up their
+  // dps never gets to out-heal it, but a hit-and-run playstyle still lets it recover.
+  if (e.regenRate > 0) e.regenPauseTime = REGEN_PAUSE_AFTER_HIT;
+  emit(EVENTS.HIT, { enemy: e, amount: incoming, crit, fromX, fromY });
+
+  // A one-way phase change, the instant health first crosses half — reset the state fields
+  // the old behaviour owned so the new one starts clean rather than inheriting a stale
+  // telegraph or formation slot from whatever it was doing a moment ago.
+  if (e.behaviorAtHalf && e.health > 0 && e.health <= e.maxHealth * 0.5) {
+    e.behavior = e.behaviorAtHalf;
+    e.behaviorAtHalf = "";
+    // "approach" is what every behaviour that reads `state` treats as its own fresh-start
+    // value (see buildEnemy) — resetting to that, not to empty, is what makes the new
+    // behaviour actually begin instead of falling through every one of its own state checks.
+    e.state = "approach";
+    e.stateTime = 0;
+  }
 
   if (e.health <= 0) {
     onEnemyDeath(e, finisher);
@@ -1447,6 +1718,10 @@ function tickStatuses(e, dt) {
   if (e.vulnerableTime > 0) {
     e.vulnerableTime -= dt;
     if (e.vulnerableTime <= 0) e.vulnerable = 0;
+  }
+  if (e.regenRate > 0) {
+    if (e.regenPauseTime > 0) e.regenPauseTime -= dt;
+    else e.health = Math.min(e.maxHealth, e.health + e.regenRate * e.maxHealth * dt);
   }
 }
 
@@ -1545,7 +1820,7 @@ function onEnemyDeath(e, finisher = false) {
   // momentum it died with and come apart into pieces of the shape it actually was.
   emit(EVENTS.KILL, {
     x: e.x, y: e.y, color: e.color, size: e.size, id: e.id, finisher,
-    vx: e.vx, vy: e.vy, shape: e.shape, facing: e.facing,
+    vx: e.vx, vy: e.vy, shape: e.shape, facing: e.facing, behavior: e.behavior,
   });
 
   if (e.behavior === "mothership") {

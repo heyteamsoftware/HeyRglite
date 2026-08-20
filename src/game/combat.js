@@ -8,7 +8,7 @@
 
 import { emit, EVENTS } from "../core/events.js";
 import { pointSegmentDistanceSq } from "../core/math.js";
-import { COLORS } from "../data/balance.js";
+import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { playerShots, enemyShots, fire, updateProjectiles } from "./projectiles.js";
 import {
   enemies,
@@ -48,7 +48,7 @@ function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimi
   const life = unlimitedRange
     ? Math.max(s.range, targetDistance + 60) / s.projectileSpeed
     : s.range / s.projectileSpeed;
-  const color = crit ? "#ffffff" : COLORS.ally;
+  const color = crit ? "#ffffff" : (WEAPON_COLORS[s.weapon] ?? COLORS.ally);
   const radius = crit ? s.projectileSize * 1.5 : s.projectileSize;
 
   // Shots leave from a point out in front of the body, along their own firing direction —
@@ -514,6 +514,10 @@ function resolvePlayerShots(run) {
       shot.hitList.push(enemy);
 
       if (landHit(run, e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
+      // A per-shot blast radius, rather than the player's own `explosionRadius` stat — used
+      // by the bomber-role companion, whose shots detonate whether or not the build itself
+      // ever picked the Detonación ability.
+      if (shot.blastRadius > 0) explode(run, shot.x, shot.y, shot.blastRadius, shot.damage);
 
       if (shot.pierce > 0) {
         shot.pierce--;
@@ -665,7 +669,9 @@ function resolveContact(run, dt) {
 export function hurtPlayer(run, amount, fromX, fromY) {
   const player = run.player;
   const s = player.stats;
+  const healthBefore = player.health;
   const result = damagePlayer(player, amount, run.rng.next);
+  run.damageTaken += Math.max(0, healthBefore - player.health);
 
   if (result.dodged) {
     // Afterimage: dodging is turned into offence.
@@ -694,6 +700,8 @@ export function hurtPlayer(run, amount, fromX, fromY) {
     fromX,
     fromY,
     revived: result.revived,
+    shielded: result.shielded,
+    tookHullDamage: result.tookHullDamage,
   });
 }
 

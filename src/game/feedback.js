@@ -13,6 +13,8 @@ import {
   burst,
   fragment,
   shatterEdges,
+  collapseDebris,
+  shatterPlates,
   shockwave,
   smoke,
   lingeringSmoke,
@@ -27,7 +29,7 @@ import {
   addAberration,
 } from "../render/effects.js";
 import { shapeSides } from "../render/draw.js";
-import { COLORS } from "../data/balance.js";
+import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 
 let haptics = true;
 /**
@@ -100,19 +102,22 @@ function vibrateThrottled(key, pattern, minGapMs) {
  */
 export function attachFeedback(run) {
   on(EVENTS.SHOOT, ({ run: r, aimX, aimY }) => {
-    sfx.shoot();
+    sfx.shootFor(r.player.stats.weapon);
     // A flash at the barrel rather than bullets appearing out of nowhere. Tiny on purpose:
     // this fires several times a second for the whole run.
     const p = r.player;
     const muzzle = p.stats.size * 1.35;
-    muzzleFlash(p.x + aimX * muzzle, p.y + aimY * muzzle, Math.atan2(aimY, aimX), COLORS.ally);
+    const tint = WEAPON_COLORS[p.stats.weapon] ?? COLORS.ally;
+    muzzleFlash(p.x + aimX * muzzle, p.y + aimY * muzzle, Math.atan2(aimY, aimX), tint);
   });
 
-  on(EVENTS.HIT, ({ enemy, amount, crit }) => {
+  on(EVENTS.HIT, ({ enemy, amount, crit, fromX, fromY }) => {
     damageNumber(enemy.x, enemy.y - enemy.size - 6, amount, crit);
-    // Sprayed back along the line the shot travelled instead of puffed out radially, so a hit
-    // reads as something striking a surface from a direction.
-    const incoming = Math.atan2(enemy.y - run.player.y, enemy.x - run.player.x);
+    // Sprayed back along the line the shot actually travelled — the projectile's own last
+    // position, not the player's, so a homed, bounced or pierced-through hit still reads as
+    // coming from the direction it really arrived from rather than a straight line to the
+    // ship that may no longer be true.
+    const incoming = Math.atan2(enemy.y - fromY, enemy.x - fromX);
     impactSparks(enemy.x, enemy.y, incoming, crit ? "#fff2a8" : "#ffffff", crit ? 8 : 4);
     if (crit) {
       sfx.crit();
@@ -125,7 +130,15 @@ export function attachFeedback(run) {
     }
   });
 
-  on(EVENTS.KILL, ({ x, y, color, size, id, finisher, vx, vy, shape, facing }) => {
+  // Consecutive kills climb a semitone each, capped at an octave, and the streak resets the
+  // instant a gap longer than the window passes — so it tracks a real burst of kills rather
+  // than a slow trickle across a whole room.
+  let killStreak = 0;
+  let lastKillAt = -Infinity;
+  const KILL_STREAK_WINDOW = 1.4;
+  const KILL_STREAK_MAX = 12;
+
+  on(EVENTS.KILL, ({ x, y, color, size, id, finisher, vx, vy, shape, facing, behavior }) => {
     const tint = color ?? COLORS.hostile;
     const radius = size ?? 8;
     // Debris keeps a fraction of the momentum the body died with, and the silhouette comes
@@ -133,7 +146,13 @@ export function attachFeedback(run) {
     const inheritX = (vx ?? 0) * 0.35;
     const inheritY = (vy ?? 0) * 0.35;
 
+    const now = performance.now() / 1000;
+    killStreak = now - lastKillAt <= KILL_STREAK_WINDOW ? killStreak + 1 : 0;
+    lastKillAt = now;
+    const pitch = Math.pow(2, Math.min(killStreak, KILL_STREAK_MAX) / 12);
+
     if (finisher) {
+      killStreak = 0;
       // The kill that clears the room is its punctuation mark, not just one more death in
       // the middle of a wave: a bigger burst, a bright flash ring, a real reverb tail on the
       // explosion, and a haptic thump to match.
@@ -152,20 +171,41 @@ export function attachFeedback(run) {
       vibrate([25, 40, 70]);
       return;
     }
+    // Two behaviours get their own death entirely — a turret was never going to fly apart
+    // the way a chaser does, and a shielder's armour giving way should not look like an
+    // ordinary body coming undone. Everything else keeps the usual shape-based shatter.
+    if (behavior === "turret" || behavior === "sentry") {
+      collapseDebris(x, y, tint, radius, shapeSides(shape ?? "square"), facing ?? 0);
+      addGridImpulse(x, y, 30, 120, 0.5);
+      sfx.killFor(id, pitch);
+      addShake(1.5);
+      return;
+    }
+    if (behavior === "shield") {
+      shatterPlates(x, y, tint, radius, inheritX, inheritY);
+      addGridImpulse(x, y, 22, 150, 0.6);
+      sfx.killFor(id, pitch);
+      addShake(1.4);
+      return;
+    }
     fragment(x, y, tint, radius, inheritX, inheritY);
     shatterEdges(x, y, tint, radius, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
     addGridImpulse(x, y, 22, 150, 0.6);
-    sfx.killFor(id);
+    sfx.killFor(id, pitch);
     addShake(1.2);
   });
 
-  on(EVENTS.DAMAGED, ({ amount, dodged, x, y, revived }) => {
+  on(EVENTS.DAMAGED, ({ amount, dodged, x, y, revived, shielded, tookHullDamage }) => {
     if (dodged) {
       sfx.dodge();
       burst(x, y, 10, "#9de8ff", { speed: 160, size: 2, life: 0.3 });
       return;
     }
-    sfx.hurt();
+    // A shield ping and a hull thud are different enough news that they need different
+    // sounds — one says "that cost you nothing but shield", the other says "that cost you
+    // health". A hit that does both (the shield had one point left) plays both.
+    if (shielded) sfx.shieldHit();
+    if (tookHullDamage) sfx.hurt();
     // Shoved away from whatever hit the player rather than rattled at random.
     const away = Math.atan2(run.player.y - y, run.player.x - x);
     addShake(6, Math.cos(away), Math.sin(away));
@@ -267,14 +307,28 @@ export function attachFeedback(run) {
   on(EVENTS.BOSS_STRIKE, () => {
     // The wing is inbound. The voice line lands here, on the call itself, rather than on the
     // detonation — so it plays over the run-in instead of on top of the explosion.
-    playVoice("audio/vo/allies_arrive.mp3");
+    playVoice("audio/vo/cavalry_coming.mp3");
     addShake(6);
   });
 
   on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
     // The squad's own line, the instant they've actually stopped — not the moment the
-    // player picked up the orb, which would talk over their own entrance.
-    playVoice("audio/vo/allies_arrive.mp3");
+    // player picked up the orb, which would talk over their own entrance. This is the
+    // room-clearing bombing run, so "bombers coming" is the literal truth here.
+    playVoice("audio/vo/bombers_coming.mp3");
+  });
+
+  on(EVENTS.CRUISER_CALL, () => {
+    // The call itself — the cruiser's own "we need help" (cruiser_help.mp3) still plays once
+    // it actually shows up, chained after this in the scripted rescue room's own announcer.
+    playVoice("audio/vo/battle_cruiser_coming.mp3");
+  });
+
+  on(EVENTS.MINE_DETONATE, ({ x, y }) => {
+    sfx.explosion();
+    burst(x, y, 14, "#ff9d4d", { speed: 220, size: 3, life: 0.5 });
+    shockwave(x, y, 60, "#ff9d4d");
+    addShake(5);
   });
 
   on(EVENTS.ALLY_SQUAD_BOMB, ({ x, y }) => {
@@ -421,6 +475,7 @@ export function attachFeedback(run) {
 
   on(EVENTS.COMPANION_ARRIVE, () => {
     sfx.door();
+    playVoice("audio/vo/coming_help.mp3");
     vibrate(25);
   });
 
@@ -433,6 +488,27 @@ export function attachFeedback(run) {
     addGridImpulse(x, y, 36, 190);
     sfx.explosion();
     vibrate([30, 40, 90]);
+  });
+
+  // A low sub-bass heartbeat under everything else once health drops below 30% — the one
+  // piece of feedback that has to keep going for as long as the danger does, so it rides the
+  // frame-by-frame TICK rather than firing off some other event. Silent again the moment
+  // health recovers past the threshold; nothing lingers.
+  let heartbeatTimer = 0;
+  const HEARTBEAT_PERIOD = 0.85;
+  const HEARTBEAT_THRESHOLD = 0.3;
+  on(EVENTS.TICK, ({ run: r, dt }) => {
+    const ratio = r.player.health / r.player.stats.maxHealth;
+    if (ratio >= HEARTBEAT_THRESHOLD || r.over) {
+      heartbeatTimer = 0;
+      return;
+    }
+    heartbeatTimer -= dt;
+    if (heartbeatTimer > 0) return;
+    // Faster the closer to death, within a sane range — a heartbeat that never speeds up
+    // past a certain point stops reading as danger and starts reading as background noise.
+    heartbeatTimer = HEARTBEAT_PERIOD * (0.55 + ratio / HEARTBEAT_THRESHOLD * 0.45);
+    sfx.heartbeat();
   });
 
   // Presentation callbacks the simulation calls directly, for effects that need to be placed

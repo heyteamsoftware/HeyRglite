@@ -35,11 +35,35 @@ const SPECIAL_COMBAT_CHANCE = 0.2;
 /** Chance a plain combat room is instead a "Rescata al crucero" room. Rare, and its own thing. */
 const RESCUE_CHANCE = 0.06;
 
+/** Chance of a survival room: endure the clock instead of clearing a wave pool. */
+const SURVIVAL_CHANCE = 0.05;
+/** Chance of a minefield room: an ordinary combat room with a static hazard field on top. */
+const MINEFIELD_CHANCE = 0.06;
+/** How long a survival room's clock runs. */
+const SURVIVAL_DURATION = 32;
+/** High enough that a survival room's clock always runs out before the wave pool does. */
+const SURVIVAL_WAVE_COUNT = 30;
+/** Minefield layout: mine count and blast radius. */
+const MINEFIELD_MINE_COUNT = 14;
+const MINEFIELD_MINE_RADIUS = 26;
+
 /** Of the rooms that roll special, the chance it's a 3-mothership swarm instead of a themed wave pool. */
 const MOTHERSHIP_SWARM_CHANCE = 0.25;
 
 /** Seconds after a room opens before any mothership (mini, full or swarm) actually arrives. */
 const MOTHERSHIP_SPAWN_DELAY = 10;
+
+/** Same beat of normal combat before an élite room's own named threat drops in. */
+const ELITE_SPAWN_DELAY = 10;
+/** The six new élite archetypes, floor 3 and up only — one per élite room, on top of its usual mothership. */
+export const ELITE_ENEMY_IDS = [
+  "duoElite",
+  "summonerElite",
+  "regenElite",
+  "coreElite",
+  "fragmenterElite",
+  "temporalElite",
+];
 
 /** Seconds the titan spends visibly arriving through hyperspace before it can be hit. */
 export const MOTHERSHIP_TITAN_WARP_DELAY = 2.4;
@@ -122,8 +146,14 @@ export const BOSS_INTRO_DURATION = 4.3;
  * @param {string} [forceVariant] development only: forces a combat room's sub-roll —
  *   'special' | 'rescue' | 'mothershipSwarm' — instead of leaving it to chance, so that
  *   variant can be reached directly for testing.
+ * @param {number} [waveScale] a quiet difficulty nudge from how the run is going so far — see
+ *   waveScaleFor() in run.js. 1 is the floor's own unmodified wave size.
+ * @param {string} [forceEnemyId] development only: pins a forced 'special' room's enemy to
+ *   this exact id instead of rolling one from the floor's own pool.
  */
-export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
+export function createRoom(
+  floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "",
+) {
   clearEnemies();
   clearProjectiles();
   resetDashers();
@@ -156,26 +186,57 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
   // "Rescata al crucero": an allied ship fighting alongside the player for the room, checked
   // first and independently of the themed roll above so the two never land in the same room.
   let rescue = false;
+  // Endure the clock, not the wave pool — see the survival check in updateRoom().
+  let survival = false;
+  // An ordinary combat room with a static hazard field laid over it — same waves, same
+  // wave budget, just mines to dodge on top.
+  let minefield = false;
+  // Test-menu only: drops one named élite in immediately, on top of an otherwise normal
+  // combat room, so each of the six can be looked at on its own without waiting on the
+  // élite-room roll.
+  let eliteTestId = "";
 
   if (forceVariant && type === "combat") {
     // A forced variant skips both the opening-room guard and the rng roll entirely — it is
     // only ever set from the test menu, where reaching the room immediately is the point.
     if (forceVariant === "rescue") {
       rescue = true;
+    } else if (forceVariant === "survival") {
+      survival = true;
+    } else if (forceVariant === "minefield") {
+      minefield = true;
+    } else if (forceVariant === "eliteTest") {
+      eliteTestId = forceEnemyId && ELITE_ENEMY_IDS.includes(forceEnemyId) ? forceEnemyId : ELITE_ENEMY_IDS[0];
     } else if (forceVariant === "mothershipSwarm") {
       special = true;
       mothershipSwarm = true;
       specialEnemyId = "mothershipMini";
     } else if (forceVariant === "special") {
-      const candidates = floor.enemies.filter((id) => id !== "sentry");
-      if (candidates.length > 0) {
+      // A specific enemy the test menu asked for, verified against the floor's own pool
+      // so a stray id from an earlier floor can't silently spawn nothing.
+      if (forceEnemyId && floor.enemies.includes(forceEnemyId)) {
         special = true;
-        specialEnemyId = rng.pick(candidates);
+        specialEnemyId = forceEnemyId;
+      } else {
+        const candidates = floor.enemies.filter((id) => id !== "sentry");
+        if (candidates.length > 0) {
+          special = true;
+          specialEnemyId = rng.pick(candidates);
+        }
       }
     }
   } else {
     rescue = type === "combat" && !isOpeningRoom && rng.chance(RESCUE_CHANCE);
-    if (!rescue && type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)) {
+    if (!rescue && type === "combat" && !isOpeningRoom && rng.chance(SURVIVAL_CHANCE)) {
+      survival = true;
+    }
+    if (!rescue && !survival && type === "combat" && !isOpeningRoom && rng.chance(MINEFIELD_CHANCE)) {
+      minefield = true;
+    }
+    if (
+      !rescue && !survival && !minefield &&
+      type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)
+    ) {
       const candidates = floor.enemies.filter((id) => id !== "sentry");
       if (candidates.length > 0) {
         special = true;
@@ -226,8 +287,14 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
 
   // An élite room no longer piles on an extra wave on top of its bigger ones — the tripled
   // per-wave headcount below is already the entire point of the difficulty spike. A mothership
-  // swarm room is the mothership trio and nothing else, so it skips the wave pool entirely.
-  const waveCount = type === "boss" || mothershipSwarm ? 0 : rng.int(floor.waves[0], floor.waves[1]);
+  // swarm room skips the wave pool entirely — a minefield room keeps the normal wave pool, the
+  // mines are just laid over it.
+  const waveCount =
+    type === "boss" || mothershipSwarm
+      ? 0
+      : survival
+        ? SURVIVAL_WAVE_COUNT
+        : rng.int(floor.waves[0], floor.waves[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
@@ -243,10 +310,16 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
     /** @type {'fighting'|'cleared'} */
     state:
       type === "combat" || type === "elite" || type === "boss" ? "fighting" : "cleared",
+    survival,
+    survivalTimer: SURVIVAL_DURATION,
+    minefield,
+    /** @type {{x:number,y:number,radius:number}[]} */
+    mines: minefield ? buildMinefield(rng) : [],
     waveCount,
     waveIndex: 0,
     /** Enemies spawned by the current wave, used to decide when the next one starts. */
     waveSize: 0,
+    waveScale,
     /** @type {PendingSpawn[]} */
     pending: [],
     /** Seconds before the first wave, so the player can read the room. */
@@ -264,6 +337,8 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
     specialEnemyId,
     /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Motherships not yet arrived. */
     mothershipSpawns: [],
+    /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Élites not yet arrived. */
+    eliteSpawns: [],
     /** The soundtrack this room plays, and the tempo everything in it is timed against. */
     track: pickRoomTrack(floor, roomIndex, type, rng),
     /**
@@ -298,6 +373,17 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
       y: arena.top + 38,
       timer: MOTHERSHIP_SPAWN_DELAY,
     });
+    // Floor 3 and up only — an ungeared floor-1/2 player has nothing to answer a coordinated
+    // threat like these with yet. Dropped in from the side rather than stacked on the
+    // mothership's own top-centre arrival.
+    if (floor.index >= 3) {
+      room.eliteSpawns.push({
+        enemyId: rng.pick(ELITE_ENEMY_IDS),
+        x: rng.chance(0.5) ? arena.left + SPAWN_INSET : arena.right - SPAWN_INSET,
+        y: arena.top + arena.height * 0.4,
+        timer: ELITE_SPAWN_DELAY,
+      });
+    }
   } else if (mothershipSwarm) {
     // Three, spread evenly across the top so they don't spawn stacked on each other.
     const fractions = [0.25, 0.5, 0.75];
@@ -321,7 +407,32 @@ export function createRoom(floor, roomIndex, type, rng, forceVariant = "") {
     });
   }
 
+  if (eliteTestId) {
+    spawnEnemy(eliteTestId, arena.left + arena.width * 0.5, arena.top + 60, floor.healthScale);
+  }
+
   return room;
+}
+
+/**
+ * Lays out a static minefield: a ring of mines with a guaranteed-clear lane straight up the
+ * middle, so the room is always solvable without memorising a layout.
+ * @param {import('../core/rng.js').Rng} rng
+ * @returns {{x:number, y:number, radius:number}[]}
+ */
+function buildMinefield(rng) {
+  const mines = [];
+  const laneHalfWidth = 70;
+  let attempts = 0;
+  while (mines.length < MINEFIELD_MINE_COUNT && attempts < MINEFIELD_MINE_COUNT * 6) {
+    attempts++;
+    const x = arena.left + arena.width * rng.next();
+    const y = arena.top + arena.height * (0.15 + 0.7 * rng.next());
+    // Keep the central lane clear so the exit is always reachable in a straight line.
+    if (Math.abs(x - (arena.left + arena.width * 0.5)) < laneHalfWidth) continue;
+    mines.push({ x, y, radius: MINEFIELD_MINE_RADIUS });
+  }
+  return mines;
 }
 
 /** @typedef {ReturnType<typeof createRoom>} Room */
@@ -346,6 +457,15 @@ export function updateRoom(room, rng, dt) {
     room.mothershipSpawns.splice(i, 1);
   }
 
+  // Same idea, same independent clock, for an élite room's named threat.
+  for (let i = room.eliteSpawns.length - 1; i >= 0; i--) {
+    const spawn = room.eliteSpawns[i];
+    spawn.timer -= dt;
+    if (spawn.timer > 0) continue;
+    spawnEnemy(spawn.enemyId, spawn.x, spawn.y, room.floor.healthScale);
+    room.eliteSpawns.splice(i, 1);
+  }
+
   // A boss room is cleared when the boss dies, whatever else is on screen.
   if (room.boss) {
     if (room.boss.dead) {
@@ -353,6 +473,17 @@ export function updateRoom(room, rng, dt) {
       clearRoom(room);
     }
     return;
+  }
+
+  // Survival: the clock, not the wave pool, decides when this room is over — clearing the
+  // instant it hits zero, whatever is still on screen. waveCount is set high enough (see
+  // createRoom) that it never runs out on its own first.
+  if (room.survival) {
+    room.survivalTimer -= dt;
+    if (room.survivalTimer <= 0) {
+      clearRoom(room);
+      return;
+    }
   }
 
   // The élite alarm holds the whole wave scheduler back while it plays, so the player gets a
@@ -451,14 +582,15 @@ function waveSize(room) {
   // The whole game doubled its enemy counts across the board — the previous version was
   // reading as too easy even after earlier difficulty passes.
   if (floor.index === 1 && room.roomIndex === 0) {
-    return Math.min(12, (2 + room.waveIndex) * 2);
+    return Math.round(Math.min(12, (2 + room.waveIndex) * 2) * room.waveScale);
   }
   const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
   // Élite keeps its own already-tuned "200% more than a normal wave" multiplier applied to
   // the *undoubled* base — stacking the general x2 on top of that as well would compound to
   // 6x instead of the intended 3x, which is what blew a single élite room's total headcount
   // out past what the room's alarm-then-fight structure can actually clear in time.
-  return room.type === "elite" ? Math.min(60, base * 3) : Math.min(40, base * 2);
+  const capped = room.type === "elite" ? Math.min(60, base * 3) : Math.min(40, base * 2);
+  return Math.round(capped * room.waveScale);
 }
 
 /**

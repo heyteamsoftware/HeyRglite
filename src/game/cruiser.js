@@ -58,6 +58,19 @@ export function createCruiser(x, y) {
 }
 
 /**
+ * Calls the cruiser into the current room, from the rare orb an asteroid can drop — the same
+ * ship the "Rescata al crucero" room spawns scripted, just summoned on demand instead. A
+ * no-op if the room already has one (a rescue room's own cruiser, or a second orb collected
+ * before the first cruiser left): there is only ever one slot for it per room.
+ * @param {import('./run.js').Run} run
+ */
+export function triggerCruiserSupport(run) {
+  const room = run.room;
+  if (!room || room.cruiser?.alive) return;
+  room.cruiser = createCruiser(run.player.x, run.player.y - 90);
+}
+
+/**
  * Advances the cruiser: each turret fires independently at whatever is nearest to it, and it
  * takes damage from enemy shots and enemy bodies that touch it.
  * @param {import('./run.js').Run} run

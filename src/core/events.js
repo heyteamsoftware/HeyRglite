@@ -76,6 +76,8 @@ export const EVENTS = {
   CRUISER_DEATH: "onCruiserDeath",
   /** The blue orb an asteroid rarely drops has been collected — calls in the ally squad. */
   ALLY_CALL: "onAllyCall",
+  /** The rare violet orb an asteroid can drop has been collected — calls in the cruiser. */
+  CRUISER_CALL: "onCruiserCall",
   /** The ally squad has flown in and stopped, about to speak and then bomb. */
   ALLY_SQUAD_ARRIVE: "onAllySquadArrive",
   /** The ally squad's bombing run — the moment to clear the screen. */
@@ -115,4 +117,6 @@ export const EVENTS = {
   BLINK: "onBlink",
   /** Banked damage was released as a single detonation. */
   OVERLOAD_RELEASE: "onOverloadRelease",
+  /** A minefield room's static mine went off under the player. */
+  MINE_DETONATE: "onMineDetonate",
 };

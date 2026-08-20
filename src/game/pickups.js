@@ -44,7 +44,7 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'bossOrb'
+ * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' | 'bossOrb'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -159,6 +159,8 @@ function collect(run, p) {
     emit(EVENTS.ABILITY_ORB, {});
   } else if (p.kind === "allyCall") {
     emit(EVENTS.ALLY_CALL, {});
+  } else if (p.kind === "cruiserCall") {
+    emit(EVENTS.CRUISER_CALL, {});
   } else if (p.kind === "bossOrb") {
     emit(EVENTS.BOSS_ORB, {});
   }

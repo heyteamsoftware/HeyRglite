@@ -25,6 +25,15 @@
 
         </activity>
 
+        <!-- Play Games Services: read at launch to identify the game to Google's sign-in and
+             leaderboard APIs. The project number itself, not a secret. -->
+        <meta-data
+            android:name="com.google.android.gms.games.APP_ID"
+            android:value="@string/game_services_project_id" />
+        <meta-data
+            android:name="com.google.android.gms.version"
+            android:value="@integer/google_play_services_version" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -34,10 +43,28 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- The jukebox's real playback: runs as a foreground service so a track kicked off
+             from the menu keeps playing (and stays controllable from the system notification
+             and lock screen) once the app is backgrounded or the screen locks. -->
+        <service
+            android:name=".MusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Android 13+ requires this to be requested at runtime before a notification (including
+         the media one) can actually show — see MusicPlayerPlugin's permission check. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for saving jukebox downloads on Android 9 and below — MediaStore (Android 10+)
+         needs no permission at all for an app-scoped Downloads insert. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 </manifest>

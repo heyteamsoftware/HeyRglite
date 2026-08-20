@@ -424,7 +424,7 @@ function hazardHitsPlayer(hazard, player) {
  * @param {object} spec
  */
 export function addHazard(boss, spec) {
-  boss.hazards.push({
+  const hazard = {
     shape: "circle",
     x: 0,
     y: 0,
@@ -436,8 +436,14 @@ export function addHazard(boss, spec) {
     damage: 12,
     active: false,
     color: "#ff4d6d",
+    warnMax: 0,
     ...spec,
-  });
+  };
+  // Captured once, after spec is applied, so the floor glow (see drawFloorGrid) can ramp its
+  // brightness against how much of the telegraph is actually left rather than an assumed
+  // constant — a boss whose warn time varies by phase still gets an accurate build-up.
+  hazard.warnMax = hazard.warn;
+  boss.hazards.push(hazard);
 }
 
 /** Fires one enemy bullet from the boss. */

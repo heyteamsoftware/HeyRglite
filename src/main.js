@@ -9,6 +9,7 @@ import { createViewport, viewport, resize as resizeViewport } from "./core/viewp
 import { createLoop } from "./core/loop.js";
 import { bindInput, release, onTap } from "./core/input.js";
 import { loadSave, saveGame, flushSave, resetSaveData } from "./core/storage.js";
+import { signInSilently, submitScore, showLeaderboard, getPlayerName } from "./core/playgames.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
@@ -38,6 +39,7 @@ import {
   playVoice,
   BOSS_VOICE_VOLUME,
   setMothershipPresence,
+  setRoomReverb,
 } from "./core/audio.js";
 import { enemies } from "./game/enemies.js";
 import { MUSIC } from "./data/balance.js";
@@ -94,6 +96,10 @@ let run = null;
  * resume).
  * @type {import('./game/run.js').Run|null} */
 let pausedRun = null;
+/** The signed-in Play Games player's display name, for the menu's "Login: X" indicator.
+ * Null until (if ever) signInSilently() succeeds and this resolves.
+ * @type {string|null} */
+let playerName = null;
 /** A free-running clock for the menu's own animated backdrop — ticks whenever a run isn't. */
 let menuTime = 0;
 /**
@@ -129,6 +135,15 @@ async function boot() {
 
   save = await loadSave();
   applySettings();
+  // Fire-and-forget: never awaited, never blocks boot. Succeeds quietly on a device already
+  // signed into Play Games, does nothing otherwise — there is no explicit login button. Once
+  // it resolves, re-render the menu (if that's still what's on screen) so the "Login: X"
+  // indicator appears without the player having to do anything.
+  signInSilently().then(async (ok) => {
+    if (!ok) return;
+    playerName = await getPlayerName();
+    if (mode === "menu") enterMenu();
+  });
 
   // Browsers and the Android WebView both refuse to start audio before a gesture, so the
   // context is created on the player's very first touch and never before.
@@ -233,10 +248,12 @@ function enterMenu() {
   // The floor/boss jump and the "PROBAR PANTALLAS" screen are pulled out of the menu itself,
   // by request — `buildTestScreen()` and the floor-picker UI in screens.js are left in place
   // rather than deleted, since they still work fine and cost nothing sitting unused; this is
-  // only about what the menu offers, not the debug APK's own capabilities.
+  // only about what the menu offers, not the debug APK's own capabilities. `onTestScreens` is
+  // simply omitted below — showMenuScreen()'s own `if (actions.onTestScreens)` check is what
+  // keeps the button off the menu.
 
   showMenuScreen(
-    { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins },
+    { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins, playerName },
     {
       // Wrapped rather than passed directly: button() hands the click event through as the
       // first argument, which startRun() would otherwise misread as its options object.
@@ -282,14 +299,22 @@ function enterMenu() {
         }
         startRun();
       },
-      onTutorial: () => startRun({ tutorial: true }),
       onLab: () => openPanel(buildLabScreen),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
-      onJukebox: () =>
-        showBuiltScreen(buildJukeboxScreen({ onBack: enterMenu })),
+      // The menu's own track has to get out of the way — the jukebox plays through a
+      // completely separate native player now, so the two would otherwise overlap. Leaving
+      // the jukebox needs no explicit resume: enterMenu() already re-applies the menu track
+      // itself on every return trip.
+      onJukebox: () => {
+        pauseTrack();
+        showBuiltScreen(buildJukeboxScreen({ onBack: enterMenu }));
+      },
       onSettings: () => openPanel(buildSettingsScreen),
+      // Opens Google's own leaderboard overlay — no in-app screen to build or maintain. A
+      // silent no-op on a device with no Play Games account, or in a browser during dev.
+      onLeaderboard: () => showLeaderboard(),
     },
   );
 }
@@ -358,6 +383,12 @@ function announceRoom(room, time) {
   } else if (room.rescue) {
     clip = "audio/vo/proteger_aliados.mp3";
     triggerAnnounceText("RESCATA AL CRUCERO", time);
+  } else if (room.survival) {
+    clip = "audio/vo/survival_zone.mp3";
+    triggerAnnounceText("SUPERVIVENCIA", time);
+  } else if (room.minefield) {
+    clip = "audio/vo/mined_zone.mp3";
+    triggerAnnounceText("CAMPO MINADO", time);
   } else if (room.special) {
     clip = "audio/vo/special_combat.mp3";
     triggerAnnounceText("COMBATE ESPECIAL", time);
@@ -420,13 +451,15 @@ function applySettings() {
 
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
- *   startFloor?: number, startAtBoss?: boolean, grantRandomAbilities?: number }} [options]
+ *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
+ *   grantRandomAbilities?: number }} [options]
  */
 function startRun(options = {}) {
   const {
     tutorial = false,
     forceRoomType = "",
     forceRoomVariant = "",
+    forceEnemyId = "",
     startFloor = testFloor,
     startAtBoss = testBossMode,
     // Any run that opens straight onto a boss hands out a build first: base stats against a
@@ -454,6 +487,7 @@ function startRun(options = {}) {
     startFloor,
     startAtBoss,
     forceRoomVariant,
+    forceEnemyId,
   );
   if (tutorial) enterTutorial(run);
   if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
@@ -476,6 +510,11 @@ function startRun(options = {}) {
   });
   on(EVENTS.ENTER_ROOM, ({ room }) => {
     roomSilenced = false;
+    setRoomReverb(room.type);
+    // A beat of dead air right as the boss room opens, before its track picks up — the tempo
+    // jump the boss track already announces lands harder out of real silence than cutting
+    // straight over from whatever the elite room was playing.
+    if (room.type === "boss") musicSilenceTimer = Math.max(musicSilenceTimer, BOSS_ENTRANCE_SILENCE);
     // The tutorial keeps its own calm menu track going; the fight announcer would fight it.
     if (run && !run.tutorial) announceRoom(room, run.time);
   });
@@ -487,6 +526,7 @@ function startRun(options = {}) {
   // existed to hear it — so room 1-1 (or the tutorial's own room) gets its announcement here,
   // explicitly, the one time the event itself arrives too early to catch.
   if (!run.tutorial) announceRoom(run.room, run.time);
+  setRoomReverb(run.room?.type);
 
   save.stats.runs++;
   saveGame(save);
@@ -592,10 +632,11 @@ function onDeath(payload) {
   unlockClasses(run.floorIndex, Boolean(payload?.won));
   saveGame(save);
 
-  const build = run.acquired.map((entry) => {
-    const ability = ABILITIES_BY_ID.get(entry.id);
-    return entry.stacks > 1 ? `${ability?.name} x${entry.stacks}` : `${ability?.name}`;
-  });
+  // Floor reached dominates the ranking, kills break ties within the same floor, and a full
+  // win adds a flat bonus that no amount of kills on a lesser run could ever match.
+  submitScore(run.floorIndex * 1000 + run.kills * 2 + (payload?.won ? 5000 : 0));
+
+  const build = describeBuild(run).build;
 
   showDeathScreen(
     {
@@ -603,6 +644,8 @@ function onDeath(payload) {
       kills: run.kills,
       floor: run.floorIndex,
       room: run.roomIndex + 1,
+      damageDealt: run.damageDealt,
+      damageTaken: run.damageTaken,
       cores: earned,
       build,
       won: Boolean(payload?.won),
@@ -618,19 +661,41 @@ function enterPause() {
   // frozen, but you can hear it hasn't. suspendAudio()/resumeAudio() already do exactly this
   // for the app-backgrounding case, so pause reuses the same pair rather than growing its own.
   suspendAudio();
-  showPauseScreen({
-    onResume: () => {
-      clearScreen();
-      mode = "playing";
-      resumeAudio();
-      // Discard the time spent in the menu so the game does not fast-forward on resume.
-      loop.reset();
+  showPauseScreen(
+    {
+      onResume: () => {
+        clearScreen();
+        mode = "playing";
+        resumeAudio();
+        // Discard the time spent in the menu so the game does not fast-forward on resume.
+        loop.reset();
+      },
+      onQuit: () => {
+        resumeAudio();
+        enterMenu();
+      },
     },
-    onQuit: () => {
-      resumeAudio();
-      enterMenu();
+    run && !run.tutorial ? describeBuild(run) : undefined,
+  );
+}
+
+/** The current build, in the same shape the death screen and pause screen both show it. */
+function describeBuild(run) {
+  const s = run.player.stats;
+  return {
+    build: run.acquired.map((entry) => {
+      const ability = ABILITIES_BY_ID.get(entry.id);
+      return entry.stacks > 1 ? `${ability?.name} x${entry.stacks}` : `${ability?.name}`;
+    }),
+    stats: {
+      damage: s.damage,
+      fireRate: s.fireRate,
+      speed: s.speed,
+      maxHealth: s.maxHealth,
+      armor: s.armor,
+      critChance: s.critChance,
     },
-  });
+  };
 }
 
 /** Tracks the boss phase so a change can be announced exactly once. */
@@ -638,6 +703,8 @@ let lastBossPhase = 0;
 
 /** Seconds of real silence held after a floor clears, before its next track starts. */
 const FLOOR_CLEAR_SILENCE = 1.1;
+/** Seconds of real silence held the instant a boss room opens, before its track picks up. */
+const BOSS_ENTRANCE_SILENCE = 0.6;
 /** Counts down from FLOOR_CLEAR_SILENCE; music stays off while this is positive. */
 let musicSilenceTimer = 0;
 /** True from a room's last kill until the player walks into the next room. Music stays off. */

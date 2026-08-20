@@ -183,6 +183,51 @@ function drawEngineFlame(ctx, player, x, y, half, speed, heading) {
   ctx.globalAlpha = 0.85;
   circle(ctx, x + tailX, y + tailY, half * 0.24 * flicker, "#ffffff");
   ctx.restore();
+
+  drawSideThrusters(ctx, player, x, y, half, heading, flicker);
+}
+
+/**
+ * Two small lateral jets, either side of the hull just behind the cockpit — fire only the one
+ * opposing whatever sideways slide the ship actually has right now, the same way a real
+ * manoeuvring thruster corrects a drift rather than burning symmetrically all the time. Reads
+ * as the ship actively fighting a hard turn instead of just sliding through it.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/player.js').Player} player
+ * @param {number} x @param {number} y @param {number} half @param {number} heading
+ * @param {number} flicker
+ */
+function drawSideThrusters(ctx, player, x, y, half, heading, flicker) {
+  const dirX = -Math.sin(heading);
+  const dirY = Math.cos(heading);
+  // The component of velocity perpendicular to where the nose is pointing — how hard the hull
+  // is sliding sideways through its own turn, independent of forward speed.
+  const rightX = dirY;
+  const rightY = -dirX;
+  const lateral = player.velocityX * rightX + player.velocityY * rightY;
+
+  const THRESHOLD = 70;
+  if (Math.abs(lateral) < THRESHOLD) return;
+  const strength = Math.min(1, (Math.abs(lateral) - THRESHOLD) / 220);
+
+  // The jet fires from the side the ship is sliding *toward* — it is pushing back against
+  // the slide — which puts it on the trailing edge of the turn, opposite the lean.
+  const side = Math.sign(lateral);
+  const jetX = x + rightX * half * side * 0.95 - dirX * half * 0.3;
+  const jetY = y + rightY * half * side * 0.95 - dirY * half * 0.3;
+  const length = half * (0.5 + strength * 1.1) * flicker;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  ctx.strokeStyle = COLORS.ally;
+  ctx.globalAlpha = 0.55 * strength;
+  ctx.lineWidth = half * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(jetX, jetY);
+  ctx.lineTo(jetX + rightX * side * length, jetY + rightY * side * length);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**

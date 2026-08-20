@@ -83,9 +83,10 @@ export function showLanguageScreen(onPick) {
 
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
- * @param {{cores:number, bestFloor:number, wins:number}} progress
- * @param {{ onPlay: () => void, onTutorial: () => void, onLab: () => void,
+ * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null}} progress
+ * @param {{ onPlay: () => void, onLab: () => void,
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
+ *   onLeaderboard: () => void,
  *   onTestScreens?: () => void }} actions dev builds only: onTestScreens is absent in a
  *   production build, and its button is left out entirely rather than shown disabled
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
@@ -137,15 +138,24 @@ export function showMenuScreen(progress, actions, testTools) {
   if (testTools) screen.append(floorPicker(testTools));
 
   screen.append(
-    button(t("tutorial"), actions.onTutorial),
     button(t("lab"), actions.onLab),
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
     button(t("jukebox"), actions.onJukebox),
+    button(t("leaderboard"), actions.onLeaderboard),
     button(t("settings"), actions.onSettings),
   );
   if (actions.onTestScreens) screen.append(button(t("testScreens"), actions.onTestScreens));
   screen.append(versionTag());
+  // Absent entirely (not a "not signed in" placeholder) until Play Games sign-in actually
+  // resolves — most of the time that is near-instant, but showing nothing in the meantime
+  // beats showing something that reads as broken.
+  if (progress.playerName) {
+    const login = document.createElement("p");
+    login.className = "version-tag";
+    login.textContent = `${t("login")}: ${progress.playerName}`;
+    screen.append(login);
+  }
   present(screen);
 }
 
@@ -206,15 +216,34 @@ export function showBuiltScreen(screen) {
 /**
  * @param {{ onResume: () => void, onQuit: () => void }} actions
  */
-export function showPauseScreen(actions) {
+/**
+ * @param {{ onResume: () => void, onQuit: () => void }} actions
+ * @param {{ build: string[], stats: {damage:number, fireRate:number, speed:number,
+ *   maxHealth:number, armor:number, critChance:number} }} [state] absent for the tutorial,
+ *   which has nothing worth summarising yet.
+ */
+export function showPauseScreen(actions, state) {
   const screen = document.createElement("div");
   screen.className = "screen";
 
   const title = document.createElement("h1");
   title.textContent = t("paused");
+  screen.append(title);
+
+  if (state) {
+    const s = state.stats;
+    const stats = document.createElement("p");
+    stats.className = "row-desc";
+    stats.style.whiteSpace = "pre-line";
+    stats.textContent =
+      `${t("statDamage")}: ${s.damage.toFixed(1)}  ${t("statFireRate")}: ${s.fireRate.toFixed(1)}/s\n` +
+      `${t("statSpeed")}: ${Math.round(s.speed)}  ${t("statHealth")}: ${Math.round(s.maxHealth)}\n` +
+      `${t("statArmor")}: ${Math.round(s.armor * 100)}%  ${t("statCrit")}: ${Math.round(s.critChance * 100)}%`;
+    screen.append(stats);
+    if (state.build.length > 0) screen.append(buildList(state.build));
+  }
 
   screen.append(
-    title,
     button(t("resume"), actions.onResume),
     button(t("quitToMenu"), actions.onQuit),
   );
@@ -281,8 +310,8 @@ function guard(action) {
 /**
  * Death screen. Shows what the player achieved before offering the retry: the run has to be
  * legible as a story, not just a failure.
- * @param {{ time:number, kills:number, floor:number, room:number, cores:number,
- *   build:string[], won:boolean }} summary
+ * @param {{ time:number, kills:number, floor:number, room:number, damageDealt:number,
+ *   damageTaken:number, cores:number, build:string[], won:boolean }} summary
  * @param {{ onRetry: () => void, onMenu: () => void }} actions
  */
 export function showDeathScreen(summary, actions) {
@@ -300,6 +329,8 @@ export function showDeathScreen(summary, actions) {
     `${t("reached")}: ${summary.floor}-${summary.room}\n` +
     `${t("survived")}: ${minutes}:${String(seconds).padStart(2, "0")}\n` +
     `${t("kills")}: ${summary.kills}\n` +
+    `${t("damageDealt")}: ${Math.round(summary.damageDealt)}\n` +
+    `${t("damageTaken")}: ${Math.round(summary.damageTaken)}\n` +
     `${t("coresEarned")}: +${summary.cores}`;
   stats.style.whiteSpace = "pre-line";
 

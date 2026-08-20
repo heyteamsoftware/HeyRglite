@@ -9,7 +9,18 @@ import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS } from "../data/balance.js";
-import { playJukeboxTrack, stopJukebox, setJukeboxEndedHandler } from "../core/audio.js";
+import { ENEMIES } from "../data/enemies.js";
+import { FLOORS } from "../data/floors.js";
+import {
+  playTrack,
+  pauseTrack,
+  resumeTrack,
+  nextTrack,
+  previousTrack,
+  getPlayerState,
+  onPlayerStateChange,
+  downloadTrack as nativeDownloadTrack,
+} from "../core/musicplayer.js";
 
 /**
  * @param {string} label
@@ -131,13 +142,27 @@ const TEST_ROOMS = [
   { forceRoomType: "combat", forceRoomVariant: "special", textKey: "testSpecial" },
   { forceRoomType: "combat", forceRoomVariant: "rescue", textKey: "testRescue" },
   { forceRoomType: "combat", forceRoomVariant: "mothershipSwarm", textKey: "testSwarm" },
+  { forceRoomType: "combat", forceRoomVariant: "survival", textKey: "testSurvival" },
+  { forceRoomType: "combat", forceRoomVariant: "minefield", textKey: "testMinefield" },
+];
+
+/** The six new élite archetypes (src/game/room.js's ELITE_ENEMY_IDS) — kept as a small local
+ * copy so this screens module stays data-only rather than importing the game engine. */
+const ELITE_TEST_IDS = [
+  "duoElite",
+  "summonerElite",
+  "regenElite",
+  "coreElite",
+  "fragmenterElite",
+  "temporalElite",
 ];
 
 /**
  * The test menu: one tap to reach any room type/variant or any boss directly, with a build
  * already handed out so the room is actually worth looking at instead of a fresh, empty kit.
- * @param {{ onStartRoom: (forceRoomType: string, forceRoomVariant: string, floor: number) => void,
- *   onStartBoss: (floor: number) => void, onBack: () => void }} actions
+ * @param {{ onStartRoom: (forceRoomType: string, forceRoomVariant: string, floor: number,
+ *   forceEnemyId?: string) => void, onStartBoss: (floor: number) => void,
+ *   onBack: () => void }} actions
  */
 export function buildTestScreen(actions) {
   const { screen, body } = shell(t("testScreens"), actions.onBack);
@@ -161,11 +186,62 @@ export function buildTestScreen(actions) {
       floorButtons.forEach((b, i) => {
         b.className = i + 1 === selectedFloor ? "btn btn-small btn-active" : "btn btn-small";
       });
+      renderEnemyButtons();
     }, floor === selectedFloor ? "btn btn-small btn-active" : "btn btn-small");
     floorButtons.push(el);
     floorRow.append(el);
   }
   body.append(floorRow);
+
+  // A themed combat room (reusing the same "special" mechanic a real run occasionally rolls
+  // on its own) pinned to one exact enemy id, instead of leaving it to chance — the list is
+  // rebuilt whenever the floor selection changes, since not every enemy is in every floor's
+  // own pool.
+  const enemiesHeading = document.createElement("p");
+  enemiesHeading.className = "row-desc";
+  enemiesHeading.textContent = t("testEnemiesHeading");
+  body.append(enemiesHeading);
+
+  const enemiesRow = document.createElement("div");
+  enemiesRow.className = "floor-picker-row";
+  body.append(enemiesRow);
+
+  function renderEnemyButtons() {
+    enemiesRow.replaceChildren();
+    const pool = FLOORS[selectedFloor - 1]?.enemies ?? [];
+    for (const enemy of ENEMIES) {
+      if (!pool.includes(enemy.id)) continue;
+      enemiesRow.append(
+        button(
+          enemy.id,
+          () => actions.onStartRoom("combat", "special", selectedFloor, enemy.id),
+          "btn btn-small",
+        ),
+      );
+    }
+  }
+  renderEnemyButtons();
+
+  // The six new élite archetypes never appear in a floor's own enemy pool — they only ever
+  // arrive via a forced "eliteTest" room — so they get their own fixed row instead of joining
+  // the floor-filtered list above.
+  const elitesHeading = document.createElement("p");
+  elitesHeading.className = "row-desc";
+  elitesHeading.textContent = t("testElitesHeading");
+  body.append(elitesHeading);
+
+  const elitesRow = document.createElement("div");
+  elitesRow.className = "floor-picker-row";
+  for (const eliteId of ELITE_TEST_IDS) {
+    elitesRow.append(
+      button(
+        eliteId,
+        () => actions.onStartRoom("combat", "eliteTest", selectedFloor, eliteId),
+        "btn btn-small",
+      ),
+    );
+  }
+  body.append(elitesRow);
 
   const roomsHeading = document.createElement("p");
   roomsHeading.className = "row-desc";
@@ -389,89 +465,77 @@ export function buildSettingsScreen(save, actions) {
 }
 
 /**
- * The soundtrack jukebox: every track in the game, named, playable on its own or as a
- * continuous playlist, and downloadable.
- *
- * Playback state (which track, playlist mode) is local to this screen's own closure rather
- * than the save file — it is a listening session, not something that should persist or
- * follow the player back into a run.
+ * The soundtrack jukebox: every track in the game, named, downloadable, and played through a
+ * real player — the native `MusicPlayerPlugin`, which keeps going with system notification
+ * and lock-screen controls even once this screen (or the app itself) is backgrounded. Leaving
+ * the screen deliberately does not stop it; that would defeat the point of putting it in the
+ * notification in the first place. Only the transport controls, or the notification's own
+ * dismiss, actually stop it.
  * @param {{ onBack: () => void }} actions
  * @returns {HTMLElement}
  */
 export function buildJukeboxScreen(actions) {
   const { screen, body } = shell(t("jukebox"), () => {
-    stopJukebox();
+    unsubscribe();
     actions.onBack();
   });
 
-  /** @type {string|null} currently playing track url, or null when stopped */
-  let playingUrl = null;
-  let playlistMode = false;
   /** @type {HTMLElement|null} */
   let nowPlayingLabel = null;
-  /** @type {Map<string, HTMLButtonElement>} */
-  const playButtons = new Map();
   /** @type {HTMLButtonElement|null} */
-  let playAllButton = null;
+  let playPauseButton = null;
+  /** @type {Map<number, HTMLElement>} */
+  const rows = new Map();
 
-  const setPlaying = (url) => {
-    playingUrl = url;
-    for (const [trackUrl, el] of playButtons) {
-      const isPlaying = trackUrl === url;
-      el.textContent = isPlaying ? "❚❚" : "▶";
-      el.classList.toggle("btn-active", isPlaying);
-    }
+  let currentIndex = -1;
+  let playing = false;
+
+  const render = () => {
+    const track = JUKEBOX_TRACKS[currentIndex];
     if (nowPlayingLabel) {
-      const track = JUKEBOX_TRACKS.find((entry) => entry.url === url);
       nowPlayingLabel.textContent = track ? `${t("jukeboxNowPlaying")}: ${track.name}` : "";
     }
-  };
-
-  const playAt = (index, loop) => {
-    const track = JUKEBOX_TRACKS[index];
-    if (!track) return;
-    playJukeboxTrack(track.url, loop);
-    setPlaying(track.url);
-  };
-
-  const stopAll = () => {
-    stopJukebox();
-    setPlaying(null);
-    playlistMode = false;
-    if (playAllButton) {
-      playAllButton.textContent = t("jukeboxPlayAll");
-      playAllButton.classList.remove("btn-active");
+    if (playPauseButton) playPauseButton.textContent = playing ? "❚❚" : "▶";
+    for (const [index, row] of rows) {
+      row.classList.toggle("btn-active", index === currentIndex);
     }
   };
 
-  // The playlist auto-advances only while it is actually the playlist playing — a single
-  // track tapped on its own always loops (see playJukeboxTrack's default), so `ended` never
-  // fires for it and this handler only ever matters in playlist mode.
-  setJukeboxEndedHandler(() => {
-    if (!playlistMode) return;
-    const currentIndex = JUKEBOX_TRACKS.findIndex((entry) => entry.url === playingUrl);
-    const nextIndex = (currentIndex + 1) % JUKEBOX_TRACKS.length;
-    // Every track but the last one in the playlist keeps `loop` off so it can hand off to
-    // the next; the last one loops back to keep the room from ever falling silent.
-    playAt(nextIndex, nextIndex !== JUKEBOX_TRACKS.length - 1);
+  // The system notification, a headset button, or the lock screen can all change playback
+  // without this screen having done anything — this is what keeps the UI honest against that.
+  const unsubscribe = onPlayerStateChange((state) => {
+    currentIndex = state.index;
+    playing = state.playing;
+    render();
   });
 
-  const playAllBtn = button(t("jukeboxPlayAll"), () => {
-    if (playlistMode) {
-      stopAll();
-      return;
-    }
-    playlistMode = true;
-    playAllBtn.textContent = t("jukeboxStop");
-    playAllBtn.classList.add("btn-active");
-    playAt(0, JUKEBOX_TRACKS.length > 1 ? false : true);
+  getPlayerState().then((state) => {
+    currentIndex = state.index;
+    playing = state.playing;
+    render();
   });
-  playAllButton = playAllBtn;
-  body.append(playAllButton);
+
+  const transport = document.createElement("div");
+  transport.className = "row";
+  const prevBtn = button("⏮", () => previousTrack(), "btn btn-small");
+  const playBtn = button("▶", () => {
+    if (playing) {
+      pauseTrack();
+    } else if (currentIndex >= 0) {
+      resumeTrack();
+    } else {
+      playTrack(JUKEBOX_TRACKS, 0);
+    }
+  }, "btn btn-small");
+  playPauseButton = playBtn;
+  const nextBtn = button("⏭", () => nextTrack(), "btn btn-small");
+  transport.append(prevBtn, playBtn, nextBtn);
+  body.append(transport);
 
   nowPlayingLabel = document.createElement("p");
   nowPlayingLabel.className = "row-desc";
   body.append(nowPlayingLabel);
+  render();
 
   const list = document.createElement("div");
   list.className = "jukebox-list";
@@ -479,26 +543,23 @@ export function buildJukeboxScreen(actions) {
   JUKEBOX_TRACKS.forEach((track, index) => {
     const row = document.createElement("div");
     row.className = "row";
+    rows.set(index, row);
 
     const name = document.createElement("span");
     name.className = "row-name";
     name.textContent = track.name;
 
-    const playBtn = button("▶", () => {
-      if (playingUrl === track.url) {
-        stopAll();
-        return;
-      }
-      playlistMode = false;
-      if (playAllButton) {
-        playAllButton.textContent = t("jukeboxPlayAll");
-        playAllButton.classList.remove("btn-active");
-      }
-      playAt(index, true);
-    }, "btn btn-small");
-    playButtons.set(track.url, playBtn);
+    const playBtn = button("▶", () => playTrack(JUKEBOX_TRACKS, index), "btn btn-small");
 
-    const downloadBtn = button("⬇", () => downloadTrack(track), "btn btn-small");
+    const downloadBtn = button("⬇", async () => {
+      downloadBtn.disabled = true;
+      const path = await downloadTrack(track);
+      downloadBtn.textContent = path ? "✓" : "✕";
+      setTimeout(() => {
+        downloadBtn.textContent = "⬇";
+        downloadBtn.disabled = false;
+      }, 1600);
+    }, "btn btn-small");
     downloadBtn.title = t("jukeboxDownload");
 
     row.append(name, playBtn, downloadBtn);
@@ -510,25 +571,14 @@ export function buildJukeboxScreen(actions) {
 }
 
 /**
- * Saves a track to the device via the browser's own download flow — a Blob and a temporary
- * `<a download>` click, no native plugin required. This relies on the Android WebView's own
- * download handling, which is standard on modern versions but worth a real-device check.
+ * Saves a track into the device's public Downloads/HeyRglite folder via the native plugin,
+ * which also raises a Toast with the path — the earlier Blob-and-`<a download>` version left
+ * the player with no idea where (or whether) the file actually went.
  * @param {{url:string, name:string}} track
+ * @returns {Promise<string|null>} the display path on success, shown by the caller as a ✓/✕
+ *   on the button.
  */
 async function downloadTrack(track) {
-  try {
-    const response = await fetch(track.url);
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = `${track.name.replace(/[^a-z0-9]+/gi, "_")}.mp3`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
-  } catch {
-    // Offline, or the WebView refused the fetch — the track simply doesn't download; nothing
-    // else in the screen depends on this succeeding.
-  }
+  const fileName = `${track.name.replace(/[^a-z0-9]+/gi, "_")}.mp3`;
+  return nativeDownloadTrack(track.url, fileName);
 }

@@ -11,10 +11,17 @@ import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
 import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
-import { clearEnemies, updateEnemies, updateDashers, resetDashers, spawnEnemy } from "./enemies.js";
+import {
+  clearEnemies,
+  updateEnemies,
+  updateDashers,
+  resetDashers,
+  spawnEnemy,
+  temporalAuraSlow,
+} from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
 import { updateAsteroids, resetAsteroids } from "./asteroids.js";
-import { updateCruiser, CRUISER_DEPART_DURATION } from "./cruiser.js";
+import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from "./cruiser.js";
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
@@ -95,6 +102,9 @@ export const BOSS_ORBIT_HOLD_TIME = 1.1;
  * @param {boolean} [startAtBoss] skip straight to startFloor's boss room
  * @param {string} [forceRoomVariant] development only: forces every combat room's sub-roll —
  *   'special' | 'rescue' | 'mothershipSwarm' — see createRoom() in room.js
+ * @param {string} [forceEnemyId] development only: pins a 'special' room's themed enemy to
+ *   this exact id instead of rolling one from the floor's own pool — see createRoom() in
+ *   room.js. Only meaningful alongside forceRoomVariant === 'special'.
  */
 export function createRun(
   seed,
@@ -104,6 +114,7 @@ export function createRun(
   startFloor = 1,
   startAtBoss = false,
   forceRoomVariant = "",
+  forceEnemyId = "",
 ) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
@@ -144,6 +155,8 @@ export function createRun(
     forceRoomType: "",
     /** Development-only combat sub-roll override — see createRoom() in room.js. */
     forceRoomVariant: "",
+    /** Development-only: pins forceRoomVariant 'special' to this exact enemy id. */
+    forceEnemyId: "",
     /** @type {import('./room.js').Room|null} */
     room: null,
     /** True while playing the one-off tutorial room — see `enterTutorial()`. */
@@ -175,6 +188,13 @@ export function createRun(
     damageDealt: 0,
     biggestHit: 0,
     shotsLanded: 0,
+    /** Health actually lost this run — after dodge/armour/shield, so it reflects what the
+     * player really felt, not the raw incoming numbers. Shown on the death screen. */
+    damageTaken: 0,
+    /** Lowest health ratio seen since the current floor started — the signal a struggling
+     * run's wave size eases off of. Reset every floor, so an early scare doesn't keep
+     * softening rooms for the rest of the run once the player has recovered. */
+    minHealthThisFloor: 1,
     rerollsLeft: 0,
     transition: 0,
     /** How long the jump in progress runs in total, so its progress can be read as 0..1. */
@@ -183,8 +203,6 @@ export function createRun(
     warpFloorJump: false,
     /** Whether the room behind the streaks has already been swapped this jump. */
     warpSwapped: false,
-    /** Seconds until the jump throws another piece of salvage past the player. */
-    warpLootTimer: 0,
     /**
      * `""` outside a jump, `"orb"` while the room-clear reward's jump is running. Only the
      * orb jump ever sets this — a door or floor jump is a single fire-and-forget arc and
@@ -315,6 +333,7 @@ export function createRun(
     offerChoice(run);
   });
   on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
+  on(EVENTS.CRUISER_CALL, () => triggerCruiserSupport(run));
 
   // Boss orbs are the whole win condition of a boss room now: shooting only drives the boss
   // through its phases, and each phase sheds one of these. Collecting the full set does not
@@ -370,6 +389,7 @@ export function createRun(
 
   run.forceRoomType = forceRoomType;
   run.forceRoomVariant = forceRoomVariant;
+  run.forceEnemyId = forceEnemyId;
   run.plan = applyForcedType(run, generateFloorPlan(rng, run.floorIndex));
   // Jumping straight to the boss for testing: every other room in the plan is simply
   // skipped, landing directly on the last slot, which is always the boss.
@@ -567,11 +587,28 @@ export function rerollChoices(run) {
 
 /** @typedef {ReturnType<typeof createRun>} Run */
 
+/**
+ * A quiet difficulty nudge for the room about to be built, from how close the current floor
+ * has already brought the player to death — never touches enemy health or damage (already
+ * tuned by the floor's own scale), only how many show up. Kept to a narrow band on purpose:
+ * this is meant to catch a run that a rough opening would otherwise doom, never to punish a
+ * good one — a healthy run always sees exactly the room the floor always had, uphill or not.
+ * @param {Run} run @returns {number}
+ */
+function waveScaleFor(run) {
+  const worst = run.minHealthThisFloor;
+  if (worst < 0.25) return 0.88;
+  if (worst < 0.5) return 0.94;
+  return 1;
+}
+
 /** Builds the room at the run's current position and places the player in it. */
 function enterRoom(run) {
   const floor = getFloor(run.floorIndex);
   const type = run.plan[run.roomIndex] ?? "combat";
-  run.room = createRoom(floor, run.roomIndex, type, run.rng, run.forceRoomVariant);
+  run.room = createRoom(
+    floor, run.roomIndex, type, run.rng, run.forceRoomVariant, waveScaleFor(run), run.forceEnemyId,
+  );
   // Orbs belong to the boss room that shed them, not to the run: they never carry over.
   run.bossOrbs = 0;
 
@@ -778,6 +815,33 @@ function stockShop(run, room) {
   }
 }
 
+/** Mine detonation damage. Punishing enough to matter, not a one-shot. */
+const MINE_DAMAGE = 18;
+/** Distance at which a mine goes off, in addition to its own radius. */
+const MINE_TRIGGER_MARGIN = 14;
+
+/**
+ * Detonates any mine the player walks into: one hit each, then it is gone for the rest of
+ * the room, so backtracking through an already-cleared lane never punishes twice.
+ * @param {Run} run
+ * @param {number} dt
+ */
+function updateMinefield(run, dt) {
+  const room = run.room;
+  if (!room) return;
+  const player = run.player;
+  for (let i = room.mines.length - 1; i >= 0; i--) {
+    const mine = room.mines[i];
+    const dx = player.x - mine.x;
+    const dy = player.y - mine.y;
+    const trigger = mine.radius + MINE_TRIGGER_MARGIN;
+    if (dx * dx + dy * dy > trigger * trigger) continue;
+    room.mines.splice(i, 1);
+    hurtPlayer(run, MINE_DAMAGE, mine.x, mine.y);
+    emit(EVENTS.MINE_DETONATE, { x: mine.x, y: mine.y });
+  }
+}
+
 /**
  * Advances the run by one fixed step.
  * @param {Run} run
@@ -809,7 +873,11 @@ export function updateRun(run, dt) {
   // is exactly why the clock can drive gameplay without breaking determinism.
   updateRhythm(dt, run.audioPosition?.());
 
+  const healthRatio = run.player.health / run.player.stats.maxHealth;
+  if (healthRatio < run.minHealthThisFloor) run.minHealthThisFloor = healthRatio;
+
   run.time += dt;
+  run.player.auraSlow = temporalAuraSlow(run.player.x, run.player.y);
   updatePlayer(run.player, dt, autoTarget(run));
 
   // The boss holds still through its own "3, 2, 1, BOSS FIGHT" intro — it does not act until
@@ -821,6 +889,10 @@ export function updateRun(run, dt) {
   }
   if (run.tutorial) updateTutorial(run, dt);
   else if (run.room) updateRoom(run.room, run.rng, dt);
+
+  // Minefield rooms carry no wave state at all — the only hazard is walking into a mine, so
+  // that check lives here rather than in updateRoom (which never runs for a "cleared" room).
+  if (run.room?.minefield) updateMinefield(run, dt);
 
   // Enemies read the player's position after it has moved this step, so they never chase
   // a stale target. Dashers are scheduled first, so a newly-picked dasher's overlay is
@@ -912,21 +984,12 @@ function updateWarp(run, dt) {
     run.player.velocityX = keepVX;
   }
 
-  // Salvage streams past on the arrival leg. Deliberately only after the swap: entering a
-  // room clears the pickup field, so anything thrown before that point would be deleted in
-  // front of the player, which is worse than never offering it.
-  if (run.warpSwapped) spawnWarpSalvage(run, dt);
-
   updatePickups(run, dt);
 
   if (run.transition <= 0) {
     run.transition = 0;
     run.warpSwapped = false;
     run.warpFloorJump = false;
-    // Whatever salvage spawnWarpSalvage() threw past the ship and the player did not catch
-    // is lost the instant the jump ends, exactly like the gold left behind in the room that
-    // was just cleared — the arrival room does not inherit anything sitting uncollected in
-    // the streaks the moment they thin out.
     clearPickups();
   }
 }
@@ -990,31 +1053,7 @@ function updateOrbWarp(run, dt) {
   // "cruise" has nothing to advance: it holds at peak indefinitely, ended only by
   // endOrbCruise() from the outside once chooseAbility() runs.
 
-  if (run.warpSwapped) spawnWarpSalvage(run, dt);
   updatePickups(run, dt);
-}
-
-/**
- * Throws a piece of salvage past the ship during the arrival leg of a jump.
- *
- * Spawned above the view and given real downward speed, so it flies past with the starfield
- * rather than sitting in space waiting — the player has to actually steer into it. A floor
- * jump is longer and rarer, so it pays better.
- * @param {Run} run @param {number} dt
- */
-function spawnWarpSalvage(run, dt) {
-  run.warpLootTimer -= dt;
-  if (run.warpLootTimer > 0) return;
-  run.warpLootTimer = run.warpFloorJump ? 0.16 : 0.22;
-
-  const x = arena.left + arena.width * run.rng.range(0.12, 0.88);
-  const piece = dropPickup("gold", x, arena.top - 20, 1, run.rng.next);
-  // Overwrite the scatter dropPickup gives it: this is meant to streak downward past the
-  // ship at jump speed, not tumble outward from where it was dropped.
-  piece.vx = run.rng.range(-30, 30);
-  piece.vy = run.rng.range(420, 620);
-  // Short-lived: it is gone by the time the jump ends, so none of it litters the new room.
-  piece.life = 2.4;
 }
 
 /**
@@ -1033,7 +1072,6 @@ function beginTransition(run) {
   run.transitionTotal = run.warpFloorJump ? FLOOR_TRANSITION_TIME : TRANSITION_TIME;
   run.transition = run.transitionTotal;
   run.warpSwapped = false;
-  run.warpLootTimer = 0;
   clearProjectiles();
   // The old room's scenery has to actually go, not just sit frozen on screen until the room
   // itself swaps at the midpoint — an asteroid, a coin still sitting there uncollected, or an
@@ -1072,7 +1110,6 @@ function beginOrbTransition(run) {
   run.transition = 0;
   run.warpFloorJump = false;
   run.warpSwapped = false;
-  run.warpLootTimer = 0;
   clearProjectiles();
   // Same reasoning as beginTransition()'s own call to this: the room being left has to
   // actually clear out the instant the ship starts gliding away, not linger through the
@@ -1138,6 +1175,7 @@ function advance(run) {
     }
     run.floorIndex++;
     run.roomIndex = 0;
+    run.minHealthThisFloor = 1;
     run.plan = applyForcedType(run, generateFloorPlan(run.rng, run.floorIndex));
     // A whole floor just ended, not just a room — the presentation layer marks that with a
     // beat of silence before the next floor's track picks up.

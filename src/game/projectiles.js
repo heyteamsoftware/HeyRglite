@@ -34,6 +34,10 @@ function createProjectile() {
     hitList: /** @type {any[]} */ ([]),
     crit: false,
     color: "#4de2ff",
+    /** Per-shot blast radius on impact, 0 for an ordinary bullet. Distinct from the player's
+     * own `explosionRadius` stat — used by sources (like the bomber-role companion) whose
+     * shots explode regardless of whether the run's build ever picked Detonación. */
+    blastRadius: 0,
   };
 }
 
@@ -59,6 +63,7 @@ function resetProjectile(p) {
   p.hitList.length = 0;
   p.crit = false;
   p.color = "#4de2ff";
+  p.blastRadius = 0;
 }
 
 export const playerShots = createPool(createProjectile, resetProjectile, 128);

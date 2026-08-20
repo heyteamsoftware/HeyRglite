@@ -468,6 +468,12 @@ const SUMMONS = [
     apply: (s, n) => { s.turrets += n; },
   }),
   ability({
+    id: "collector_drone", name: "Dron Recolector",
+    desc: "Un dron que patrulla y te trae el oro y la vida que dejes atras",
+    category: "summon", rarity: "rare", maxStacks: 2, mutation: "orbit",
+    apply: (s, n) => { s.collectors += n; },
+  }),
+  ability({
     id: "damage_aura", name: "Aura Ardiente", desc: "Dana continuamente a los enemigos cercanos",
     category: "summon", rarity: "rare", maxStacks: 4, mutation: "flame",
     apply: (s, n) => { s.auraRadius = Math.max(s.auraRadius, 52 + 10 * n); s.auraDamage += 6 * n; },

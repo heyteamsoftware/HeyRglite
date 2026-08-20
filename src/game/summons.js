@@ -11,7 +11,27 @@ import { emit, EVENTS } from "../core/events.js";
 import { enemies, findNearestEnemy, damageEnemy } from "./enemies.js";
 import { playerShots, enemyShots, fire } from "./projectiles.js";
 import { explode } from "./combat.js";
+import { pickups } from "./pickups.js";
 import { PLAYER_BASE } from "../data/balance.js";
+
+/**
+ * A boss's own exposed weak point, if one exists and sits within range — the one place on a
+ * boss that actually takes damage while any part is still alive (see damageBoss in bosses.js).
+ * Every ally source in this file checks this before falling back to the nearest ordinary
+ * enemy, so a squad doesn't spend a boss fight peppering a body that cannot be hurt.
+ * @param {import('./run.js').Run} run @param {number} x @param {number} y @param {number} range
+ * @returns {{x:number,y:number}|null}
+ */
+function bossWeakPointInRange(run, x, y, range) {
+  const boss = run.room?.boss;
+  if (!boss || boss.dead || boss.deactivated) return null;
+  const part = boss.parts?.find((p) => p.alive);
+  const aim = part ? { x: boss.x + part.ox, y: boss.y + part.oy } : { x: boss.x, y: boss.y };
+  const dx = aim.x - x;
+  const dy = aim.y - y;
+  if (dx * dx + dy * dy > range * range) return null;
+  return aim;
+}
 
 /** Fresh summon state for a run. */
 export function createSummons() {
@@ -26,11 +46,13 @@ export function createSummons() {
     interceptors: [],
     /** @type {{x:number,y:number}[]} */
     clones: [],
+    /** @type {{x:number,y:number,phase:number,cooldown:number}[]} */
+    collectors: [],
     /**
      * Wingmen that show up for part of a room and then peel off. Unlike every other summon
      * here these are NOT reconciled from the stat sheet each frame — they have a lifetime, so
      * they are created once when a room begins (see `deployCompanions`) and allowed to run out.
-     * @type {{x:number,y:number,life:number,cooldown:number,slot:number}[]}
+     * @type {{x:number,y:number,life:number,cooldown:number,slot:number,role:('interceptor'|'bomber'|'healer')}[]}
      */
     companions: [],
     auraTimer: 0,
@@ -57,6 +79,7 @@ export function syncSummons(summons, stats) {
     cooldown: 0,
   }));
   resize(summons.clones, stats.clones ?? 0, () => ({ x: 0, y: 0, cooldown: 0 }));
+  resize(summons.collectors, stats.collectors ?? 0, () => ({ x: 0, y: 0, phase: 0, cooldown: 0 }));
 
   // Orbs are re-spaced whenever their count changes, so they never bunch up on one side.
   const orbCount = summons.orbs.length;
@@ -84,6 +107,7 @@ export function updateSummons(run, dt) {
   updateTurrets(run, summons, s, dt);
   updateInterceptors(run, summons, dt);
   updateClones(run, summons, s, dt);
+  updateCollectors(run, summons, dt);
   updateCompanions(run, summons, s, dt);
   updateAura(run, summons, s, dt);
   updateTimeWarp(run, s, dt);
@@ -107,15 +131,56 @@ export function deployCompanions(summons, stats) {
       life: stats.companionTime,
       cooldown: 0,
       slot: i,
+      // Cycles through the three roles by slot, so a squad of 3+ always fields all of them
+      // rather than three of the same escort — see updateCompanions() for what each one does.
+      role: COMPANION_ROLES[i % COMPANION_ROLES.length],
     });
   }
   emit(EVENTS.COMPANION_ARRIVE, { count: summons.companions.length });
 }
 
+/** @type {('interceptor'|'bomber'|'healer')[]} */
+const COMPANION_ROLES = ["interceptor", "bomber", "healer"];
+
+/** Flat heal per tick from a healer-role companion, and how often it ticks. */
+const COMPANION_HEAL_AMOUNT = 4;
+const COMPANION_HEAL_INTERVAL = 2.2;
+/** The bomber role trades rate of fire for a small burst radius on impact. */
+const COMPANION_BOMBER_RADIUS = 46;
+
 /**
- * Wingmen: they hold a wide escort formation, fire on their own, and leave when their time
- * is up. Deliberately positioned further out than drones so the two read as different things
- * on screen even in a build carrying both.
+ * Where one escort holds station, by squad size — the shape itself changes rather than just
+ * the spacing, so a lone wingman, a pair and a full squad all read as differently organised
+ * rather than as the same line getting longer.
+ *  - 1-2: a line abreast, just behind the player's shoulders.
+ *  - 3: a wedge, one point forward and two trailing — the shape a real escort actually flies.
+ *  - 4+: a ring all the way around, since a squad that size can afford to cover every side.
+ * @param {number} slot @param {number} total @param {{x:number,y:number}} player
+ * @returns {{x:number,y:number}}
+ */
+function companionSlot(slot, total, player) {
+  if (total <= 2) {
+    const side = slot % 2 === 0 ? 1 : -1;
+    return { x: player.x + side * 58, y: player.y - 14 };
+  }
+  if (total === 3) {
+    // Slot 0 is the point, out front; the other two trail either side.
+    if (slot === 0) return { x: player.x, y: player.y - 68 };
+    const side = slot === 1 ? -1 : 1;
+    return { x: player.x + side * 56, y: player.y + 6 };
+  }
+  const angle = (slot / total) * TAU - Math.PI / 2;
+  return {
+    x: player.x + Math.cos(angle) * 72,
+    y: player.y + Math.sin(angle) * 72,
+  };
+}
+
+/**
+ * Wingmen: they hold a wide escort formation and leave when their time is up. Deliberately
+ * positioned further out than drones so the two read as different things on screen even in a
+ * build carrying both. What each one actually *does* once in position depends on its role —
+ * see deployCompanions() for how that's assigned.
  */
 function updateCompanions(run, summons, s, dt) {
   const player = run.player;
@@ -128,26 +193,56 @@ function updateCompanions(run, summons, s, dt) {
       continue;
     }
 
-    // Escort slots alternate left and right of the player and sit slightly ahead, so they
-    // never sit on top of the ship or hide it.
-    const side = mate.slot % 2 === 0 ? 1 : -1;
-    const rank = Math.floor(mate.slot / 2);
-    const targetX = player.x + side * (58 + rank * 26);
-    const targetY = player.y - 14 - rank * 20;
-    mate.x += (targetX - mate.x) * Math.min(1, dt * 4);
-    mate.y += (targetY - mate.y) * Math.min(1, dt * 4);
+    const slot = companionSlot(mate.slot, summons.companions.length, player);
+    mate.x += (slot.x - mate.x) * Math.min(1, dt * 4);
+    mate.y += (slot.y - mate.y) * Math.min(1, dt * 4);
 
     mate.cooldown -= dt;
     if (mate.cooldown > 0) continue;
 
-    const targetIndex = findNearestEnemy(mate.x, mate.y, s.range);
-    if (targetIndex < 0) continue;
+    if (mate.role === "healer") {
+      mate.cooldown = COMPANION_HEAL_INTERVAL;
+      if (player.health >= s.maxHealth) continue;
+      const healed = Math.min(COMPANION_HEAL_AMOUNT, s.maxHealth - player.health);
+      player.health += healed;
+      emit(EVENTS.HEAL, { amount: healed });
+      continue;
+    }
 
-    mate.cooldown = 1 / Math.max(0.4, s.fireRate * 0.8);
-    const target = enemies.items[targetIndex];
-    const dx = target.x - mate.x;
-    const dy = target.y - mate.y;
+    const weakPoint = bossWeakPointInRange(run, mate.x, mate.y, s.range);
+    let targetPos = weakPoint;
+    if (!targetPos) {
+      const targetIndex = findNearestEnemy(mate.x, mate.y, s.range);
+      if (targetIndex < 0) continue;
+      targetPos = enemies.items[targetIndex];
+    }
+    const dx = targetPos.x - mate.x;
+    const dy = targetPos.y - mate.y;
     const distance = Math.hypot(dx, dy) || 1;
+
+    if (mate.role === "bomber") {
+      // Slower and telegraph-free on purpose — a companion's own shot is already the
+      // player's warning, the same as any other player-sourced hazard.
+      mate.cooldown = 1 / Math.max(0.25, s.fireRate * 0.4);
+      const shot = fire(
+        playerShots,
+        mate.x,
+        mate.y,
+        (dx / distance) * s.projectileSpeed * 0.7,
+        (dy / distance) * s.projectileSpeed * 0.7,
+        s.companionDamage * 0.6,
+        s.range / (s.projectileSpeed * 0.7),
+        "#ff9d4d",
+        s.projectileSize * 1.3,
+      );
+      shot.originX = mate.x;
+      shot.originY = mate.y;
+      shot.blastRadius = COMPANION_BOMBER_RADIUS;
+      continue;
+    }
+
+    // Interceptor: the original, unchanged behaviour — quick, single-target, no frills.
+    mate.cooldown = 1 / Math.max(0.4, s.fireRate * 0.8);
     const shot = fire(
       playerShots,
       mate.x,
@@ -228,11 +323,15 @@ function updateDrones(run, summons, s, dt) {
     drone.cooldown -= dt;
     if (drone.cooldown > 0) continue;
 
-    const targetIndex = findNearestEnemy(drone.x, drone.y, s.range);
-    if (targetIndex < 0) continue;
+    const weakPoint = bossWeakPointInRange(run, drone.x, drone.y, s.range);
+    let target = weakPoint;
+    if (!target) {
+      const targetIndex = findNearestEnemy(drone.x, drone.y, s.range);
+      if (targetIndex < 0) continue;
+      target = enemies.items[targetIndex];
+    }
 
     drone.cooldown = 1 / Math.max(0.3, s.fireRate * 0.6);
-    const target = enemies.items[targetIndex];
     const dx = target.x - drone.x;
     const dy = target.y - drone.y;
     const distance = Math.hypot(dx, dy) || 1;
@@ -252,6 +351,42 @@ function updateDrones(run, summons, s, dt) {
   }
 }
 
+/** How close a collector drone has to get to a gold/heal pickup before it "finds" it. */
+const COLLECTOR_REACH = 130;
+
+/**
+ * Patrols a slow, wide loop around the player, and hands off anything it flies near — gold or
+ * a heal pickup — to the same flat-pull mechanic the room-clear sweep already uses (marking
+ * it `swept`), so a found piece streaks straight to the player rather than the drone having to
+ * carry it back itself. It never fights; its whole job is finding loot the player's own
+ * magnet range never reached.
+ */
+function updateCollectors(run, summons, dt) {
+  const player = run.player;
+  const count = summons.collectors.length;
+  for (let i = 0; i < count; i++) {
+    const drone = summons.collectors[i];
+    drone.phase += dt * 0.7;
+    const angle = (i / count) * TAU + drone.phase;
+    const targetX = player.x + Math.cos(angle) * 110;
+    const targetY = player.y + Math.sin(angle) * 110;
+    drone.x += (targetX - drone.x) * Math.min(1, dt * 2.4);
+    drone.y += (targetY - drone.y) * Math.min(1, dt * 2.4);
+
+    drone.cooldown -= dt;
+    if (drone.cooldown > 0) continue;
+    drone.cooldown = 0.25;
+
+    for (let j = 0; j < pickups.count; j++) {
+      const p = pickups.items[j];
+      if (p.swept || (p.kind !== "gold" && p.kind !== "heal")) continue;
+      const dx = p.x - drone.x;
+      const dy = p.y - drone.y;
+      if (dx * dx + dy * dy <= COLLECTOR_REACH * COLLECTOR_REACH) p.swept = true;
+    }
+  }
+}
+
 /** Turrets are planted where the player entered the room and hold that spot. */
 function updateTurrets(run, summons, s, dt) {
   for (const turret of summons.turrets) {
@@ -264,11 +399,15 @@ function updateTurrets(run, summons, s, dt) {
     turret.cooldown -= dt;
     if (turret.cooldown > 0) continue;
 
-    const targetIndex = findNearestEnemy(turret.x, turret.y, s.range * 0.8);
-    if (targetIndex < 0) continue;
+    const weakPoint = bossWeakPointInRange(run, turret.x, turret.y, s.range * 0.8);
+    let target = weakPoint;
+    if (!target) {
+      const targetIndex = findNearestEnemy(turret.x, turret.y, s.range * 0.8);
+      if (targetIndex < 0) continue;
+      target = enemies.items[targetIndex];
+    }
 
     turret.cooldown = 0.7;
-    const target = enemies.items[targetIndex];
     const dx = target.x - turret.x;
     const dy = target.y - turret.y;
     const distance = Math.hypot(dx, dy) || 1;

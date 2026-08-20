@@ -58,6 +58,8 @@ export function createPlayer() {
      */
     aimX: 0,
     aimY: -1,
+    /** Movement multiplier from a nearby temporal-distortion élite. 1 outside any aura. */
+    auraSlow: 1,
   };
 }
 
@@ -108,7 +110,7 @@ export function updatePlayer(player, dt, autoTarget = null) {
   // Star power makes the player faster as well as untouchable: the fantasy is barrelling
   // straight through a room, and that falls flat at walking pace.
   const speedBoost = player.starActive > 0 ? player.stats.starSpeed : 1;
-  const moveSpeed = player.stats.speed * speedBoost;
+  const moveSpeed = player.stats.speed * speedBoost * player.auraSlow;
 
   const targetVX = player.isStill ? 0 : dirX * moveSpeed * speedMultiplier * magnitude;
   const targetVY = player.isStill ? 0 : dirY * moveSpeed * speedMultiplier * magnitude;
@@ -193,10 +195,16 @@ export function damageMultiplier(player, target, distance, enemyCount) {
  * @param {Player} player
  * @param {number} amount
  * @param {() => number} random
- * @returns {{hit:boolean, dodged:boolean, shieldBroke:boolean, revived:boolean}}
+ * @returns {{hit:boolean, dodged:boolean, shieldBroke:boolean, revived:boolean, shielded:boolean, tookHullDamage:boolean}}
  */
 export function damagePlayer(player, amount, random = Math.random) {
-  const result = { hit: false, dodged: false, shieldBroke: false, revived: false };
+  const result = {
+    hit: false, dodged: false, shieldBroke: false, revived: false,
+    // `shielded`: any of this hit was absorbed by shield. `tookHullDamage`: any of it reached
+    // health. A single hit can be both (a shield with one point left, say) — feedback.js uses
+    // these to pick a shield-ping sound, a hull-thud sound, or both.
+    shielded: false, tookHullDamage: false,
+  };
   if (player.invulnerableFor > 0 || amount <= 0) return result;
 
   const stats = player.stats;
@@ -212,11 +220,13 @@ export function damagePlayer(player, amount, random = Math.random) {
   let incoming = amount * (1 - stats.armor);
 
   if (player.shield > 0) {
+    result.shielded = true;
     const absorbed = Math.min(player.shield, incoming);
     player.shield -= absorbed;
     incoming -= absorbed;
     if (player.shield <= 0) result.shieldBroke = true;
   }
+  if (incoming > 0) result.tookHullDamage = true;
 
   player.health = clamp(player.health - incoming, 0, stats.maxHealth);
   player.invulnerableFor = stats.invulnerability;

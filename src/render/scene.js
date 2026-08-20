@@ -127,7 +127,7 @@ export function renderScene(run, alpha, hint) {
   }
   const px = lerp(run.player.prevX, run.player.x, alpha);
   const py = lerp(run.player.prevY, run.player.y, alpha);
-  drawFloorGrid(ctx, run.time, px, py);
+  drawFloorGrid(ctx, run.time, px, py, run.room?.boss?.hazards);
   drawHitRipples(ctx);
   drawLightPass(ctx, run, alpha);
 
@@ -151,6 +151,7 @@ export function renderScene(run, alpha, hint) {
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
   if (run.room) drawPedestals(ctx, run, run.time);
+  if (run.room?.minefield) drawMines(ctx, run.room.mines, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
   drawMissiles(ctx, alpha);
@@ -475,7 +476,7 @@ const GRID_SEGMENT = 22;
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  * @param {number} playerX @param {number} playerY
  */
-function drawFloorGrid(ctx, time, playerX, playerY) {
+function drawFloorGrid(ctx, time, playerX, playerY, hazards) {
   const spacing = 40;
   ctx.save();
   ctx.beginPath();
@@ -539,6 +540,41 @@ function drawFloorGrid(ctx, time, playerX, playerY) {
     }
   }
   ctx.stroke();
+
+  // A boss telegraph bleeding up through the grid itself, not just floating over it — the
+  // dashed outline in boss_render.js is still what tells the player the exact boundary; this
+  // is what makes the floor itself look like it is reacting to the coming hit, brightening
+  // as the warning counts down to firing.
+  if (hazards) {
+    for (const hazard of hazards) {
+      if (hazard.warn <= 0) continue;
+      const progress = 1 - hazard.warn / Math.max(0.001, hazard.warnMax ?? hazard.warn);
+      const reachH = (hazard.shape === "circle" ? hazard.radius : Math.max(hazard.halfW, hazard.halfH)) + 70;
+      const peakH = (base * 3 + 0.05) * (0.4 + 0.6 * progress);
+      const glowH = ctx.createRadialGradient(hazard.x, hazard.y, 0, hazard.x, hazard.y, reachH);
+      glowH.addColorStop(0, hexToRgba(hazard.color, peakH));
+      glowH.addColorStop(0.6, hexToRgba(hazard.color, peakH * 0.4));
+      glowH.addColorStop(1, hexToRgba(hazard.color, 0));
+      ctx.strokeStyle = glowH;
+      ctx.beginPath();
+      for (let x = arena.left; x <= arena.right; x += spacing) {
+        if (Math.abs(x - hazard.x) > reachH) continue;
+        ctx.moveTo(x, Math.max(arena.top, hazard.y - reachH));
+        for (let y = Math.max(arena.top, hazard.y - reachH); y <= Math.min(arena.bottom, hazard.y + reachH); y += GRID_SEGMENT) {
+          vertex(x, y);
+        }
+      }
+      for (let y = arena.top - spacing + scroll; y <= arena.bottom; y += spacing) {
+        if (Math.abs(y - hazard.y) > reachH) continue;
+        ctx.moveTo(Math.max(arena.left, hazard.x - reachH), y);
+        for (let x = Math.max(arena.left, hazard.x - reachH); x <= Math.min(arena.right, hazard.x + reachH); x += GRID_SEGMENT) {
+          vertex(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+  }
+
   ctx.restore();
 }
 
@@ -1129,6 +1165,38 @@ const PEDESTAL_STYLE = {
  * never mistake a bullet for a coin.
  * @param {CanvasRenderingContext2D} ctx @param {number} alpha @param {number} time
  */
+/**
+ * A minefield room's static hazards: a dim red core with a slow pulsing ring, planted and
+ * motionless — the danger reads from stillness, not motion, so it never gets mistaken for a
+ * bullet or a pickup.
+ * @param {CanvasRenderingContext2D} ctx @param {{x:number,y:number,radius:number}[]} mines
+ * @param {number} time
+ */
+function drawMines(ctx, mines, time) {
+  for (let i = 0; i < mines.length; i++) {
+    const mine = mines[i];
+    const pulse = 0.5 + 0.5 * Math.sin(time * 2.4 + i * 1.7);
+    ctx.save();
+    ctx.globalAlpha = 0.35 + pulse * 0.25;
+    ctx.strokeStyle = "#ff5d3d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, mine.radius * (0.75 + pulse * 0.25), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = "#5a1a10";
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, mine.radius * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ff5d3d";
+    ctx.beginPath();
+    ctx.arc(mine.x, mine.y, mine.radius * 0.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawPickups(ctx, alpha, time) {
   const items = pickups.items;
   for (let i = 0; i < pickups.count; i++) {
@@ -1205,6 +1273,19 @@ function drawPickups(ctx, alpha, time) {
         circle(ctx, x, y + bob, 8 * pulse, COLORS.ally);
       });
       circle(ctx, x, y + bob, 3, "#eafcff");
+      continue;
+    }
+
+    if (p.kind === "cruiserCall") {
+      // Its own hue too, and bigger than the ally-squad orb — this one calls in something a
+      // whole size class larger, and it should look like it before it is even collected.
+      const pulse = 0.85 + 0.15 * Math.sin(time * 2.6);
+      ring(ctx, x, y + bob, 16 * pulse, "rgba(255, 107, 168, 0.35)", 2);
+      ring(ctx, x, y + bob, 10 * pulse, "rgba(255, 107, 168, 0.5)", 1.5);
+      withGlow(ctx, "rgba(255, 107, 168, 0.9)", 22, () => {
+        circle(ctx, x, y + bob, 9 * pulse, "#ff6ba8");
+      });
+      circle(ctx, x, y + bob, 3.5, "#fff0f6");
       continue;
     }
 
@@ -1962,6 +2043,13 @@ function drawSummons(ctx, run) {
 
   for (const drone of summons.drones) {
     polygon(ctx, drone.x, drone.y, 5, 3, "#9de8ff");
+  }
+
+  // The collector: a small ring rather than a solid shape, since it never fights — nothing
+  // about its silhouette should read as a threat the way every other summon here does.
+  for (const collector of summons.collectors) {
+    ring(ctx, collector.x, collector.y, 5, "#c8f2d8", 1.4);
+    circle(ctx, collector.x, collector.y, 1.8, "#c8f2d8");
   }
 
   for (const turret of summons.turrets) {

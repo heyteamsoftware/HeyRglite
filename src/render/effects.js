@@ -284,6 +284,57 @@ export function shatterEdges(x, y, color, size, sides, rotation = 0, inheritX = 
 }
 
 /**
+ * A static, mechanical death — a turret or sentry, welded to one spot its whole life. It does
+ * not fly apart the way a chaser does; it crumples where it stood, heavy and short-ranged,
+ * with smoke hanging over the wreck rather than a bright burst.
+ * @param {number} x @param {number} y @param {string} color @param {number} size
+ * @param {number} sides @param {number} [rotation]
+ */
+export function collapseDebris(x, y, color, size, sides, rotation = 0) {
+  const count = Math.min(sides, MAX_PARTICLES - particles.count);
+  for (let i = 0; i < count; i++) {
+    const a = rotation + ((i + 0.5) / sides) * TAU;
+    const p = particles.spawn();
+    const speed = 40 + Math.random() * 35;
+    p.x = x + Math.cos(a) * size * 0.4;
+    p.y = y + Math.sin(a) * size * 0.4;
+    p.px = p.x;
+    p.py = p.y;
+    p.vx = Math.cos(a) * speed;
+    p.vy = Math.sin(a) * speed;
+    p.maxLife = 0.7 + Math.random() * 0.3;
+    p.life = p.maxLife;
+    p.size = size * 0.55;
+    p.color = color;
+    p.kind = "shard";
+    // Heavy drag: the pieces stop almost where they land rather than skittering away, which
+    // is the whole difference between "crumpled" and "burst".
+    p.drag = 0.32;
+    p.additive = true;
+    p.rotation = a;
+    p.spin = (Math.random() - 0.5) * 3;
+  }
+  lingeringSmoke(x, y, 3, size * 0.7);
+}
+
+/**
+ * A shielded death — plating breaking apart rather than a body dissolving. Fewer, larger
+ * rectangular pieces than an ordinary shatter, plus a bright metallic ring, so a shielder's
+ * death reads as armour giving way, not flesh.
+ * @param {number} x @param {number} y @param {string} color @param {number} size
+ * @param {number} [inheritX] @param {number} [inheritY]
+ */
+export function shatterPlates(x, y, color, size, inheritX = 0, inheritY = 0) {
+  burst(x, y, 5, color, {
+    speed: 130, size: size * 0.7, life: 0.5, kind: "shard", inheritX, inheritY, drag: 0.1,
+  });
+  burst(x, y, 10, "#dfe8ef", {
+    speed: 210, size: size * 0.16, life: 0.3, kind: "streak", inheritX, inheritY,
+  });
+  shockwave(x, y, size * 1.4, "#dfe8ef");
+}
+
+/**
  * A wisp of smoke: slow, soft, long-lived, and the one particle kind drawn on ordinary alpha
  * rather than additively — smoke that glowed would read as fire.
  * @param {number} x @param {number} y

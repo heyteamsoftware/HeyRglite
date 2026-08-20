@@ -76,6 +76,32 @@ export function initAudio() {
   }
 }
 
+/** The reverb send's own resting level, before any per-room scaling below. */
+const BASE_REVERB_SEND = 0.6;
+
+/**
+ * How roomy every sound that sends to reverb feels, by the kind of room it's playing in —
+ * combat and élite stay close and dry (a fight is not the moment for the room to sound huge),
+ * a boss arena opens up a little for its scale, and the decision rooms (treasure, shop, altar)
+ * get the longest tail: nothing is chasing the player there, so the space gets to actually
+ * sound like a space.
+ * @type {Record<string, number>}
+ */
+const ROOM_REVERB_SCALE = {
+  combat: 0.6,
+  elite: 0.65,
+  boss: 0.85,
+  treasure: 1.5,
+  shop: 1.5,
+  altar: 1.6,
+};
+
+/** @param {string} [roomType] */
+export function setRoomReverb(roomType) {
+  if (!reverbSend) return;
+  reverbSend.gain.value = BASE_REVERB_SEND * (ROOM_REVERB_SCALE[roomType ?? ""] ?? 1);
+}
+
 /** @param {{sound?:boolean, music?:boolean}} settings */
 export function setAudioSettings(settings) {
   enabled = { ...enabled, ...settings };
@@ -92,18 +118,15 @@ export function setAudioSettings(settings) {
 
 /**
  * Suspends and resumes with the app lifecycle — screen off, app backgrounded, or a real run
- * being paused. Leaves the jukebox alone while it is actively playing: someone who opened the
- * soundtrack screen and hit play did so specifically to listen to it, including with the
- * screen off, and stopping that the instant the screen goes dark would make the whole feature
- * pointless.
+ * being paused. The jukebox is unaffected by either of these: it runs through the native
+ * `MusicPlayerPlugin`'s own foreground service (see core/musicplayer.js), entirely independent
+ * of this WebView audio system and its lifecycle.
  */
 export function suspendAudio() {
-  if (jukeboxActive) return;
   ctx?.suspend().catch(() => {});
   pauseTrack();
 }
 export function resumeAudio() {
-  if (jukeboxActive) return;
   ctx?.resume().catch(() => {});
   playTrack();
 }
@@ -248,6 +271,47 @@ const KILL_VARIANTS = {
 };
 
 /**
+ * Per-weapon shot timbres, read by sfx.shootFor(weapon). Grouped by the weapon's own
+ * character — rapid cannons stay punchy and short, beams hum rather than snap, heavy ordnance
+ * drops low, precision weapons ring bright and clean — the same loose, by-feel grouping
+ * KILL_VARIANTS uses for deaths, applied to the sound the player hears constantly instead of
+ * only when something dies.
+ * @type {Record<string, {type:OscillatorType, freq:number, freqTo:number, duration:number, gain:number}>}
+ */
+const SHOOT_VARIANTS = {
+  default: { type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.09 },
+  shotgun: { type: "square", freq: 500, freqTo: 200, duration: 0.06, gain: 0.1 },
+  minigun: { type: "square", freq: 700, freqTo: 400, duration: 0.03, gain: 0.06 },
+  barrage: { type: "square", freq: 550, freqTo: 250, duration: 0.05, gain: 0.09 },
+  ricochet: { type: "square", freq: 650, freqTo: 350, duration: 0.04, gain: 0.08 },
+  arsenal: { type: "square", freq: 600, freqTo: 300, duration: 0.05, gain: 0.09 },
+  sniper: { type: "triangle", freq: 1400, freqTo: 700, duration: 0.09, gain: 0.13 },
+  focus: { type: "triangle", freq: 1600, freqTo: 900, duration: 0.07, gain: 0.12 },
+  tracer: { type: "triangle", freq: 1200, freqTo: 1600, duration: 0.04, gain: 0.07 },
+  laser: { type: "sine", freq: 900, freqTo: 850, duration: 0.05, gain: 0.06 },
+  prism: { type: "sine", freq: 950, freqTo: 900, duration: 0.05, gain: 0.06 },
+  railgun: { type: "sawtooth", freq: 1800, freqTo: 200, duration: 0.14, gain: 0.16 },
+  swarm: { type: "triangle", freq: 800, freqTo: 1100, duration: 0.05, gain: 0.07 },
+  chain: { type: "square", freq: 1000, freqTo: 1400, duration: 0.04, gain: 0.08 },
+  detonator: { type: "sawtooth", freq: 400, freqTo: 150, duration: 0.08, gain: 0.11 },
+  thorns: { type: "triangle", freq: 750, freqTo: 1000, duration: 0.05, gain: 0.08 },
+  boomerang: { type: "sine", freq: 500, freqTo: 700, duration: 0.06, gain: 0.09 },
+  drones: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.06 },
+  admiral: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.06 },
+  singularity: { type: "sine", freq: 150, freqTo: 80, duration: 0.12, gain: 0.14 },
+  overlord: { type: "sine", freq: 160, freqTo: 70, duration: 0.12, gain: 0.14 },
+  chronos: { type: "sine", freq: 200, freqTo: 120, duration: 0.1, gain: 0.12 },
+  whip: { type: "sawtooth", freq: 1000, freqTo: 300, duration: 0.05, gain: 0.13 },
+  mine: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.12 },
+  minefield: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.12 },
+  bulwark: { type: "square", freq: 300, freqTo: 150, duration: 0.08, gain: 0.11 },
+  doomsday: { type: "sawtooth", freq: 280, freqTo: 100, duration: 0.1, gain: 0.13 },
+  vampire: { type: "triangle", freq: 450, freqTo: 250, duration: 0.07, gain: 0.1 },
+  fusion: { type: "sine", freq: 1600, freqTo: 400, duration: 0.16, gain: 0.18 },
+  starlord: { type: "triangle", freq: 1300, freqTo: 1700, duration: 0.06, gain: 0.11 },
+};
+
+/**
  * The game's sound vocabulary. Each entry is deliberately short: this is a game where a lot
  * happens per second, and long sounds would turn into mush.
  */
@@ -260,17 +324,43 @@ export const sfx = {
   // Raised from 0.05: at the old gain it read as barely-there under everything else once a
   // room got busy, and the player asked for it to actually be heard.
   shoot: () => tone({ type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.09 }),
+  // Weapon-specific version of the above — same role, but reads as belonging to whatever the
+  // build turned into instead of always sounding like the base gun.
+  shootFor: (/** @type {string} */ weapon) => {
+    tone(SHOOT_VARIANTS[weapon] ?? SHOOT_VARIANTS.default);
+  },
   hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.05 }),
   crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.12 }),
   // A distinct death timbre per archetype, so a busy room doesn't read as one kill sound
   // repeated forty times. Grouped loosely by the enemy's own character rather than authored
   // one at a time: small/fast things get a bright, quick tick; heavy things get a lower,
   // longer thud.
-  killFor: (/** @type {string} */ id) => {
+  // `pitch` scales the noise burst's own cutoff/sweep — the closest thing a filtered-noise
+  // death has to a note — so a kill streak can climb without changing which archetype's
+  // timbre is playing. feedback.js is what actually tracks the streak; this just applies
+  // whatever multiplier it's given.
+  killFor: (/** @type {string} */ id, /** @type {number} */ pitch = 1) => {
     const spec = KILL_VARIANTS[id] ?? KILL_VARIANTS.default;
-    noise(spec);
+    noise({ ...spec, cutoff: spec.cutoff * pitch, sweepTo: spec.sweepTo * pitch });
   },
   hurt: () => tone({ type: "sawtooth", freq: 200, freqTo: 70, duration: 0.22, gain: 0.22 }),
+  // A sub-bass "lub-dub" under low health — two short thumps, the second quieter and a beat
+  // behind the first, the same asymmetric rhythm a real heartbeat has rather than a flat
+  // metronome tick.
+  heartbeat: () => {
+    tone({ type: "sine", freq: 62, freqTo: 40, duration: 0.16, attack: 0.005, gain: 0.24 });
+    setTimeout(
+      () => tone({ type: "sine", freq: 54, freqTo: 34, duration: 0.14, attack: 0.005, gain: 0.15 }),
+      130,
+    );
+  },
+  // A hit the shield actually caught — bright and metallic, the opposite shape of hurt's dull
+  // downward sawtooth, so "that cost you nothing" is audibly distinct from "that cost you
+  // health" even in the middle of a loud fight.
+  shieldHit: () => {
+    tone({ type: "triangle", freq: 1400, freqTo: 900, duration: 0.08, gain: 0.14 });
+    noise({ duration: 0.05, gain: 0.08, cutoff: 5000, sweepTo: 2000 });
+  },
   dodge: () => tone({ type: "sine", freq: 900, freqTo: 1500, duration: 0.1, gain: 0.1 }),
   explosion: () => noise({ duration: 0.4, gain: 0.3, cutoff: 900, sweepTo: 120 }),
   // The room-clearing kill: a punchier core hit plus a real convolution-reverb tail, so the

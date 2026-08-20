@@ -34,6 +34,10 @@ const METEOR_CLEARED_HEAL = 6;
  *  Was 0.1, but with several breaks per asteroid lineage that made the orb show up too often. */
 const ALLY_CALL_CHANCE = 0.05;
 
+/** Much rarer than the ally squad's own orb — a full cruiser is a far bigger reward than a
+ *  three-ship sweep, so it needs to feel like a genuine rare find, not a common top-up. */
+const CRUISER_CALL_CHANCE = 0.012;
+
 /** Silhouettes get real variety: each asteroid rolls its own corner count and jaggedness. */
 const SHAPE_SIDES_RANGE = [6, 11];
 
@@ -217,6 +221,9 @@ function destroyAsteroid(a, rng) {
   // Any single break — root or fragment — has its own independent shot at calling the ally
   // squad in, on top of whatever heal drop it also produces.
   if (rng.chance(ALLY_CALL_CHANCE)) dropPickup("allyCall", a.x, a.y, 0, rng.next);
+  // A rarer, independent roll for the cruiser — checked separately rather than as a tier
+  // above the ally squad's own orb, so a single break can (rarely) offer both at once.
+  if (rng.chance(CRUISER_CALL_CHANCE)) dropPickup("cruiserCall", a.x, a.y, 0, rng.next);
 
   if (nextTier < TIER_RADIUS.length) {
     const baseAngle = Math.atan2(a.vy, a.vx) || rng.range(0, Math.PI * 2);
