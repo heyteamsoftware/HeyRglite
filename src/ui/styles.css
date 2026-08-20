@@ -212,6 +212,29 @@ body {
   color: var(--muted);
 }
 
+/* Chaotic abilities: an animated rainbow border instead of the usual flat rarity colour, so
+   the one card in the offer that behaves unpredictably also *looks* unpredictable before it's
+   even read. Left border only (like every other card), just cycling through hue instead of
+   sitting on one. */
+@keyframes rainbow-cycle {
+  to { filter: hue-rotate(360deg); }
+}
+
+.card-chaotic {
+  border-left-width: 5px;
+  border-image: linear-gradient(180deg, #ff3d6e, #ffb03d, #4dffa0, #4de2ff, #b24dff) 1;
+  animation: rainbow-cycle 3.5s linear infinite;
+}
+
+.card-chaotic .card-name {
+  background: linear-gradient(90deg, #ff3d6e, #ffb03d, #4dffa0, #4de2ff, #b24dff, #ff3d6e);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rainbow-cycle 3.5s linear infinite;
+}
+
 /* ---- Panels: Lab, Classes, Codex, Settings ---- */
 
 .screen.panel {

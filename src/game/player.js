@@ -60,6 +60,8 @@ export function createPlayer() {
     aimY: -1,
     /** Movement multiplier from a nearby temporal-distortion élite. 1 outside any aura. */
     auraSlow: 1,
+    /** El bufón's current speed share, 1 outside that ability. */
+    jesterSpeedMult: 1,
   };
 }
 
@@ -110,7 +112,7 @@ export function updatePlayer(player, dt, autoTarget = null) {
   // Star power makes the player faster as well as untouchable: the fantasy is barrelling
   // straight through a room, and that falls flat at walking pace.
   const speedBoost = player.starActive > 0 ? player.stats.starSpeed : 1;
-  const moveSpeed = player.stats.speed * speedBoost * player.auraSlow;
+  const moveSpeed = player.stats.speed * speedBoost * player.auraSlow * player.jesterSpeedMult;
 
   const targetVX = player.isStill ? 0 : dirX * moveSpeed * speedMultiplier * magnitude;
   const targetVY = player.isStill ? 0 : dirY * moveSpeed * speedMultiplier * magnitude;

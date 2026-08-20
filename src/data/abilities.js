@@ -26,6 +26,9 @@
  * @property {string|null} mutation  visual layer key
  * @property {(stats: any, stacks: number) => void} apply
  * @property {Record<string, (payload:any, run:any)=>void>} [hooks]
+ * @property {boolean} [chaotic]  true for the "rainbow" pool — rendered with an animated
+ *   rainbow border on the choice screen instead of its rarity colour (see card-chaotic in
+ *   styles.css), since these behave unpredictably rather than being a fixed stat bump
  */
 
 export const RARITY_WEIGHTS = { common: 60, rare: 26, epic: 11, legendary: 3 };
@@ -1506,6 +1509,102 @@ const LEGENDARY_2 = [
   }),
 ];
 
+/* ------------------------------------------------------------------ *
+ * 12. Chaotic (13) — the "rainbow" pool. Wild, unpredictable, single-level. Every one of
+ * these is checked by its own stat flag from specific engine call sites (run.js's
+ * updateChaoticAbilities()/KILL listener, combat.js's updateAutoFire()/updateConstellation())
+ * rather than folding into an ordinary numeric stat, since the whole point of each is real
+ * per-shot, per-kill or per-tick randomness that a fixed multiplier can't express.
+ * ------------------------------------------------------------------ */
+
+const CHAOTIC = [
+  ability({
+    id: "chaos_damage", name: "Caos Cuántico",
+    desc: "Cada disparo hace entre 0.3x y 3x de daño al azar",
+    category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
+    excludes: ["coinflip_damage"],
+    apply: (s) => { s.chaosDamage = true; },
+  }),
+  ability({
+    id: "soul_swap", name: "Intercambio de Almas",
+    desc: "15% de posibilidades al matar de intercambiar tu posición con un enemigo vivo",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.soulSwapChance = 0.15; },
+  }),
+  ability({
+    id: "bullet_shield", name: "Escudo de Balas Orbital",
+    desc: "Tus balas giran en círculo a tu alrededor, formando un escudo que se mueve contigo",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true, mutation: "orbit",
+    apply: (s) => {
+      s.orbs += 5;
+      s.orbDamage = Math.max(s.orbDamage, 16);
+      s.orbSpeed = (s.orbSpeed ?? 1) * 1.35;
+    },
+  }),
+  ability({
+    id: "coinflip_damage", name: "Doble o Nada",
+    desc: "Cada disparo: 50% del doble de daño, 50% de no hacer nada",
+    category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
+    excludes: ["chaos_damage"],
+    apply: (s) => { s.coinflipDamage = true; },
+  }),
+  ability({
+    id: "parasite", name: "Parásito",
+    desc: "10% de posibilidades al matar de dejar una torreta de 2s en el sitio",
+    category: "chaos", rarity: "rare", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.parasiteChance = 0.1; },
+  }),
+  ability({
+    id: "generous_curse", name: "Maldición Generosa",
+    desc: "Pierdes 1 de vida máxima por segundo, tu daño sube sin límite mientras dure",
+    category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.generousCurse = true; },
+  }),
+  ability({
+    id: "random_rebirth", name: "Renacer Aleatorio",
+    desc: "Al usar una vida extra, tu build entera se descarta y se sortea de cero",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
+    requires: ["second_wind"],
+    apply: (s) => { s.randomRebirth = true; },
+  }),
+  ability({
+    id: "multiverse_choice", name: "Multiverso",
+    desc: "Cada elección de habilidad ofrece una 4ª opción prohibida: x3.5 de daño 1 sola sala",
+    category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.multiverseChoice = true; },
+  }),
+  ability({
+    id: "jester_shuffle", name: "El Bufón",
+    desc: "Cada 15s baraja tu daño, cadencia y velocidad entre sí, sin cambiar el total",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.jesterShuffle = true; },
+  }),
+  ability({
+    id: "anger_growth", name: "El Precio de la Ira",
+    desc: "Cuanta más gente hayas matado, más grande te haces y más daño haces",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.angerGrowth = true; },
+  }),
+  ability({
+    id: "constellation", name: "Constelación",
+    desc: "Tus últimos disparos se conectan entre sí con una línea de daño continuo",
+    category: "chaos", rarity: "rare", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.constellation = true; },
+  }),
+  ability({
+    id: "eclipse_blackout", name: "Eclipse",
+    desc: "Cada 15s la pantalla se funde a negro 1s; todo lo que disparas ahí es crítico",
+    category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.eclipseBlackout = true; },
+  }),
+  ability({
+    id: "soul_collector", name: "El Coleccionista de Almas",
+    desc: "Las almas de tus víctimas orbitan a tu alrededor; la 10ª detona limpiando la sala",
+    category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
+    apply: (s) => { s.soulCollector = true; },
+  }),
+];
+
 /** @type {Ability[]} */
 export const ABILITIES = [
   ...OFFENSIVE,
@@ -1525,6 +1624,7 @@ export const ABILITIES = [
   ...DEFENSIVE_2,
   ...UTILITY_2,
   ...LEGENDARY_2,
+  ...CHAOTIC,
 ];
 
 /** @type {Map<string, Ability>} */

@@ -218,6 +218,35 @@ export function createStats() {
     // --- Weapon transform, set by legendary abilities. Only one may be active. ---
     /** '' | 'shotgun' | 'sniper' | 'minigun' | 'laser' | 'railgun' | 'swarm' | 'boomerang' | 'blackhole' */
     weapon: "",
+
+    // --- Chaotic abilities: the "rainbow" pool. Wild, unpredictable, engine-checked by flag
+    // rather than folded into an ordinary numeric stat, since each one needs real per-shot or
+    // per-event randomness rather than a fixed multiplier. See combat.js/run.js for where each
+    // flag is actually read. ---
+    /** Every shot's damage is re-rolled between 0.3x and 3x instead of being fixed. */
+    chaosDamage: false,
+    /** Chance on kill to swap the player's position with a random living enemy's. */
+    soulSwapChance: 0,
+    /** Chance on kill to spawn a short-lived turret at the kill site. */
+    parasiteChance: 0,
+    /** Every shot is either double damage or none, 50/50. */
+    coinflipDamage: false,
+    /** Lose max health every second, in exchange for unbounded damage the longer it runs. */
+    generousCurse: false,
+    /** On a revive, the entire build is discarded and re-rolled from scratch. */
+    randomRebirth: false,
+    /** The reward screen offers a 4th, off-pool option: a huge but 1-room-only buff. */
+    multiverseChoice: false,
+    /** Every 15s, damage/fire-rate/speed/crit multipliers are shuffled between each other. */
+    jesterShuffle: false,
+    /** Grows both size and damage with this run's total kill count, unbounded. */
+    angerGrowth: false,
+    /** Consecutive shots are linked by a continuous damage beam between them. */
+    constellation: false,
+    /** Every 15s the screen blacks out for ~1s; every shot fired during it is a guaranteed crit. */
+    eclipseBlackout: false,
+    /** Kills orbit the player as collected souls; the 10th detonates them all at once. */
+    soulCollector: false,
   };
 }
 
@@ -229,7 +258,7 @@ export function createStats() {
  * @param {Array<{id:string, stacks:number}>} acquired in acquisition order
  * @param {Record<string, number>} [metaLevels] permanent upgrade levels
  */
-export function recalcStats(player, acquired, metaLevels = {}, classId = "core", altarDebt = 0) {
+export function recalcStats(player, acquired, metaLevels = {}, classId = "core", altarDebt = 0, curseDebt = 0) {
   const stats = createStats();
 
   // Order is the contract: class base, then permanent upgrades, then abilities in the order
@@ -248,9 +277,9 @@ export function recalcStats(player, acquired, metaLevels = {}, classId = "core",
     }
   }
 
-  // Altar sacrifices are permanent for the run, so they are replayed here rather than
-  // subtracted from the live value.
-  stats.maxHealth -= altarDebt;
+  // Altar sacrifices and the generous-curse drain are both permanent for the run, so they are
+  // replayed here rather than subtracted from the live value.
+  stats.maxHealth = Math.max(20, stats.maxHealth - altarDebt - curseDebt);
 
   clampStats(stats);
 
@@ -370,6 +399,19 @@ function collectMutations(acquired) {
 }
 
 /**
+ * Renacer aleatorio: discards the entire build and draws the same number of abilities fresh
+ * from the pool. Used on a revive rather than on death, since a dead run has nothing left to
+ * rebuild for.
+ * @param {import('./run.js').Run} run
+ */
+export function rerollEntireBuild(run) {
+  const previousCount = run.acquired.length;
+  run.acquired = [];
+  const picks = rollChoices(run, previousCount);
+  for (const pick of picks) acquireAbility(run, pick.id);
+}
+
+/**
  * Grants an ability, wiring up any hooks it declares.
  * @param {import('./run.js').Run} run
  * @param {string} id
@@ -393,7 +435,7 @@ export function acquireAbility(run, id) {
     }
   }
 
-  recalcStats(run.player, run.acquired, run.metaLevels);
+  recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt, run.curseDebt);
 }
 
 /**
@@ -404,9 +446,11 @@ export function acquireAbility(run, id) {
  * @param {import('./run.js').Run} run
  * @param {number} [count]
  * @param {string} [minRarity] '' for any, otherwise the lowest rarity allowed
+ * @param {boolean} [allowForbidden] whether Multiverso's off-pool 4th option may be appended —
+ *   true only at an actual reward screen, never for a free gift, a shop restock or a rebuild.
  * @returns {import('../data/abilities.js').Ability[]}
  */
-export function rollChoices(run, count = run.player.stats.choiceCount, minRarity = "") {
+export function rollChoices(run, count = run.player.stats.choiceCount, minRarity = "", allowForbidden = false) {
   const owned = new Map(run.acquired.map((entry) => [entry.id, entry.stacks]));
   const RARITY_ORDER = ["common", "rare", "epic", "legendary"];
   const floorRarity = minRarity ? RARITY_ORDER.indexOf(minRarity) : -1;
@@ -433,8 +477,38 @@ export function rollChoices(run, count = run.player.stats.choiceCount, minRarity
     taken.add(choice.id);
     picks.push(choice);
   }
+
+  // Multiverso: a 4th option outside the normal pool entirely, offered alongside whatever the
+  // roll above found — never instead of one of them, since losing an ordinary pick to a very
+  // situational effect would make the ability actively punish taking it.
+  if (allowForbidden && run.player.stats.multiverseChoice) picks.push(FORBIDDEN_CHOICE);
+
   return picks;
 }
+
+/**
+ * Multiverso's forbidden pick — not a real ability, never added to `run.acquired`. Picking it
+ * is special-cased in chooseAbility(), which applies its buff directly and clears
+ * `run.forbiddenDamageMult` back to 1 the instant the room changes (see enterRoom() in run.js).
+ */
+/** @type {import('../data/abilities.js').Ability} */
+export const FORBIDDEN_CHOICE = {
+  id: "__forbidden__",
+  name: "Anomalía Prohibida",
+  desc: "x3.5 de daño hasta que cambies de sala. Muy inestable.",
+  category: "chaos",
+  rarity: "legendary",
+  chaotic: true,
+  maxStacks: 1,
+  requires: [],
+  excludes: [],
+  mutation: null,
+  // Never called: chooseAbility() special-cases this id before acquireAbility() would ever
+  // reach it. Present only so this satisfies the same Ability shape everything else does.
+  apply: () => {},
+};
+/** Multiplier the forbidden pick applies — see combat.js's updateAutoFire. */
+export const FORBIDDEN_DAMAGE_MULT = 3.5;
 
 /** @param {import('./run.js').Run} run */
 function hasWeaponTransform(run) {

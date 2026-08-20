@@ -323,7 +323,7 @@ export function createPedestals(type, rng, floorIndex) {
   if (type === "altar") {
     return [
       // A guaranteed rare-or-better, paid for in maximum health. It should hurt to take.
-      pedestal("altar", spread(0, 1), midY, { label: "ALTAR", healthCost: 15 }),
+      pedestal("altar", spread(0, 1), midY, { label: "ALTAR", healthCost: 50 }),
     ];
   }
 

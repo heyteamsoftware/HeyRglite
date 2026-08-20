@@ -22,6 +22,7 @@ import {
   drawHintLabels,
   drawStarfield,
   drawMenuBackdrop,
+  drawEclipseOverlay,
 } from "./render/scene.js";
 import { renderHud, isPauseButtonHit } from "./render/hud.js";
 import {
@@ -874,6 +875,7 @@ function render(alpha) {
     drawHintLabels(ctx, run, hint);
 
     drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
+    if (run.eclipseActive > 0) drawEclipseOverlay(ctx, run.eclipseActive);
     renderHud(run, mode === "playing");
     // Outside the shake and the HUD both — this is announcing the room, not part of the
     // fight itself.

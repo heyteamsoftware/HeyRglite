@@ -55,6 +55,13 @@ export function createSummons() {
      * @type {{x:number,y:number,life:number,cooldown:number,slot:number,role:('interceptor'|'bomber'|'healer')}[]}
      */
     companions: [],
+    /**
+     * Parásito's short-lived turrets, one dropped at each kill site the ability procs on.
+     * Pushed to directly by run.js's kill listener rather than reconciled from the stat
+     * sheet — same reasoning as `companions`, just triggered by an event instead of a room.
+     * @type {{x:number,y:number,life:number,cooldown:number}[]}
+     */
+    parasites: [],
     auraTimer: 0,
     novaTimer: 0,
     blackHoleTimer: 0,
@@ -113,6 +120,54 @@ export function updateSummons(run, dt) {
   updateTimeWarp(run, s, dt);
   updateNova(run, summons, s, dt);
   updateBlackHole(run, summons, s, dt);
+  updateParasites(run, summons, s, dt);
+}
+
+/**
+ * Parásito: a temporary turret at each kill site it procced on, firing at whatever is nearest
+ * until its short life runs out. Same fire loop as an ordinary turret, just planted rather
+ * than carried, and removed instead of replanted once its life hits zero.
+ * @param {import('./run.js').Run} run @param {Summons} summons
+ * @param {import('./abilities.js').Stats} s @param {number} dt
+ */
+function updateParasites(run, summons, s, dt) {
+  for (let i = summons.parasites.length - 1; i >= 0; i--) {
+    const p = summons.parasites[i];
+    p.life -= dt;
+    if (p.life <= 0) {
+      summons.parasites.splice(i, 1);
+      continue;
+    }
+
+    p.cooldown -= dt;
+    if (p.cooldown > 0) continue;
+
+    const weakPoint = bossWeakPointInRange(run, p.x, p.y, s.range * 0.8);
+    let target = weakPoint;
+    if (!target) {
+      const targetIndex = findNearestEnemy(p.x, p.y, s.range * 0.8);
+      if (targetIndex < 0) continue;
+      target = enemies.items[targetIndex];
+    }
+
+    p.cooldown = 0.5;
+    const dx = target.x - p.x;
+    const dy = target.y - p.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    const shot = fire(
+      playerShots,
+      p.x,
+      p.y,
+      (dx / distance) * s.projectileSpeed,
+      (dy / distance) * s.projectileSpeed,
+      s.damage * 0.5,
+      s.range / s.projectileSpeed,
+      "#ff7de8",
+      s.projectileSize,
+    );
+    shot.originX = p.x;
+    shot.originY = p.y;
+  }
 }
 
 /**

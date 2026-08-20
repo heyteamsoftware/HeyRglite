@@ -271,13 +271,13 @@ export function showChoiceScreen(options, state, actions, cruising = false) {
 
   for (const option of options) {
     const card = document.createElement("button");
-    card.className = "card";
+    card.className = option.chaotic ? "card card-chaotic" : "card";
     const accent = RARITY_COLORS[option.rarity] ?? "#b9c4d2";
-    card.style.borderColor = accent;
+    if (!option.chaotic) card.style.borderColor = accent;
 
     const name = document.createElement("span");
     name.className = "card-name";
-    name.style.color = accent;
+    if (!option.chaotic) name.style.color = accent;
     name.textContent = option.name;
 
     const desc = document.createElement("span");

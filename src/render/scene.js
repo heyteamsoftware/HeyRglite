@@ -66,6 +66,7 @@ function drawTurrets(
 }
 import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
+import { SURVIVAL_DURATION } from "../game/room.js";
 import { enemies } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
@@ -154,6 +155,7 @@ export function renderScene(run, alpha, hint) {
   if (run.room?.minefield) drawMines(ctx, run.room.mines, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
+  if (run.player.stats.constellation) drawConstellation(ctx, run.time);
   drawMissiles(ctx, alpha);
   drawArsenal(ctx, run, alpha);
   drawAsteroids(ctx);
@@ -196,6 +198,80 @@ export function drawHintLabels(ctx, run, hint) {
     const y = hint ? viewport.height * 0.4 + 46 : viewport.height * 0.4;
     drawTutorialHint(ctx, `${run.tutorialState.kills}/10`, y);
   }
+  if (run.room?.survival) drawSurvivalTimer(ctx, run.room.survivalTimer, run.time);
+}
+
+/**
+ * The survival room's own clock, front and centre — the whole room is "hold on until this
+ * hits zero", so the readout has to carry real tension, not just state a number. A depleting
+ * ring shows the whole 32s at a glance; the digits themselves punch on every tick and the
+ * escalating colour/shake under 10s is what actually sells "this is closing in".
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} timeLeft seconds remaining
+ * @param {number} time run clock, for the pulse/shake phase
+ */
+function drawSurvivalTimer(ctx, timeLeft, time) {
+  const clamped = Math.max(0, timeLeft);
+  const seconds = Math.ceil(clamped);
+  const ratio = clamped / SURVIVAL_DURATION;
+  const danger = seconds <= 10;
+  const critical = seconds <= 5;
+
+  // How long ago the displayed number last ticked over, 0 right at the tick and growing
+  // through the second — driving a sharp punch-in that decays fast, so every single second
+  // reads as an event instead of the number just quietly being different.
+  const sinceTick = 1 - (clamped - Math.floor(clamped));
+  const punch = Math.max(0, 1 - sinceTick / 0.16);
+
+  // Escalating heartbeat once it's actually urgent: slow and gentle with time to spare, fast
+  // and sharp in the closing seconds.
+  const pulseSpeed = danger ? (critical ? 10 : 6) : 2.4;
+  const pulseAmount = danger ? (critical ? 0.09 : 0.05) : 0.02;
+  const pulse = 1 + Math.abs(Math.sin(time * pulseSpeed)) * pulseAmount;
+
+  const color = critical
+    ? lerpColor("#ff9d3d", "#ff3d3d", Math.abs(Math.sin(time * 12)))
+    : danger
+      ? "#ffb23d"
+      : "#7de8ff";
+
+  // A tight, deterministic jitter under 10s — the same trick every other "getting real"
+  // moment in this game uses instead of reaching for Math.random().
+  const shake = critical ? Math.sin(time * 47) * 2.2 : danger ? Math.sin(time * 29) * 1 : 0;
+
+  const x = viewport.width / 2 + shake;
+  const y = arena.top + 46;
+  const radius = 26;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(pulse * (1 + punch * 0.25), pulse * (1 + punch * 0.25));
+
+  // The depleting ring: a full circle track, then the remaining-time arc drawn over it,
+  // starting at 12 o'clock and sweeping clockwise as it drains — a clock winding down, not
+  // just a number counting.
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, TAU);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  withGlow(ctx, color, critical ? 16 : 8, () => {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, -Math.PI / 2, -Math.PI / 2 + TAU * ratio);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    ctx.font = fontString("700", 22);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(`${seconds}`, 0, 1);
+  });
+
+  ctx.restore();
 }
 
 /**
@@ -1304,6 +1380,56 @@ function drawPickups(ctx, alpha, time) {
   }
 }
 
+/** How long Eclipse's blackout lasts — mirrors ECLIPSE_DURATION in run.js. */
+const ECLIPSE_DURATION = 1;
+
+/**
+ * Eclipse's blackout: a full-screen fade to black and back, not a hard cut — the "efecto
+ * fundido a negro" the ability was asked for. `elapsed` is `run.eclipseActive`, which counts
+ * up from just-triggered to ECLIPSE_DURATION, so the fade shape is entirely a function of it:
+ * eased in over the first fifth, held solid through the middle, eased back out over the last
+ * fifth.
+ * @param {CanvasRenderingContext2D} ctx @param {number} elapsed seconds into the blackout
+ */
+export function drawEclipseOverlay(ctx, elapsed) {
+  const progress = clamp(elapsed / ECLIPSE_DURATION, 0, 1);
+  const fadeFraction = 0.2;
+  let alpha;
+  if (progress < fadeFraction) alpha = progress / fadeFraction;
+  else if (progress > 1 - fadeFraction) alpha = (1 - progress) / fadeFraction;
+  else alpha = 1;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, viewport.width, viewport.height);
+  ctx.restore();
+}
+
+/**
+ * Constelación: a faint line joining each consecutive pair of live player shots — the actual
+ * damage line combat.js's updateConstellation() checks against, drawn at full opacity so its
+ * reach is never a guess.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawConstellation(ctx, time) {
+  if (playerShots.count < 2) return;
+  const links = Math.min(playerShots.count - 1, 6);
+  const items = playerShots.items;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = "#c77dff";
+  ctx.lineWidth = 1.6;
+  ctx.globalAlpha = 0.5 + 0.15 * Math.sin(time * 6);
+  for (let i = 0; i < links; i++) {
+    ctx.beginPath();
+    ctx.moveTo(items[i].x, items[i].y);
+    ctx.lineTo(items[i + 1].x, items[i + 1].y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /**
  * Projectiles. Enemy bullets are drawn last and always in the same colour, at a floor size,
  * so they stay readable no matter how many effects the player has stacked.
@@ -1894,9 +2020,12 @@ function drawEnemies(ctx, alpha) {
       }
     }
 
-    // Engine trail: drawn behind whatever direction the body is actually travelling, with a
+    // Engine nozzles: drawn behind whatever direction the body is actually travelling, with a
     // length taken from its real speed. This is the single cue that stops a room full of
     // shapes from looking like shapes sliding on a plane — everything alive is under thrust.
+    // Each flame now has a bright core right at the hull, the same "nozzle" punctuation the
+    // player's own engine uses, so the fire visibly comes from a port instead of just trailing
+    // off the body like a comet.
     const speed = Math.hypot(e.vx, e.vy);
     if (speed > 12 && !hit) {
       const dirX = e.vx / speed;
@@ -1904,18 +2033,22 @@ function drawEnemies(ctx, alpha) {
       const len = Math.min(e.size * 2.6, speed * 0.075);
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
-      ctx.strokeStyle = e.color;
       ctx.lineCap = "round";
       const flare = 0.75 + 0.25 * Math.sin(performance.now() * 0.03 + e.phase);
       for (const side of e.size >= 9 ? [-0.4, 0.4] : [0]) {
         const ox = -dirY * e.size * side;
         const oy = dirX * e.size * side;
+        const nozzleX = x - dirX * e.size * 0.8 + ox;
+        const nozzleY = y - dirY * e.size * 0.8 + oy;
+        ctx.strokeStyle = e.color;
         ctx.globalAlpha = 0.5 * flare;
         ctx.lineWidth = e.size * 0.34;
         ctx.beginPath();
-        ctx.moveTo(x - dirX * e.size * 0.8 + ox, y - dirY * e.size * 0.8 + oy);
-        ctx.lineTo(x - dirX * (e.size * 0.8 + len) + ox, y - dirY * (e.size * 0.8 + len) + oy);
+        ctx.moveTo(nozzleX, nozzleY);
+        ctx.lineTo(nozzleX - dirX * len, nozzleY - dirY * len);
         ctx.stroke();
+        ctx.globalAlpha = 0.85 * flare;
+        circle(ctx, nozzleX, nozzleY, e.size * 0.16, "#ffffff");
       }
       ctx.restore();
     }
@@ -2083,6 +2216,17 @@ function drawSummons(ctx, run) {
       ctx.fill();
     });
     circle(ctx, mate.x, mate.y + 4, 1.6, "#fff4d6");
+    ctx.restore();
+  }
+
+  // Parásito: a small pink turret, blinking out over its last half-second so its disappearance
+  // reads as expiring rather than just vanishing off-frame.
+  for (const p of summons.parasites) {
+    const alpha = p.life < 0.5 ? 0.3 + 0.7 * Math.abs(Math.sin(run.time * 20)) : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    square(ctx, p.x, p.y, 5, "#ff7de8");
+    ring(ctx, p.x, p.y, 8, "rgba(255, 125, 232, 0.35)", 1);
     ctx.restore();
   }
 }

@@ -8,7 +8,7 @@
 import { Rng } from "../core/rng.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
-import { updateAutoFire, updateCombat, hurtPlayer } from "./combat.js";
+import { updateAutoFire, updateCombat, hurtPlayer, explode } from "./combat.js";
 import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import {
@@ -18,6 +18,7 @@ import {
   resetDashers,
   spawnEnemy,
   temporalAuraSlow,
+  enemies,
 } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
 import { updateAsteroids, resetAsteroids } from "./asteroids.js";
@@ -26,7 +27,13 @@ import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad }
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arena, arenaCenter } from "./arena.js";
-import { recalcStats, acquireAbility, rollChoices } from "./abilities.js";
+import {
+  recalcStats,
+  acquireAbility,
+  rollChoices,
+  FORBIDDEN_CHOICE,
+  FORBIDDEN_DAMAGE_MULT,
+} from "./abilities.js";
 import {
   createSummons,
   updateSummons,
@@ -44,7 +51,7 @@ import {
   collectGroundLoot,
 } from "./pickups.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
-import { MUSIC } from "../data/balance.js";
+import { MUSIC, PLAYER_BASE } from "../data/balance.js";
 import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
 
 /**
@@ -195,6 +202,21 @@ export function createRun(
      * run's wave size eases off of. Reset every floor, so an early scare doesn't keep
      * softening rooms for the rest of the run once the player has recovered. */
     minHealthThisFloor: 1,
+    /** Every combat/élite clear that was eligible for an ability reward, whether or not it
+     * actually paid out — see the CLEAR_ROOM handler's 1-in-2 gate below. */
+    rewardClears: 0,
+    /** Max health permanently lost to the Maldición Generosa ability — see recalcStats(). */
+    curseDebt: 0,
+    /** Damage multiplier from Multiverso's forbidden pick — resets the instant the room changes. */
+    forbiddenDamageMult: 1,
+    /** Seconds since the last Eclipse blackout. */
+    eclipseTimer: 0,
+    /** 0 outside a blackout; counts up through it, used to shape the fade in/out. */
+    eclipseActive: 0,
+    /** Souls banked by El Coleccionista de Almas, 0..10 — the 10th detonates the room. */
+    soulCount: 0,
+    /** Re-rolled every 15s by El Bufón: independent multipliers on damage/fire-rate/speed. */
+    jesterFactors: { damage: 1, fireRate: 1, speed: 1, timer: 0 },
     rerollsLeft: 0,
     transition: 0,
     /** How long the jump in progress runs in total, so its progress can be read as 0..1. */
@@ -280,9 +302,13 @@ export function createRun(
   // The reward loop belongs to the run, not to the interface. The UI only presents what the
   // run has already decided, which is what lets the headless simulator exercise the same path.
   //
-  // Every qualifying combat-type clear (regular, élite or themed/rescue) pays out an ability
-  // choice — restored back to one per room after the every-other-clear halving was tried and
-  // found to just slow the run down without making it meaningfully harder.
+  // Only every other qualifying combat-type clear (regular, élite or themed/rescue) pays out
+  // an ability choice — a full clear was landing around 30 abilities by the final boss, strong
+  // enough that the last floors stopped being a real fight. Halving it was tried once before
+  // and reverted for slowing the run down "without making it harder" — but that read was on
+  // the wrong axis: the goal here isn't difficulty pacing, it's capping how strong a finished
+  // build gets. `rewardClears` counts every eligible clear regardless of whether it paid out,
+  // so the skip pattern stays exactly 1-in-2 no matter how a run's floors are laid out.
   //
   // There is no walkable orb for this any more. Reaching for it used to be the whole
   // interaction, but a combat/elite clear has exactly one decision in it — unlike a shop or
@@ -309,11 +335,18 @@ export function createRun(
     // to the centre.
     collectGroundLoot();
 
+    run.rewardClears++;
+    if (run.rewardClears % 2 !== 0) {
+      // The off-clear: no choice, no jump — the ordinary exit door (still opened by
+      // clearRoom()) is the fallback, exactly as if this were a pedestal room.
+      return;
+    }
+
     // Rolled inline rather than through offerChoice(): whether an orb jump launches at all
     // depends on whether there is actually anything left to offer, so that has to be known
     // before the jump — not discovered after gliding into one that turns out to have nothing
     // at the other end of it.
-    const options = rollChoices(run);
+    const options = rollChoices(run, undefined, "", true);
     if (options.length === 0) {
       // Everything is already owned. No choice, no jump — the ordinary exit door (still
       // opened by clearRoom()) is the fallback, exactly as if this were a pedestal room.
@@ -334,6 +367,37 @@ export function createRun(
   });
   on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
   on(EVENTS.CRUISER_CALL, () => triggerCruiserSupport(run));
+
+  // The three chaotic abilities that trigger off a kill, all in one listener rather than
+  // three: each checks its own flag first, so owning none of them costs nothing here.
+  on(EVENTS.KILL, ({ x, y }) => {
+    const s = run.player.stats;
+
+    // Intercambio de almas: the player and a random living enemy trade places outright.
+    if (s.soulSwapChance > 0 && enemies.count > 0 && run.rng.next() < s.soulSwapChance) {
+      const target = enemies.items[run.rng.int(0, enemies.count - 1)];
+      const px = run.player.x;
+      const py = run.player.y;
+      run.player.x = target.x;
+      run.player.y = target.y;
+      target.x = px;
+      target.y = py;
+    }
+
+    // Parásito: a short-lived turret left behind at the kill site.
+    if (s.parasiteChance > 0 && run.rng.next() < s.parasiteChance) {
+      run.summons.parasites.push({ x, y, life: 2, cooldown: 0 });
+    }
+
+    // El coleccionista de almas: every 10th kill it collects detonates the room.
+    if (s.soulCollector) {
+      run.soulCount++;
+      if (run.soulCount >= 10) {
+        run.soulCount = 0;
+        explode(run, run.player.x, run.player.y, 9999, 99999);
+      }
+    }
+  });
 
   // Boss orbs are the whole win condition of a boss room now: shooting only drives the boss
   // through its phases, and each phase sheds one of these. Collecting the full set does not
@@ -430,7 +494,7 @@ function dropAbilityOrb(run) {
  */
 function offerChoice(run, minRarity = "") {
   if (run.over) return;
-  const options = rollChoices(run, undefined, minRarity);
+  const options = rollChoices(run, undefined, minRarity, true);
   // An empty roll means everything that could still appear is already owned. Skipping is
   // correct; freezing the run on an empty screen would strand the player.
   if (options.length === 0) return;
@@ -548,7 +612,7 @@ function usePedestal(run) {
       break;
     case "altar": {
       run.altarDebt += item.healthCost;
-      recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt);
+      recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt, run.curseDebt);
       run.player.health = Math.min(run.player.health, run.player.stats.maxHealth);
       offerChoice(run, "rare");
       break;
@@ -581,7 +645,7 @@ function usePedestal(run) {
 export function rerollChoices(run) {
   if (run.rerollsLeft <= 0) return false;
   run.rerollsLeft--;
-  run.pendingChoices = rollChoices(run);
+  run.pendingChoices = rollChoices(run, undefined, "", true);
   return true;
 }
 
@@ -611,6 +675,8 @@ function enterRoom(run) {
   );
   // Orbs belong to the boss room that shed them, not to the run: they never carry over.
   run.bossOrbs = 0;
+  // Multiverso's forbidden pick is deliberately a 1-room high: whatever room it was taken in.
+  run.forbiddenDamageMult = 1;
 
   // The player walks in just below the room's centre, not all the way down at the bottom
   // wall as before.
@@ -773,7 +839,7 @@ function updateTutorial(run, dt) {
 }
 
 /** Gold price of an ability, by rarity, before discounts. */
-const SHOP_PRICES = { common: 26, rare: 48, epic: 82, legendary: 140 };
+const SHOP_PRICES = { common: 52, rare: 96, epic: 164, legendary: 280 };
 
 /**
  * Fills a shop with named goods.
@@ -804,7 +870,7 @@ function stockShop(run, room) {
       item.abilityId = null;
       item.label = "CURACION";
       item.rarity = "common";
-      item.cost = Math.round(30 * depth * discount);
+      item.cost = Math.round(60 * depth * discount);
       continue;
     }
 
@@ -839,6 +905,75 @@ function updateMinefield(run, dt) {
     room.mines.splice(i, 1);
     hurtPlayer(run, MINE_DAMAGE, mine.x, mine.y);
     emit(EVENTS.MINE_DETONATE, { x: mine.x, y: mine.y });
+  }
+}
+
+/** How often Eclipse triggers, and how long the blackout itself lasts. */
+const ECLIPSE_INTERVAL = 15;
+const ECLIPSE_DURATION = 1;
+/** How often El Bufón reshuffles its three multipliers. */
+const JESTER_INTERVAL = 15;
+
+/**
+ * Advances every "chaotic" ability that runs on its own clock rather than a per-shot or
+ * per-kill check — Maldición Generosa, El Precio de la Ira, El Bufón and Eclipse. Grouped here,
+ * away from the main simulation step, since none of the four have anything to do with each
+ * other beyond all being flag-gated oddities.
+ * @param {Run} run @param {number} dt
+ */
+function updateChaoticAbilities(run, dt) {
+  const s = run.player.stats;
+
+  // Maldición generosa: a small, permanent bite out of max health every second, banked in
+  // curseDebt so a later ability pick (which rebuilds stats from scratch) doesn't refund it —
+  // see recalcStats(). The live stat is also shaved immediately, so the drain reads in real
+  // time instead of only showing up at the next pick.
+  if (s.generousCurse) {
+    run.curseDebt += dt;
+    run.player.stats.maxHealth = Math.max(20, run.player.stats.maxHealth - dt);
+    run.player.health = Math.min(run.player.health, run.player.stats.maxHealth);
+  }
+
+  // El precio de la ira: size and damage both grow with this run's total kill count. Written
+  // directly to the live stat every frame rather than through recalcStats, the same trick the
+  // curse above uses — it just gets overwritten back to this value next frame regardless of
+  // what else touches stats.size in between.
+  if (s.angerGrowth) {
+    run.player.stats.size = PLAYER_BASE.size * (1 + Math.min(1.6, run.kills * 0.0035));
+  }
+
+  // El bufón: reshuffles damage/fire-rate/speed multipliers between each other every 15s,
+  // three random shares of the same fixed total of 3 — so the average build strength never
+  // changes, only which stat is currently carrying it.
+  if (s.jesterShuffle) {
+    run.jesterFactors.timer += dt;
+    if (run.jesterFactors.timer >= JESTER_INTERVAL) {
+      run.jesterFactors.timer = 0;
+      const a = run.rng.next();
+      const b = run.rng.next() * (1 - a);
+      const c = 1 - a - b;
+      run.jesterFactors.damage = a * 3;
+      run.jesterFactors.fireRate = b * 3;
+      run.jesterFactors.speed = c * 3;
+    }
+  }
+  // Read every frame regardless of the timer, so player.js always has a value to multiply by.
+  run.player.jesterSpeedMult = s.jesterShuffle ? run.jesterFactors.speed : 1;
+
+  // Eclipse: a total blackout every 15s, ~1s long. eclipseActive is 0 while off and the
+  // elapsed time within the blackout while on — see drawEclipseOverlay() in scene.js for the
+  // fade this drives, and combat.js for the guaranteed-crit window it opens.
+  if (s.eclipseBlackout) {
+    if (run.eclipseActive > 0) {
+      run.eclipseActive += dt;
+      if (run.eclipseActive >= ECLIPSE_DURATION) {
+        run.eclipseActive = 0;
+        run.eclipseTimer = 0;
+      }
+    } else {
+      run.eclipseTimer += dt;
+      if (run.eclipseTimer >= ECLIPSE_INTERVAL) run.eclipseActive = dt;
+    }
   }
 }
 
@@ -911,6 +1046,7 @@ export function updateRun(run, dt) {
       triggerBossStrike(run);
     }
   }
+  updateChaoticAbilities(run, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   updateArsenal(run, dt);
@@ -1197,7 +1333,14 @@ function advance(run) {
  * @param {string} abilityId
  */
 export function chooseAbility(run, abilityId) {
-  grantAbility(run, abilityId);
+  // Multiverso's forbidden pick is never a real ability: it applies its own buff directly and
+  // is not added to run.acquired, so recalcStats() never sees it and there is nothing to undo
+  // beyond resetting the multiplier — which enterRoom() already does the instant this room ends.
+  if (abilityId === FORBIDDEN_CHOICE.id) {
+    run.forbiddenDamageMult = FORBIDDEN_DAMAGE_MULT;
+  } else {
+    grantAbility(run, abilityId);
+  }
   run.pendingChoices = [];
   run.awaitingChoice = false;
 

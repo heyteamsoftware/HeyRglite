@@ -40,7 +40,7 @@ const SURVIVAL_CHANCE = 0.05;
 /** Chance of a minefield room: an ordinary combat room with a static hazard field on top. */
 const MINEFIELD_CHANCE = 0.06;
 /** How long a survival room's clock runs. */
-const SURVIVAL_DURATION = 32;
+export const SURVIVAL_DURATION = 32;
 /** High enough that a survival room's clock always runs out before the wave pool does. */
 const SURVIVAL_WAVE_COUNT = 30;
 /** Minefield layout: mine count and blast radius. */

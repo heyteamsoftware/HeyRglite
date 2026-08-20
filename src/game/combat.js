@@ -18,6 +18,7 @@ import {
   spreadStatuses,
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
+import { rerollEntireBuild } from "./abilities.js";
 import { damageBoss, shieldBlocks, BOSSES } from "./bosses.js";
 import { destroyPickupsInRadius, dropPickup } from "./pickups.js";
 import { asteroids, hitAsteroid } from "./asteroids.js";
@@ -148,11 +149,25 @@ export function updateAutoFire(run, dt) {
   player.aimX = aimX;
   player.aimY = aimY;
 
-  weapon.cooldown = 1 / s.fireRate;
+  weapon.cooldown = 1 / (s.fireRate * (s.jesterShuffle ? run.jesterFactors.fireRate : 1));
 
-  const crit = run.rng.next() < s.critChance;
+  let crit = run.rng.next() < s.critChance;
+  // Eclipse: every shot fired during the blackout is a guaranteed crit — the one upside of
+  // not being able to see anything.
+  if (s.eclipseBlackout && run.eclipseActive > 0) crit = true;
+
   const multiplier = damageMultiplier(player, target.entity, distance, enemies.count);
-  const damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
+  let damage = s.damage * multiplier * (crit ? s.critMultiplier : 1);
+
+  // The chaotic pool: each of these is a flag rather than a stat because the whole point is
+  // real per-shot randomness, not a fixed number recalcStats could just fold in once.
+  if (s.chaosDamage) damage *= 0.3 + run.rng.next() * 2.7;
+  if (s.coinflipDamage) damage *= run.rng.next() < 0.5 ? 2 : 0;
+  if (s.generousCurse) damage *= 1 + run.curseDebt * 0.02;
+  if (s.angerGrowth) damage *= 1 + Math.min(2, run.kills * 0.004);
+  if (s.jesterShuffle) damage *= run.jesterFactors.damage;
+  // Multiverso's forbidden pick — 1 outside its 1-room window, so this is always safe to apply.
+  damage *= run.forbiddenDamageMult;
 
   fireVolley(player, aimX, aimY, damage, crit, distance, target.unlimited);
 
@@ -229,7 +244,41 @@ export function updateCombat(run, dt) {
   const kills = resolvePlayerShots(run);
   resolveEnemyShots(run);
   resolveContact(run, dt);
+  updateConstellation(run, dt);
   return kills;
+}
+
+/** How close an enemy has to sit to a constellation line to take its damage. */
+const CONSTELLATION_RADIUS = 10;
+/** Capped so a heavy multishot build doesn't turn this into an O(shots x enemies) blowout. */
+const CONSTELLATION_MAX_LINKS = 6;
+
+/**
+ * Constelación: every pair of consecutive live player shots is joined by a continuous damage
+ * line, checked the same way a boss's beam weapon checks its own — point-to-segment distance,
+ * not shot-to-shot collision. Shots are pooled in firing order, so "consecutive in the pool"
+ * reads as "the last few fired", which is close enough to the intended dot-to-dot constellation
+ * without tracking any extra state on each shot.
+ * @param {import('./run.js').Run} run @param {number} dt
+ */
+function updateConstellation(run, dt) {
+  const s = run.player.stats;
+  if (!s.constellation || playerShots.count < 2) return;
+
+  const damagePerSecond = s.damage * 0.6;
+  const links = Math.min(playerShots.count - 1, CONSTELLATION_MAX_LINKS);
+  for (let i = 0; i < links; i++) {
+    const a = playerShots.items[i];
+    const b = playerShots.items[i + 1];
+    for (let e = 0; e < enemies.count; ) {
+      const enemy = enemies.items[e];
+      const reach = CONSTELLATION_RADIUS + enemy.size;
+      if (pointSegmentDistanceSq(enemy.x, enemy.y, a.x, a.y, b.x, b.y) <= reach * reach) {
+        if (damageEnemy(e, damagePerSecond * dt, false, a.x, a.y)) continue;
+      }
+      e++;
+    }
+  }
 }
 
 /**
@@ -684,6 +733,11 @@ export function hurtPlayer(run, amount, fromX, fromY) {
   if (result.shieldBroke && s.shieldBurst) {
     explode(run, player.x, player.y, 95, s.damage * 1.2);
   }
+
+  // Renacer aleatorio: coming back from a revive with the exact same build defeats the whole
+  // point of the ability, so the revive itself is the trigger to throw the build away and
+  // draw a fresh one.
+  if (result.revived && s.randomRebirth) rerollEntireBuild(run);
 
   // Taking a hit is what arms the deflector: it is a counter-punch, not a permanent wall.
   if (s.reflectOnHit > 0) {
