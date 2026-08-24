@@ -8,12 +8,20 @@
 import { createViewport, viewport, resize as resizeViewport } from "./core/viewport.js";
 import { createLoop } from "./core/loop.js";
 import { bindInput, release, onTap } from "./core/input.js";
+import { tapAsteroidAt } from "./game/asteroids.js";
 import { loadSave, saveGame, flushSave, resetSaveData } from "./core/storage.js";
 import { signInSilently, submitScore, showLeaderboard, getPlayerName } from "./core/playgames.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine } from "./game/arena.js";
-import { createRun, updateRun, chooseAbility, rerollChoices, enterTutorial } from "./game/run.js";
+import {
+  createRun,
+  updateRun,
+  chooseAbility,
+  autoChooseAbility,
+  rerollChoices,
+  enterTutorial,
+} from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
 import {
   renderScene,
@@ -23,6 +31,7 @@ import {
   drawStarfield,
   drawMenuBackdrop,
   drawEclipseOverlay,
+  drawPlayerHull,
 } from "./render/scene.js";
 import { renderHud, isPauseButtonHit } from "./render/hud.js";
 import {
@@ -33,6 +42,7 @@ import {
   updateMusic,
   resetMusic,
   preloadTrack,
+  preloadVoice,
   playTrackUrl,
   trackPosition,
   pollKick,
@@ -43,7 +53,7 @@ import {
   setRoomReverb,
 } from "./core/audio.js";
 import { enemies } from "./game/enemies.js";
-import { MUSIC } from "./data/balance.js";
+import { MUSIC, applyShipColor } from "./data/balance.js";
 import { setBpm, reportKick } from "./core/rhythm.js";
 import {
   updateEffects,
@@ -71,15 +81,17 @@ import {
   showPauseScreen,
   showDeathScreen,
   showChoiceScreen,
+  showDeniedRewardScreen,
   showBuiltScreen,
   showResumePrompt,
+  showInfinityIntroScreen,
 } from "./ui/screens.js";
 import {
-  buildLabScreen,
   buildClassScreen,
   buildCodexScreen,
   buildSettingsScreen,
   buildJukeboxScreen,
+  buildShipColorScreen,
 } from "./ui/menus.js";
 import { CLASSES } from "./data/meta.js";
 import { bindBackButton, acquireWakeLock, releaseWakeLock } from "./core/platform.js";
@@ -134,8 +146,16 @@ async function boot() {
     return false;
   });
 
+  // A direct tap on an asteroid breaks it, same as a shot would — its first crack, right
+  // under the player's own finger, reads as a deliberate action rather than incidental fire.
+  onTap((x, y) => {
+    if (mode !== "playing" || !run) return false;
+    return tapAsteroidAt(run, x, y);
+  });
+
   save = await loadSave();
   applySettings();
+  applyShipColor(save.shipColor);
   // Fire-and-forget: never awaited, never blocks boot. Succeeds quietly on a device already
   // signed into Play Games, does nothing otherwise — there is no explicit login button. Once
   // it resolves, re-render the menu (if that's still what's on screen) so the "Login: X"
@@ -254,7 +274,13 @@ function enterMenu() {
   // keeps the button off the menu.
 
   showMenuScreen(
-    { cores: save.cores, bestFloor: save.stats.bestFloor, wins: save.stats.wins, playerName },
+    {
+      cores: save.cores,
+      bestFloor: save.stats.bestFloor,
+      wins: save.stats.wins,
+      playerName,
+      infinityUnlocked: save.infinityUnlocked,
+    },
     {
       // Wrapped rather than passed directly: button() hands the click event through as the
       // first argument, which startRun() would otherwise misread as its options object.
@@ -300,7 +326,13 @@ function enterMenu() {
         }
         startRun();
       },
-      onLab: () => openPanel(buildLabScreen),
+      onInfinityMode: () => {
+        showInfinityIntroScreen({
+          onStart: () => startRun({ infinity: true }),
+          onBack: enterMenu,
+        });
+      },
+      onShipColor: () => openPanel(buildShipColorScreen),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
@@ -354,6 +386,15 @@ const ROUND_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/round${n}.mp3`);
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
 const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/boss_line${n}.mp3`);
+/** The bounty hunter's own entrance is one of these, picked at random each time it drops in —
+ *  so three run-long encounters with the same rival never repeat the exact same line. */
+const BOUNTY_INTRO_CLIPS = [
+  "audio/vo/bounty_hunter_intro.mp3",
+  "audio/vo/bh_2.mp3",
+  "audio/vo/bh_3.mp3",
+  "audio/vo/bh_4.mp3",
+  "audio/vo/bh_5.mp3",
+];
 const BOSS_LINE_INTERVAL_MIN = 9;
 const BOSS_LINE_INTERVAL_SPREAD = 7;
 let bossLineTimer = BOSS_LINE_INTERVAL_MIN;
@@ -390,6 +431,9 @@ function announceRoom(room, time) {
   } else if (room.minefield) {
     clip = "audio/vo/mined_zone.mp3";
     triggerAnnounceText("CAMPO MINADO", time);
+  } else if (room.asteroidField) {
+    clip = "audio/vo/asteroides.mp3";
+    triggerAnnounceText("CAMPO DE ASTEROIDES", time);
   } else if (room.special) {
     clip = "audio/vo/special_combat.mp3";
     triggerAnnounceText("COMBATE ESPECIAL", time);
@@ -414,6 +458,20 @@ function announceRoom(room, time) {
     } else {
       voiceSilenced = false;
     }
+  });
+}
+
+/**
+ * Plays one voice line with the music ducked out from under it for its whole length, same
+ * treatment announceRoom()'s own lines get — without this a short, quiet clip playing under a
+ * loud combat track is effectively inaudible, which is what was happening to every one of the
+ * bounty hunter's own lines.
+ * @param {string} clip
+ */
+function playDuckedVoice(clip) {
+  voiceSilenced = true;
+  playVoice(clip, () => {
+    voiceSilenced = false;
   });
 }
 
@@ -453,11 +511,12 @@ function applySettings() {
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
- *   grantRandomAbilities?: number }} [options]
+ *   grantRandomAbilities?: number, infinity?: boolean }} [options]
  */
 function startRun(options = {}) {
   const {
     tutorial = false,
+    infinity = false,
     forceRoomType = "",
     forceRoomVariant = "",
     forceEnemyId = "",
@@ -474,6 +533,13 @@ function startRun(options = {}) {
   clearEffects();
   choiceScreenOpen = false;
   resetMusic();
+  // Warmed up now rather than left to their own first `new Audio()` at the exact moment the
+  // encounter needs them — the bounty hunter's own lines are the one voice cue in the game
+  // that can fire well before the player has heard anything else this run, so there is no
+  // earlier line's own cold-start to have quietly done this favour for them already.
+  for (const clip of BOUNTY_INTRO_CLIPS) preloadVoice(clip);
+  preloadVoice("audio/vo/bounty_hunter_death.mp3");
+  preloadVoice("audio/vo/girlfriend_join.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -490,6 +556,7 @@ function startRun(options = {}) {
     forceRoomVariant,
     forceEnemyId,
   );
+  run.infinityMode = infinity;
   if (tutorial) enterTutorial(run);
   if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
   mode = "playing";
@@ -499,6 +566,28 @@ function startRun(options = {}) {
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
+  // The bounty hunter intercepts mid-jump, right after the room it interrupted already fired
+  // its own CLEAR_ROOM and went quiet — no ENTER_ROOM ever follows to lift that silence, since
+  // there is no new room, just the encounter. Without this the whole fight stayed muted.
+  on(EVENTS.BOUNTY_HUNTER_ENCOUNTER, () => {
+    roomSilenced = false;
+    musicSilenceTimer = 0;
+    if (run) triggerAnnounceText("BOUNTY HUNTER", run.time);
+    // announceRoom()'s own lines get this same ducking, but they only ever start after a
+    // CLEAR_ROOM has already paused whatever was playing — voiceSilenced then just stops the
+    // *next* track from starting over them. Here there's no such CLEAR_ROOM in between: room
+    // 3's own track can still be actively playing the instant this fires, so ducking alone
+    // left it running right through the line. Pausing it outright, not just holding off the
+    // next sync, is what actually gives the line a silent room to land in.
+    pauseTrack();
+    playDuckedVoice(BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)]);
+  });
+  // Same ducking for the death/flee line — whichever floor, whichever outcome.
+  on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
+  on(EVENTS.BOUNTY_HUNTER_FLED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
+  // "Tu Novia Se Une A La Batalla": fires exactly once, the instant she actually drops in —
+  // activateGirlfriend() itself is already guarded to never re-fire for the rest of the run.
+  on(EVENTS.GIRLFRIEND_JOIN, () => playDuckedVoice("audio/vo/girlfriend_join.mp3"));
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();
@@ -579,6 +668,30 @@ function presentChoice() {
   );
 }
 
+/**
+ * Shows the "you lost this" screen when the rescue cruiser's death withheld a room's reward
+ * — see the CLEAR_ROOM handler's cruiser.destroyed branch in run.js. Always freezes play: the
+ * room is already cleared and the exit already open, there is nothing running underneath this
+ * worth keeping alive the way an orb choice's cruise leg is.
+ */
+function presentDeniedReward() {
+  if (!run) return;
+  const options = run.deniedChoices;
+  const reason = run.deniedReason;
+  choiceScreenOpen = true;
+  release();
+  mode = "choosing";
+  showDeniedRewardScreen(options, reason, () => {
+    if (!run) return;
+    run.deniedChoices = [];
+    run.deniedReason = "";
+    clearScreen();
+    choiceScreenOpen = false;
+    mode = "playing";
+    loop.reset();
+  });
+}
+
 /** The five floor bosses, in the fixed order every run fights them. */
 const BOSS_ORDER = ["sentinel", "swarm", "mirror", "clockmaker", "devourer"];
 
@@ -630,14 +743,26 @@ function onDeath(payload) {
   save.cores += earned;
   save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
   if (payload?.won) save.stats.wins++;
+  // The pink hull: winning a run at some point after picking up "Tu Novia Se Une A La
+  // Batalla" — the flag stays set on the stat sheet for the rest of that run the instant it's
+  // acquired, so checking it here at the very end still catches a win that happened rooms
+  // later, not just an immediate one.
+  if (payload?.won && run.player.stats.girlfriend) save.pinkUnlocked = true;
+  // A plain Arcade run just ended, one way or another — Modo Infinity unlocks from here on.
+  if (!run.infinityMode) save.infinityUnlocked = true;
   unlockClasses(run.floorIndex, Boolean(payload?.won));
   saveGame(save);
 
-  // Floor reached dominates the ranking, kills break ties within the same floor, and a full
-  // win adds a flat bonus that no amount of kills on a lesser run could ever match.
-  submitScore(run.floorIndex * 1000 + run.kills * 2 + (payload?.won ? 5000 : 0));
+  // Floor reached dominates the ranking, kills break ties within the same floor, a full win
+  // adds a flat bonus no amount of kills on a lesser run could ever match, and whatever gold
+  // is still unspent when the run ends now counts too — with the Lab gone there is nothing
+  // else left for it to buy, so it goes straight into the score instead of just evaporating.
+  submitScore(run.floorIndex * 1000 + run.kills * 2 + run.gold + (payload?.won ? 5000 : 0));
 
   const build = describeBuild(run).build;
+  // Captured now, not read off `run` later: retrying must land back in whichever mode this
+  // run actually was, infinity or arcade, not silently default back to arcade.
+  const wasInfinity = run.infinityMode;
 
   showDeathScreen(
     {
@@ -651,7 +776,7 @@ function onDeath(payload) {
       build,
       won: Boolean(payload?.won),
     },
-    { onRetry: startRun, onMenu: enterMenu },
+    { onRetry: () => startRun({ infinity: wasInfinity }), onMenu: enterMenu },
   );
 }
 
@@ -792,8 +917,10 @@ function update(dt) {
   // three hold off both the real soundtrack and the procedural fallback.
   if (musicSilenceTimer > 0) musicSilenceTimer -= dt;
   if (musicSilenceTimer <= 0 && !roomSilenced && !voiceSilenced) {
-    // Cheap to call every step: it only does work when the wanted track actually changes.
-    syncMusicToRoom(run);
+    // A bounty hunter interception gets its own track — the most intense one on hand — rather
+    // than staying on whatever the just-cleared room was playing.
+    if (run.warpMode === "bounty") applyTrack(MUSIC.bossTrack);
+    else syncMusicToRoom(run);
     updateMusic(dt, run.floorIndex, Boolean(boss && !boss.dead), Math.random);
   }
 
@@ -827,7 +954,24 @@ function update(dt) {
   // "playing" already prevented that, but an orb choice deliberately leaves `mode` alone (see
   // presentChoice()), so this update() body keeps running every frame the choice is up and
   // needs its own guard against re-presenting the same screen 60 times a second.
+  // Modo Infinity's whole point: the same reward machinery fires exactly as it always does,
+  // but nothing ever freezes to ask about it — the pick happens transparently and play never
+  // pauses. rememberDiscovered still runs so the Codex fills in the same as any other run.
+  if (run.infinityMode) {
+    if (run.awaitingChoice) {
+      const before = run.acquired.length;
+      autoChooseAbility(run);
+      if (run.acquired.length > before) rememberDiscovered([run.acquired[before].id]);
+    }
+    if (run.deniedReason) {
+      run.deniedChoices = [];
+      run.deniedReason = "";
+    }
+    return;
+  }
+
   if (run.awaitingChoice && !choiceScreenOpen) presentChoice();
+  if (run.deniedReason && !choiceScreenOpen) presentDeniedReward();
 }
 
 /**
@@ -854,7 +998,10 @@ function render(alpha) {
   if (run && mode !== "menu" && mode !== "language") {
     // Frozen states render the settled position rather than an interpolated one.
     const frozen = mode !== "playing";
-    const hint = tutorialHint(run) ?? (run.time < 6 ? t("tutorialMove") : run.time < 12 ? t("tutorialAuto") : "");
+    // The ordinary first-run hint that used to fill in here for 1-1 outside the tutorial is
+    // gone — everyone's actual first run now goes through the real tutorial first, so a second,
+    // shorter repeat of the same instructions on top of that just read as redundant.
+    const hint = tutorialHint(run) ?? "";
 
     beginShake(ctx);
     renderScene(run, frozen ? 1 : alpha, hint);
@@ -868,6 +1015,10 @@ function render(alpha) {
     // under the HUD: text that bloomed would smear into an unreadable glow, and the interface
     // has to stay crisp no matter how much light the arena is throwing around.
     applyPost(flashAmount(), aberrationAmount());
+    // The ship's own hull, redrawn crisp on top of the now-bloomed frame — see
+    // drawPlayerHull()'s own doc in scene.js for why only the hull, and not the shield/
+    // invulnerability/star-power effects still drawn (and still bloomed) inside renderScene().
+    drawPlayerHull(ctx, run, frozen ? 1 : alpha, run.time);
     // Every piece of text the player has to actually read mid-fight, redrawn crisp on top of
     // the now-bloomed frame — see drawPedestalLabels()/drawHintLabels()'s own comments in
     // scene.js for why these are a second pass instead of being part of the world itself.

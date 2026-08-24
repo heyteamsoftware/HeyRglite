@@ -155,26 +155,82 @@ export const FLOORS = [
 ];
 
 /**
- * Room sequence for a floor: fixed, not shuffled, and identical on every floor. An opening
- * fight, two more combats, treasure, a rest stop and the shop each as their own room, an
- * élite gauntlet, and the boss.
+ * @typedef {object} PlanRoom
+ * @property {string} type room type — "combat" | "treasure" | "shop" | "altar" | "elite"
+ * @property {boolean} reward whether a combat/elite room here pays out an ability choice on
+ *   clear. Meaningless for "treasure"/"altar" (those always pay out through their own pedestal,
+ *   independent of this table) and for "shop" (direct purchase, never a choice screen).
  */
-export const ROOM_SEQUENCE = [
-  "combat",
-  "combat",
-  "combat",
-  // Treasure and rest are the same room now: an ability pedestal and a healing pedestal
-  // side by side, and taking either one locks the other — one visit, one choice, instead of
-  // two separate rooms for what was always the same kind of decision.
-  "treasure",
-  "shop",
-  // A guaranteed rare-or-better ability, paid for in permanent max health — the one place in
-  // the game that trades a resource other than gold. The mechanic itself (see pedestalAvailable()
-  // and usePedestal()'s "altar" cases in run.js) was already fully built; it just was not in
-  // any floor's plan. Placed right before the élite gauntlet on purpose, so the choice of
-  // whether to pay health for power is made right before the room that would make the player
-  // regret spending it carelessly.
-  "altar",
-  "elite",
-  "boss",
+
+/**
+ * Per-floor room plans, one per floor, hand-tuned rather than shuffled — where the reward
+ * screens land is as deliberate as the room types themselves, tuned down from "every clear
+ * pays out" specifically so a full run lands around 15 abilities instead of 25-30. The boss
+ * slot is appended automatically by generateFloorPlan() and always pays out (see
+ * BOSS_STRIKE_COMPLETE in run.js) — it has no entry here.
+ * @type {{ rooms: PlanRoom[], altarRandom?: boolean }[]}
+ */
+export const FLOOR_PLANS = [
+  {
+    // Floor 1: no altar yet — trading max health away wants a build worth protecting first,
+    // not the very first room of the run.
+    rooms: [
+      { type: "combat", reward: true },
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "treasure", reward: false },
+      { type: "combat", reward: false },
+      { type: "shop", reward: false },
+      { type: "elite", reward: false },
+    ],
+  },
+  {
+    // Floor 2: no fixed treasure or shop this time — the altar itself lands on a random slot
+    // among the seven, so its own guaranteed reward is never in the same place twice.
+    rooms: [
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+    ],
+    altarRandom: true,
+  },
+  {
+    rooms: [
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "shop", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "elite", reward: false },
+    ],
+  },
+  {
+    // Same shape as floor 3 — the difficulty curve does the differentiating, not the layout.
+    rooms: [
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "shop", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "elite", reward: false },
+    ],
+  },
+  {
+    // Floor 5: the sparsest of all — one reward on the way to the final boss, nothing else.
+    rooms: [
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: true },
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "combat", reward: false },
+      { type: "elite", reward: false },
+    ],
+  },
 ];

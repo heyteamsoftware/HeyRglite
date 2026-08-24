@@ -68,7 +68,7 @@ export const EVENTS = {
   BOSS_DEATH: "onBossDeath",
   /** A pickup destroyed without being collected — eaten by an enemy, or caught in a blast. */
   PICKUP_DESTROYED: "onPickupDestroyed",
-  /** A mothership (mini, full or élite) has died — the cue for its triple detonation. */
+  /** A mothership (mini, full or elite) has died — the cue for its triple detonation. */
   MOTHERSHIP_DEATH: "onMothershipDeath",
   /** The room-clear transition just started: the starjump-into-the-black-hole cue. */
   ROOM_TRANSITION: "onRoomTransition",
@@ -119,4 +119,14 @@ export const EVENTS = {
   OVERLOAD_RELEASE: "onOverloadRelease",
   /** A minefield room's static mine went off under the player. */
   MINE_DETONATE: "onMineDetonate",
+  /** The comet event's warning line just finished — the comet itself is about to cross. */
+  COMET_INCOMING: "onCometIncoming",
+  /** The bounty hunter has intercepted the jump between room 3 and room 4. */
+  BOUNTY_HUNTER_ENCOUNTER: "onBountyHunterEncounter",
+  /** The bounty hunter has actually been destroyed — floor 5 only. */
+  BOUNTY_HUNTER_DEFEATED: "onBountyHunterDefeated",
+  /** The bounty hunter has fled the fight — floors 1 and 3. */
+  BOUNTY_HUNTER_FLED: "onBountyHunterFled",
+  /** "Tu Novia Se Une A La Batalla" just dropped in for the first time this run. */
+  GIRLFRIEND_JOIN: "onGirlfriendJoin",
 };

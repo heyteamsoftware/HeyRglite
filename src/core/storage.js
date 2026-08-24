@@ -87,6 +87,17 @@ export function defaultSave() {
     tutorialDone: false,
     settings: { sound: true, music: true, vibration: true, screenshake: true },
     stats: { runs: 0, wins: 0, bestFloor: 0 },
+    /** False until a plain Arcade run has actually ended once (death or victory) — Modo
+     * Infinity's menu button stays hidden until then, so a brand-new player's very first run
+     * is always a normal one. */
+    infinityUnlocked: false,
+    /** The ship's own hull colour, picked from the colour screen next to "Arcade" — one of
+     * SHIP_COLORS' ids, "yellow" (the game's original colour) by default. */
+    shipColor: "yellow",
+    /** True once the player has actually won a run (see onDeath()'s own `won` handling) while
+     * "Tu Novia Se Une A La Batalla" had been picked at some point in that same run — the one
+     * way the pink hull unlocks. */
+    pinkUnlocked: false,
   };
 }
 

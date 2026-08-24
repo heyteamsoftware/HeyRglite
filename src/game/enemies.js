@@ -33,6 +33,19 @@ const MOTHERSHIP_SWARMLING_CAP = 22;
 /** Odds a shooting enemy spawns with a second turret instead of just the one. */
 const TWIN_TURRET_CHANCE = 0.12;
 
+/** The bounty hunter's own sniper-phase tuning. */
+/** Floor 5 only: switches into its sniper phase once health drops to this fraction. */
+const BOUNTY_SNIPER_PHASE_AT = 0.5;
+/** Floors 1 and 3 only: the chain tug-of-war triggers once at this health fraction. */
+const BOUNTY_CHAIN_PHASE_AT = 0.5;
+const BOUNTY_SNIPER_CHARGE_TIME = 1.1;
+const BOUNTY_SNIPER_COOLDOWN = 3.2;
+/** How much harder the charged sniper round hits than an ordinary shot. */
+const BOUNTY_SNIPER_DAMAGE_MULT = 3.2;
+/** How much the bounty hunter's own recurring shield flicker soaks while it's up — enough to
+ *  matter for its one second, nowhere near the flee-threshold shield's own scale. */
+const BOUNTY_FLICKER_SHIELD = 40;
+
 /** How far the mothership hovers below the top wall. */
 const MOTHERSHIP_HOVER_Y = 70;
 /** How fast (radians/sec) a flying enemy can turn onto a new heading — never a snap. */
@@ -99,11 +112,11 @@ const INVADE_FORMATION_TIME = 3.2;
 const REPLICATE_INTERVAL = 5.5;
 /** Hard ceiling on how much a room's own headcount a chain of replicants can eat on its own. */
 const MAX_REPLICANTS_ALIVE = 24;
-/** How long the summoner élite waits between each spawn. */
+/** How long the summoner elite waits between each spawn. */
 const SUMMON_INTERVAL = 6;
 /** How long "Doble amenaza" spends in its ranged phase before switching to a melee charge. */
 const DUAL_THREAT_RANGED_DURATION = 4;
-/** Seconds a regenerating élite must go without taking damage before its regen resumes. */
+/** Seconds a regenerating elite must go without taking damage before its regen resumes. */
 const REGEN_PAUSE_AFTER_HIT = 2.5;
 /** How close an escort drone must stay to its core for the core to benefit from the reduction. */
 const ESCORT_PROTECT_RADIUS = 160;
@@ -233,6 +246,59 @@ function createEnemy() {
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
+    /**
+     * True for the brief walk-in every wave spawn opens with: a fresh enemy always starts
+     * outside the grid and steers straight for its own door's position before its real
+     * behaviour ever runs — see updateEnemies()'s own check for this, ahead of the dash/frozen
+     * dispatch. False for anything spawned mid-fight instead (a replicant's clone, a
+     * fragmenter's shard, an escort) — those belong exactly where they appear.
+     */
+    entering: false,
+    enterTargetX: 0,
+    enterTargetY: 0,
+    /** Set by a behaviour to request silent removal next frame — no death path, no loot, no
+     * kill credit. The bounty hunter's own escape uses this. */
+    despawn: false,
+    /** True while actively fleeing — exempts this enemy from the "nothing may leave the
+     * arena" confine() the rest of the pool is held to. */
+    fleeing: false,
+    /** The bounty hunter only: whether this encounter is allowed to end in a flee instead of
+     * a kill — true on floors 1 and 3, false on floor 5. Set post-spawn, not from data. */
+    canFlee: false,
+    fleeDirX: 0,
+    fleeDirY: 0,
+    /** The bounty hunter only: seconds left holding its shield up before it actually leaves —
+     * see the "shielding" state in the bountyHunter behaviour. */
+    shieldTimer: 0,
+    /** The bounty hunter only: whether its own death/flee voice line has already fired, so
+     * floor 5's early taunt at 2% health doesn't play a second time at its real death. */
+    bountyVoiceFired: false,
+    /** The bounty hunter only: which floor this encounter is on — the death line only ever
+     * plays for the floor-1 flee, so the behaviour needs to know which one this is. */
+    bountyFloor: 0,
+    /** The bounty hunter only: seconds until it next picks a manoeuvre (a charge or a barrel
+     * roll) or, once in its sniper phase, until it next lines up a shot. */
+    bountyManeuverTimer: 3,
+    /** The bounty hunter only: floor 5's own second phase, once past the halfway mark — trades
+     * its usual manoeuvres for holding station and lining up a heavy charged shot instead. */
+    bountySniperPhase: false,
+    /** Floors 1 and 3 only: whether the chain tug-of-war has already fired this encounter —
+     * a one-shot, win or lose. */
+    bountyChainUsed: false,
+    /** The bounty hunter only: seconds until its own recurring shield flicker next toggles. */
+    bountyShieldTimer: 3,
+    /** The bounty hunter only: seconds until it next lobs in a random missile. */
+    bountyMissileTimer: 6,
+    /** A physics impulse layered on top of whatever the behaviour itself is doing — an
+     * explosion or a landed shot shoving this body off its own line, bled off by friction
+     * rather than steered anywhere. See applyKnockback(). */
+    knockX: 0,
+    knockY: 0,
+    /** Spin from the same impulse — a body thrown clear by a real explosion tumbles as it
+     * goes, not just slides. `knockSpin` is the accumulated visual angle, `knockSpinRate` its
+     * own decaying angular velocity. */
+    knockSpin: 0,
+    knockSpinRate: 0,
   };
 }
 
@@ -277,6 +343,26 @@ function resetEnemy(e) {
   e.frozenTime = 0;
   e.vulnerable = 0;
   e.vulnerableTime = 0;
+  e.entering = false;
+  e.enterTargetX = 0;
+  e.enterTargetY = 0;
+  e.despawn = false;
+  e.fleeing = false;
+  e.canFlee = false;
+  e.fleeDirX = 0;
+  e.fleeDirY = 0;
+  e.shieldTimer = 0;
+  e.bountyVoiceFired = false;
+  e.bountyFloor = 0;
+  e.bountyManeuverTimer = 3;
+  e.bountySniperPhase = false;
+  e.bountyChainUsed = false;
+  e.bountyShieldTimer = 3;
+  e.bountyMissileTimer = 6;
+  e.knockX = 0;
+  e.knockY = 0;
+  e.knockSpin = 0;
+  e.knockSpinRate = 0;
 }
 
 export const enemies = createPool(createEnemy, resetEnemy, 128);
@@ -551,6 +637,194 @@ const BEHAVIORS = {
     if (e.cooldown <= 0 && e.fireRate > 0) {
       e.cooldown = quantiseToBeats(1 / e.fireRate);
       fireEnemyShot(e, dx / distance, dy / distance);
+    }
+  },
+
+  /**
+   * The bounty hunter's own fight — a duel with a repertoire, not a top-down blob that drifts
+   * toward the player. Between shots it holds its usual orbit, but every few seconds it picks
+   * a real manoeuvre off the player's own range: too close and it barrel-rolls sideways clear
+   * (a short, telegraphed dash perpendicular to the player — the generic dash overlay every
+   * archetype can use, see the DASH_* constants below), far enough out and it charges straight
+   * through instead (the same dash, aimed at the player). Floor 5 only, past the halfway mark
+   * of its health, it drops both manoeuvres for a sniper phase instead: holds its orbit,
+   * periodically stopping dead to line up one heavy charged shot.
+   *
+   * Fights to an actual death only on floor 5 (canFlee false there). On floors 1 and 3, a
+   * floor-specific low-health threshold instead raises the same bullet-bouncing shield every
+   * other shielded enemy carries, so it genuinely cannot be finished off from here, and after
+   * a couple of seconds breaks off into a straight hyperspace climb out the top of the grid —
+   * its own death line playing the instant the shield goes up, not at the moment it actually
+   * leaves. Floor 5's own line just fires early, a beat before the real kill.
+   */
+  bountyHunter(e, target, dt) {
+    if (e.state === "fleeing") {
+      // A hyperspace climb, not a dash away from the player — straight up and out the top of
+      // the grid, same direction every time. The renderer's own off-grid clip (see scene.js)
+      // is what actually hides it once it crosses arena.top, the same way it hides on the way
+      // in — there is nothing extra to do here for that.
+      // A real interstellar bolt for it, not just a brisk retreat — much faster than its own
+      // ordinary top speed.
+      e.fleeing = true;
+      e.vx = 0;
+      e.vy = -e.speed * 6.5;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = -Math.PI / 2;
+      if (e.y < arena.top - 90) e.despawn = true;
+      return;
+    }
+
+    // The sniper phase's own charge-up: held completely still while it lines up the shot,
+    // reusing the bomber's own "priming" telegraph (a swelling ring) so the tell is already a
+    // familiar contract rather than a new one the player has to learn mid-duel.
+    if (e.bountySniperPhase && e.state === "priming") {
+      e.stateTime += dt;
+      e.vx = 0;
+      e.vy = 0;
+      e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+      if (e.stateTime >= e.telegraph) {
+        e.state = "";
+        const dx = target.x - e.x;
+        const dy = target.y - e.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const baseDamage = e.bulletDamage;
+        e.bulletDamage = baseDamage * BOUNTY_SNIPER_DAMAGE_MULT;
+        fireEnemyShot(e, dx / dist, dy / dist);
+        e.bulletDamage = baseDamage;
+        e.bountyManeuverTimer = BOUNTY_SNIPER_COOLDOWN;
+      }
+      return;
+    }
+
+    // The chain tug-of-war: it holds dead still — the chain itself is what's doing the work,
+    // not its own engines — and just faces the player the whole time. Every actual bit of the
+    // pull physics (the tension value, the pull force on the player, winning or losing it)
+    // lives in updateBountyEncounter() in run.js instead, since that's the one place with
+    // access to the player's own input and the room-transition machinery a loss needs.
+    if (e.state === "chaining") {
+      e.vx = 0;
+      e.vy = 0;
+      e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+      return;
+    }
+
+    // Anchored to the player, not wandering off on its own: a true circle at its own preferred
+    // range, centred on wherever the player actually is right now, eased rather than snapped
+    // so the orbit itself still reads as smooth.
+    const margin = e.size + 40;
+    const orbitAngle = e.stateTime * 0.6 + e.phase;
+    const wantedX = clamp(
+      target.x + Math.cos(orbitAngle) * e.range,
+      arena.left + margin,
+      arena.right - margin,
+    );
+    const wantedY = clamp(
+      target.y + Math.sin(orbitAngle) * e.range,
+      arena.top + margin,
+      arena.bottom - margin,
+    );
+    e.stateTime += dt;
+    const prevX = e.x;
+    const prevY = e.y;
+    e.x += (wantedX - e.x) * Math.min(1, dt * 1.8);
+    e.y += (wantedY - e.y) * Math.min(1, dt * 1.8);
+    e.vx = (e.x - prevX) / dt;
+    e.vy = (e.y - prevY) / dt;
+    // Always aimed at the player, whatever the orbit itself is doing — a locked-on turret
+    // circling its target, not a ship banking into its own travel.
+    const dx = target.x - e.x;
+    const dy = target.y - e.y;
+    const distance = Math.hypot(dx, dy) || 1;
+    e.facing = Math.atan2(dy, dx);
+
+    e.cooldown -= dt;
+    if (e.cooldown <= 0 && e.fireRate > 0) {
+      e.cooldown = quantiseToBeats(1 / e.fireRate);
+      fireEnemyShot(e, dx / distance, dy / distance);
+    }
+
+    // A shield that flickers on and off at random, one second at a time — the same
+    // bullet-bouncing barrier every shielded enemy carries, just cycling rather than a fixed
+    // gate the player can time around. Independent of the flee-threshold shield below (that
+    // one is permanent for the rest of the encounter; this one is a recurring nuisance the
+    // whole fight through).
+    e.bountyShieldTimer -= dt;
+    if (e.bountyShieldTimer <= 0) {
+      if (e.shield > 0) {
+        e.shield = 0;
+        e.bountyShieldTimer = 2.5 + 2.5 * Math.abs(Math.sin(e.stateTime * 0.47 + e.phase * 1.3));
+      } else {
+        e.shield = BOUNTY_FLICKER_SHIELD;
+        e.bountyShieldTimer = 1;
+      }
+    }
+
+    // A missile lobbed in at its own random interval, on top of whatever its guns are doing —
+    // one more thing to track during the duel rather than a scripted extra attack pattern.
+    e.bountyMissileTimer -= dt;
+    if (e.bountyMissileTimer <= 0) {
+      launchMissileFrom(e.x, e.y, target.x, target.y);
+      e.bountyMissileTimer = 6 + 4 * Math.abs(Math.sin(e.stateTime * 0.31 + e.phase * 2.1));
+    }
+
+    // Once the shield is up it is genuinely just running — no manoeuvre, no sniper phase, no
+    // fresh charge, nothing but holding its own orbit and counting down to the climb-out. This
+    // has to sit ahead of every check below, or a manoeuvre already mid-decision could still
+    // fire on the very same frame the shield goes up (or any frame after, since this function
+    // runs again every frame while shielding — the earlier version let exactly that happen).
+    if (e.state === "shielding") {
+      e.shieldTimer -= dt;
+      if (e.shieldTimer <= 0) {
+        e.state = "fleeing";
+        e.fleeing = true;
+      }
+      return;
+    }
+
+    // Floor 5 only, once it's actually taken real damage: trades manoeuvres for the sniper
+    // phase instead — a one-way switch, same spirit as the phase change every other archetype
+    // gets, just triggered by health rather than a fixed script.
+    if (!e.canFlee && !e.bountySniperPhase && e.health <= e.maxHealth * BOUNTY_SNIPER_PHASE_AT) {
+      e.bountySniperPhase = true;
+      e.bountyManeuverTimer = 1.2;
+    }
+
+    // Floors 1 and 3 only, once past the halfway mark, and only the one time: it locks a
+    // chain onto the player and tries to haul them through a portal instead of continuing the
+    // ordinary fight. See updateBountyEncounter() in run.js for the tug itself.
+    if (e.canFlee && !e.bountyChainUsed && e.health <= e.maxHealth * BOUNTY_CHAIN_PHASE_AT) {
+      e.bountyChainUsed = true;
+      e.state = "chaining";
+    }
+
+    // The charge/barrel-roll dash pair was pulled entirely — it kept breaking the chain
+    // tug-of-war's own distance assumptions (see the "chaining" state below), snapping the
+    // hunter somewhere the chain visual and the pull physics hadn't accounted for. All that's
+    // left on this timer now is the sniper phase's own charge-up trigger.
+    if (e.bountySniperPhase) {
+      e.bountyManeuverTimer -= dt;
+      if (e.bountyManeuverTimer <= 0) {
+        e.state = "priming";
+        e.stateTime = 0;
+        e.telegraph = BOUNTY_SNIPER_CHARGE_TIME;
+      }
+    }
+
+    if (e.canFlee && e.health <= e.maxHealth * 0.2) {
+      // The shield is the same bullet-bouncing barrier any other shielded enemy carries (see
+      // its own check up in damageEnemy()) — genuinely impenetrable now rather than just very
+      // high, so there is no burst of damage large enough to burn through it before the
+      // climb-out actually starts.
+      e.state = "shielding";
+      e.shieldTimer = 2;
+      e.shield = Infinity;
+      e.bountyVoiceFired = true;
+      emit(EVENTS.BOUNTY_HUNTER_FLED, { floorIndex: e.bountyFloor });
+    } else if (!e.canFlee && !e.bountyVoiceFired && e.health <= e.maxHealth * 0.02) {
+      // Floor 5 never flees — this just resets the combat-bark timer a beat before the kill.
+      e.bountyVoiceFired = true;
+      emit(EVENTS.BOUNTY_HUNTER_DEFEATED, { floorIndex: e.bountyFloor });
     }
   },
 
@@ -872,7 +1146,7 @@ const BEHAVIORS = {
   },
 
   /**
-   * Élite invocador: holds its range like a keepDistance shooter instead of closing in, and on
+   * Elite invocador: holds its range like a keepDistance shooter instead of closing in, and on
    * its own clock throws off a weaker ally (its data's `spawns` id) rather than reinforcing
    * itself directly — the room gets harder over time even if this one enemy is left alone.
    */
@@ -1157,10 +1431,12 @@ const BEHAVIORS = {
     if (e.cooldown <= 0 && enemies.count < MOTHERSHIP_SWARMLING_CAP) {
       // The titan pours ships out far faster than any other mothership — it is the swarm
       // room's finale, meant to read as an overwhelming wave, not one more spawner. The
-      // cooldown multiplier (rather than the burst size) is what got cut by 25% here, so the
-      // total swarmling count drops by exactly that much without changing how a burst reads.
+      // cooldown multiplier (rather than the burst size) is what's tuned here, so the total
+      // swarmling count moves without changing how any one burst reads. Was cut once already
+      // (0.35/0.75); the player still couldn't hold fire on the titan itself through the
+      // swarm, so this is a second, independent 25% cut on top of that one.
       const isTitan = e.id === "mothershipTitan";
-      e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * (0.35 / 0.75) : MOTHERSHIP_SPAWN_INTERVAL;
+      e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * (0.35 / 0.75 / 0.75) : MOTHERSHIP_SPAWN_INTERVAL;
       const launches = isTitan ? 3 : 1;
       // Same health-scale ratio the splitter uses for its children, so a mothership on a
       // later floor sends out swarmlings that are still a real threat.
@@ -1443,11 +1719,11 @@ function updateEvasiveCourage(dt) {
  * @param {{x:number, y:number}} target
  * @param {number} dt
  */
-/** How much a temporal-distortion élite slows the player while they stand in its aura. */
+/** How much a temporal-distortion elite slows the player while they stand in its aura. */
 const TEMPORAL_DISTORT_SLOW = 0.55;
 
 /**
- * The player's movement multiplier from every living temporal-distortion élite in range —
+ * The player's movement multiplier from every living temporal-distortion elite in range —
  * multiple auras stack multiplicatively, so standing between two is genuinely worse than one.
  * Read before the player moves each step, so it always reflects last frame's enemy positions.
  * @param {number} px @param {number} py
@@ -1467,7 +1743,15 @@ export function temporalAuraSlow(px, py) {
   return slow;
 }
 
-export function updateEnemies(target, dt) {
+/**
+ * @param {{x:number,y:number}} target the player, always the default
+ * @param {number} dt
+ * @param {{x:number,y:number}|null} [altTarget] a second thing worth chasing — right now only
+ *   the "Tu novia se une a la batalla" ship (see girlfriend.js). Each enemy independently picks
+ *   whichever of the two is actually closer to it this frame, so a room with her active reads
+ *   as genuinely splitting its attention rather than the two being one shared blob.
+ */
+export function updateEnemies(target, dt, altTarget = null) {
   updateEvasiveCourage(dt);
   resolveMothershipBlasts();
   const items = enemies.items;
@@ -1477,6 +1761,27 @@ export function updateEnemies(target, dt) {
     e.prevY = e.y;
 
     tickStatuses(e, dt);
+
+    if (e.entering) {
+      // A straight walk from wherever it actually spawned (outside the grid) to its own
+      // door's position — no behaviour runs yet, so nothing can fire, dash or aggro before
+      // it has actually arrived. Once it crosses that point, its real behaviour takes over
+      // exactly as if it had spawned there in the first place.
+      const dx = e.enterTargetX - e.x;
+      const dy = e.enterTargetY - e.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 6) {
+        e.entering = false;
+      } else {
+        e.vx = (dx / dist) * e.speed;
+        e.vy = (dy / dist) * e.speed;
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.facing = Math.atan2(dy, dx);
+        i++;
+        continue;
+      }
+    }
 
     if (e.dashPhase === "winding") {
       // Held still through its own telegraph — the wind-up is the warning, and a warning
@@ -1512,9 +1817,19 @@ export function updateEnemies(target, dt) {
       if (temperamented) speed *= TEMPERAMENT_SPEED[e.temperament] ?? 1;
       e.speed = speed;
 
+      // Whichever of the two is actually closer to this specific enemy right now — every
+      // behaviour here only ever reads target.x/y, so handing it a different point is enough
+      // to make an enemy chase and fire at her instead, with no per-archetype change needed.
+      let effectiveTarget = target;
+      if (altTarget) {
+        const dPlayer = (target.x - e.x) ** 2 + (target.y - e.y) ** 2;
+        const dAlt = (altTarget.x - e.x) ** 2 + (altTarget.y - e.y) ** 2;
+        if (dAlt < dPlayer) effectiveTarget = altTarget;
+      }
+
       // Chill scales the step, so a slowed enemy covers less ground without its logic
       // needing to know anything about status effects.
-      behavior(e, target, dt * e.slow);
+      behavior(e, effectiveTarget, dt * e.slow);
       e.speed = baseSpeed;
 
       // A dodger's flinch away from incoming fire layers on top of whatever its own
@@ -1529,6 +1844,33 @@ export function updateEnemies(target, dt) {
       }
     }
 
+    // Knockback from an explosion or a landed shot: an independent drift added on top of
+    // whatever the behaviour above already decided, so it never has to know physics exists.
+    // Friction bleeds it off over a fraction of a second rather than it persisting forever.
+    if (e.knockX !== 0 || e.knockY !== 0) {
+      e.x += e.knockX * dt;
+      e.y += e.knockY * dt;
+      const decay = Math.max(0, 1 - KNOCKBACK_FRICTION * dt);
+      e.knockX *= decay;
+      e.knockY *= decay;
+      if (Math.abs(e.knockX) < 2) e.knockX = 0;
+      if (Math.abs(e.knockY) < 2) e.knockY = 0;
+    }
+    if (e.knockSpinRate !== 0) {
+      e.knockSpin += e.knockSpinRate * dt;
+      const spinDecay = Math.max(0, 1 - KNOCKBACK_FRICTION * dt);
+      e.knockSpinRate *= spinDecay;
+      if (Math.abs(e.knockSpinRate) < 0.05) e.knockSpinRate = 0;
+    }
+
+    // A behaviour can quietly remove itself without dying — the bounty hunter fleeing rather
+    // than being destroyed, on the floors it survives. No death path, no loot, no kill credit:
+    // it simply isn't here any more.
+    if (e.despawn) {
+      enemies.release(i);
+      continue;
+    }
+
     // A behaviour can end its own life, as the bomber does when it detonates. Reaping here
     // means self-destruction still runs the normal death path, splits included.
     if (e.health <= 0) {
@@ -1537,8 +1879,9 @@ export function updateEnemies(target, dt) {
       continue;
     }
 
-    // Nothing may leave the arena, whatever its behaviour did.
-    confine(e, e.size);
+    // Nothing may leave the arena, whatever its behaviour did — except something actively
+    // fleeing, which is deliberately trying to get past it.
+    if (!e.fleeing) confine(e, e.size);
     if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
     i++;
   }
@@ -1606,6 +1949,29 @@ function separate() {
  * @param {boolean} [crit]
  * @returns {boolean} whether the enemy died
  */
+/** How fast a knockback impulse bleeds off — high enough that it reads as a shove, not a
+ *  sustained push. */
+const KNOCKBACK_FRICTION = 8;
+
+/**
+ * Shoves one enemy off its own line — a landed shot deflecting it slightly, a strong explosion
+ * throwing it clear. Purely additive on top of whatever its behaviour does that same frame
+ * (see updateEnemies()'s own knockback step), so nothing about a behaviour has to change to
+ * support this.
+ * @param {number} index @param {number} dirX @param {number} dirY unit direction to push along
+ * @param {number} strength
+ */
+export function applyKnockback(index, dirX, dirY, strength) {
+  const e = enemies.items[index];
+  e.knockX += dirX * strength;
+  e.knockY += dirY * strength;
+  // Thrown clear, not just shoved — a real explosion sets it tumbling too. Spin direction
+  // comes from the impulse's own horizontal component, so a blast pushing it rightward spins
+  // it the opposite way from one pushing it left, rather than everything always tumbling the
+  // same direction regardless of where the hit actually came from.
+  e.knockSpinRate += -dirX * strength * 0.03;
+}
+
 export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, finisher = false) {
   const e = enemies.items[index];
 
@@ -1638,7 +2004,7 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
     }
   }
 
-  // Núcleo escoltado: soaks most of a hit while at least one of its escorts is still alive and
+  // Nucleo escoltado: soaks most of a hit while at least one of its escorts is still alive and
   // close enough to be the one doing the shielding, not just anywhere in the room.
   if (e.behavior === "escortedCore") {
     for (let i = 0; i < enemies.count; i++) {
@@ -1665,6 +2031,16 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
   }
 
   e.health -= incoming;
+
+  // Before floor 5, the bounty hunter can never actually die — a single overkill hit crossing
+  // straight through its own 20% flee threshold in one frame must still leave it alive to
+  // shield up and escape, never explode. Its own behaviour (below) is what notices the
+  // threshold and starts the shield/flee sequence; this only guarantees there's still a ship
+  // left for it to run on once that happens.
+  if (e.id === "bountyHunter" && e.canFlee && e.health <= 0) {
+    e.health = 1;
+  }
+
   e.flash = 0.06;
   // Regenerativo: any real hit resets its own cooldown, so a player who can't keep up their
   // dps never gets to out-heal it, but a hit-and-run playstyle still lets it recover.
@@ -1928,7 +2304,15 @@ export function updateDashers(target, floorIndex, rng, dt) {
     // movement, and both the sentry and every mothership stay predictable on purpose — a
     // wall-hugging turret or a hovering UFO suddenly teleport-bursting through the room would
     // break the read either way.
-    if (!e.dashPhase && e.speed > 0 && e.behavior !== "sentry" && e.behavior !== "mothership") {
+    // The bounty hunter is excluded too — any dash outside its own chain-tug logic would let
+    // it snap out of orbit range or break the chain's own pull entirely.
+    if (
+      !e.dashPhase &&
+      e.speed > 0 &&
+      e.behavior !== "sentry" &&
+      e.behavior !== "mothership" &&
+      e.behavior !== "bountyHunter"
+    ) {
       eligible.push(e);
     }
   }

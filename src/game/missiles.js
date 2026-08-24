@@ -71,12 +71,21 @@ export function updateMissiles(run, dt) {
   }
 
   const player = run.player;
+  const s = player.stats;
   const items = missiles.items;
+  const timeWarpActive = s.timeWarpRadius > 0 && s.timeWarpStrength > 0;
+  const timeWarpRadiusSq = s.timeWarpRadius * s.timeWarpRadius;
 
   for (let i = 0; i < missiles.count; ) {
     const m = items[i];
     m.prevX = m.x;
     m.prevY = m.y;
+
+    // Cronos and its ilk slow a missile down exactly like an enemy caught in the same field —
+    // a reduced effective dt for this one entity's step, not a velocity hack.
+    const inField =
+      timeWarpActive && (m.x - player.x) ** 2 + (m.y - player.y) ** 2 <= timeWarpRadiusSq;
+    const effectiveDt = inField ? dt * (1 - s.timeWarpStrength) : dt;
 
     // Turn toward the player at a capped rate rather than snapping straight at them.
     const toTarget = Math.atan2(player.y - m.y, player.x - m.x);
@@ -84,13 +93,13 @@ export function updateMissiles(run, dt) {
     let delta = toTarget - current;
     while (delta > Math.PI) delta -= Math.PI * 2;
     while (delta < -Math.PI) delta += Math.PI * 2;
-    const maxTurn = MISSILE_TURN_RATE * dt;
+    const maxTurn = MISSILE_TURN_RATE * effectiveDt;
     const turned = current + Math.max(-maxTurn, Math.min(maxTurn, delta));
     m.vx = Math.cos(turned) * MISSILE_SPEED;
     m.vy = Math.sin(turned) * MISSILE_SPEED;
-    m.x += m.vx * dt;
-    m.y += m.vy * dt;
-    m.life -= dt;
+    m.x += m.vx * effectiveDt;
+    m.y += m.vy * effectiveDt;
+    m.life -= effectiveDt;
 
     m.trailTimer -= dt;
     if (m.trailTimer <= 0) {

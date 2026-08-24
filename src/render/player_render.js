@@ -37,8 +37,13 @@ const LAYER_ORDER = [
  * @param {import('../game/player.js').Player} player
  * @param {number} x @param {number} y
  * @param {number} time  run time, used for animation phase
+ * @param {boolean} [straight] true mid-jump: the hull eases to pointing straight up instead of
+ *   toward `player.velocityX/Y`, which updatePlayer() stops touching for the whole jump and
+ *   which could otherwise hold whatever stale diagonal the ship happened to be moving in the
+ *   instant the exit triggered — a jump is meant to read as a clean vertical climb/descent,
+ *   never a ship flying up sideways.
  */
-export function drawPlayerBody(ctx, player, x, y, time) {
+export function drawPlayerBody(ctx, player, x, y, time, straight = false) {
   const half = player.stats.size;
   const mutations = new Set(player.mutations);
 
@@ -54,7 +59,7 @@ export function drawPlayerBody(ctx, player, x, y, time) {
   // where it's heading (see headingAngle()) instead of just leaning into it, or a sharp
   // swept wing would spend half its time pointed sideways at its own direction of travel.
   const speed = Math.hypot(player.velocityX, player.velocityY);
-  const heading = headingAngle(player, speed);
+  const heading = headingAngle(player, speed, straight);
   drawEngineFlame(ctx, player, x, y, half, speed, heading);
 
   ctx.save();
@@ -126,17 +131,18 @@ let lastHeadingTime = 0;
 
 /**
  * @param {import('../game/player.js').Player} player @param {number} speed
+ * @param {boolean} [straight] see drawPlayerBody's own doc — forces the target to straight up.
  * @returns {number} radians to rotate the hull so its nose (drawn along local -Y) points
  *   toward the direction of travel, holding its last heading rather than snapping back to
  *   "up" the moment the ship coasts to a stop.
  */
-function headingAngle(player, speed) {
+function headingAngle(player, speed, straight = false) {
   const now = performance.now();
   const dt = lastHeadingTime ? Math.min(0.1, (now - lastHeadingTime) / 1000) : 0;
   lastHeadingTime = now;
 
-  const targetX = speed > 8 ? player.velocityX / speed : headingDirX;
-  const targetY = speed > 8 ? player.velocityY / speed : headingDirY;
+  const targetX = straight ? 0 : speed > 8 ? player.velocityX / speed : headingDirX;
+  const targetY = straight ? -1 : speed > 8 ? player.velocityY / speed : headingDirY;
   const t = 1 - Math.exp(-9 * dt);
   headingDirX += (targetX - headingDirX) * t;
   headingDirY += (targetY - headingDirY) * t;

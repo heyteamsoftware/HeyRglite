@@ -13,6 +13,12 @@ import { arena } from "./arena.js";
  * Pickups: gold and healing dropped by enemies
  * ------------------------------------------------------------------ */
 
+/** How fast a boss orb flies toward the player once shed — a steady medium pace, not an
+ *  instant snap. */
+const BOSS_ORB_SPEED = 130;
+/** How much health each individual boss orb restores on pickup. */
+const BOSS_ORB_HEAL = 7;
+
 function createPickup() {
   return {
     x: 0,
@@ -103,21 +109,18 @@ export function updatePickups(run, dt) {
       p.vy += (dy / distance) * pull * dt;
     }
 
-    // A boss orb makes its own way to the middle of the arena rather than lying wherever it
-    // was shed. A boss fought into a corner would otherwise strand its own orbs there, and
-    // these are the only way to win the fight — they must never be somewhere awkward.
+    // A boss orb makes its own way straight to the player rather than lying wherever it was
+    // shed, or drifting to some neutral point the player still has to go find. A boss fought
+    // into a corner would otherwise strand its own orbs there, and these are the only way to
+    // win the fight — they must never be somewhere awkward, and each one heals on arrival
+    // (see collect()), so flying it to the player directly is the whole point.
     if (p.kind === "bossOrb") {
-      const cx = (arena.left + arena.right) / 2;
-      const cy = (arena.top + arena.bottom) / 2;
-      const ox = cx - p.x;
-      const oy = cy - p.y;
+      const ox = player.x - p.x;
+      const oy = player.y - p.y;
       const away = Math.hypot(ox, oy);
       if (away > 6) {
-        // The final golden orb hurries: the fight is already over by the time it appears and
-        // making the player wait on a slow drift for it would just be dead time.
-        const glide = p.value > 0 ? 120 : 26;
-        p.vx += (ox / away) * glide * dt;
-        p.vy += (oy / away) * glide * dt;
+        p.vx += (ox / away) * BOSS_ORB_SPEED * dt;
+        p.vy += (oy / away) * BOSS_ORB_SPEED * dt;
       }
     }
 
@@ -162,6 +165,9 @@ function collect(run, p) {
   } else if (p.kind === "cruiserCall") {
     emit(EVENTS.CRUISER_CALL, {});
   } else if (p.kind === "bossOrb") {
+    const healed = Math.min(BOSS_ORB_HEAL, run.player.stats.maxHealth - run.player.health);
+    run.player.health += healed;
+    if (healed > 0) emit(EVENTS.HEAL, { amount: healed });
     emit(EVENTS.BOSS_ORB, {});
   }
   emit(EVENTS.PICKUP, { kind: p.kind, x: p.x, y: p.y });

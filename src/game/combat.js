@@ -16,12 +16,14 @@ import {
   findNearestEnemy,
   applyStatuses,
   spreadStatuses,
+  applyKnockback,
 } from "./enemies.js";
 import { damagePlayer, damageMultiplier } from "./player.js";
 import { rerollEntireBuild } from "./abilities.js";
 import { damageBoss, shieldBlocks, BOSSES } from "./bosses.js";
 import { destroyPickupsInRadius, dropPickup } from "./pickups.js";
 import { asteroids, hitAsteroid } from "./asteroids.js";
+import { fieldAsteroids, hitFieldAsteroid } from "./asteroidfield.js";
 import { bankOverload, tryBombardment } from "./arsenal.js";
 
 /**
@@ -43,13 +45,36 @@ import { bankOverload, tryBombardment } from "./arsenal.js";
  *   when it is standing farther off than the player's own weapon range stat allows, or the
  *   player visibly fires while every shot expires short of the target it was aimed at.
  */
+/**
+ * Recolours the shot itself when the build is inflicting a status on hit — a build running
+ * poison reads as poison the instant it fires, not just once the tick starts showing on the
+ * target. Never red or orange for any of these: those are already spoken for by damage,
+ * danger and crit feedback everywhere else in the game, and a status colour that overlapped
+ * would blur straight back into "just another shot".
+ * @param {import('./abilities.js').Stats} s
+ * @returns {string|null} null when nothing status-worthy is active — the weapon's own colour
+ *   (or the base ally colour) takes over instead.
+ */
+function statusShotColor(s) {
+  // Poison and acid share the same toxic-green family — acid a touch more yellow so the two
+  // still read as distinct up close, poison the purer green.
+  if (s.poison > 0) return "#5dff7a";
+  if (s.acid > 0) return "#c8ff4d";
+  if (s.chill > 0 || s.freezeChance > 0) return "#7ee8ff";
+  // Burn would be red or orange by every intuition — that's exactly why it isn't here: a
+  // warm gold instead, close enough to "fire" to still read as burning without colliding with
+  // the game's own danger palette.
+  if (s.burn > 0) return "#ffd166";
+  return null;
+}
+
 function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimitedRange = false) {
   const s = player.stats;
   const baseAngle = Math.atan2(aimY, aimX);
   const life = unlimitedRange
     ? Math.max(s.range, targetDistance + 60) / s.projectileSpeed
     : s.range / s.projectileSpeed;
-  const color = crit ? "#ffffff" : (WEAPON_COLORS[s.weapon] ?? COLORS.ally);
+  const color = crit ? "#ffffff" : statusShotColor(s) ?? WEAPON_COLORS[s.weapon] ?? COLORS.ally;
   const radius = crit ? s.projectileSize * 1.5 : s.projectileSize;
 
   // Shots leave from a point out in front of the body, along their own firing direction —
@@ -82,6 +107,12 @@ function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimi
     shot.boomerang = Boolean(s.boomerang);
     shot.originX = px;
     shot.originY = py;
+    // Mina Sismica: a real proximity fuse, not just a hitbox — these crawl along at a
+    // fraction of ordinary speed and are meant to go off as soon as something wanders close,
+    // the way an actual mine would, rather than needing a dead-on hit. Scales with whatever
+    // the build's own explosionRadius has been stacked to, so a bigger blast also senses
+    // further out.
+    if (s.weapon === "mine") shot.proximityRadius = Math.max(40, s.explosionRadius * 0.75);
   };
 
   // Forward fan. Each shot starts off to one side and is angled back in so the whole volley
@@ -201,8 +232,25 @@ export function updateAutoFire(run, dt) {
  */
 function findTarget(run, x, y, range) {
   const index = findNearestEnemy(x, y, range);
+  /** @type {any} */
   let best = index >= 0 ? enemies.items[index] : null;
   let bestSq = best ? (best.x - x) ** 2 + (best.y - y) ** 2 : Infinity;
+
+  // An asteroid field room is fought against the field as much as anything else in it — the
+  // ship aims at the nearest rock exactly like it would an enemy, competing on the same
+  // nearest-wins basis, so it never sits idle just because nothing in the (usually light) wave
+  // pool happens to be in range.
+  if (run.room?.asteroidField) {
+    const rangeSq = range * range;
+    for (let i = 0; i < fieldAsteroids.count; i++) {
+      const a = fieldAsteroids.items[i];
+      const distSq = (a.x - x) ** 2 + (a.y - y) ** 2;
+      if (distSq <= rangeSq && distSq < bestSq) {
+        bestSq = distSq;
+        best = a;
+      }
+    }
+  }
 
   const boss = run.room?.boss;
   if (boss && !boss.dead && !boss.deactivated) {
@@ -249,12 +297,15 @@ export function updateCombat(run, dt) {
 }
 
 /** How close an enemy has to sit to a constellation line to take its damage. */
+/** Bumping into a drifting asteroid is a minor hazard, not a real threat — well under a mine. */
+const ASTEROID_CONTACT_DAMAGE = 8;
+
 const CONSTELLATION_RADIUS = 10;
 /** Capped so a heavy multishot build doesn't turn this into an O(shots x enemies) blowout. */
 const CONSTELLATION_MAX_LINKS = 6;
 
 /**
- * Constelación: every pair of consecutive live player shots is joined by a continuous damage
+ * Constelacion: every pair of consecutive live player shots is joined by a continuous damage
  * line, checked the same way a boss's beam weapon checks its own — point-to-segment distance,
  * not shot-to-shot collision. Shots are pooled in firing order, so "consecutive in the pool"
  * reads as "the last few fired", which is close enough to the intended dot-to-dot constellation
@@ -416,16 +467,96 @@ export function explode(run, x, y, radius, damage, destroysLoot = false) {
   run.effects?.blast?.(x, y, radius);
   if (destroysLoot) destroyPickupsInRadius(x, y, radius);
   const radiusSq = radius * radius;
+  // A strong blast throws bodies clear of it, falling off toward the edge of its own radius
+  // rather than landing with the same shove right up against the rim as at the centre.
+  const knockStrength = Math.min(EXPLOSION_KNOCK_CAP, radius * 3.2);
   for (let i = 0; i < enemies.count; ) {
     const e = enemies.items[i];
     const dx = e.x - x;
     const dy = e.y - y;
-    if (dx * dx + dy * dy <= radiusSq) {
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= radiusSq) {
+      const dist = Math.sqrt(distSq) || 1;
+      applyKnockback(i, dx / dist, dy / dist, knockStrength * (1 - dist / (radius || 1)));
+      // Caught in the blast, not just shoved by it: stunned long enough to just drift on the
+      // knockback above rather than fighting it with its own steering the very same frame.
+      e.frozenTime = Math.max(e.frozenTime, EXPLOSION_STUN_DURATION);
       if (damageEnemy(i, damage, false, x, y)) continue;
     }
     i++;
   }
+
+  // Asteroids catch it too — a rocket, a mine or anything else routed through here breaks one
+  // the same way a direct shot would, loot included, rather than only ever enemies.
+  for (let i = 0; i < asteroids.count; ) {
+    const a = asteroids.items[i];
+    const dx = a.x - x;
+    const dy = a.y - y;
+    if (dx * dx + dy * dy <= radiusSq) {
+      hitAsteroid(i, run.rng);
+      continue;
+    }
+    i++;
+  }
+  for (let i = 0; i < fieldAsteroids.count; ) {
+    const a = fieldAsteroids.items[i];
+    const dx = a.x - x;
+    const dy = a.y - y;
+    if (dx * dx + dy * dy <= radiusSq) {
+      hitFieldAsteroid(i, run.rng);
+      continue;
+    }
+    i++;
+  }
+
+  // A minefield room's own static mines chain off a nearby blast too — a rocket, another
+  // mine, anything routed through here sets off whatever it lands close enough to, the same
+  // way it would if the player had walked into it.
+  const mines = run.room?.mines;
+  if (mines) {
+    for (let i = mines.length - 1; i >= 0; i--) {
+      const mine = mines[i];
+      const dx = mine.x - x;
+      const dy = mine.y - y;
+      if (dx * dx + dy * dy > radiusSq) continue;
+      mines.splice(i, 1);
+      const trigger = mine.radius + MINE_CHAIN_TRIGGER_MARGIN;
+      const pdxm = run.player.x - mine.x;
+      const pdym = run.player.y - mine.y;
+      if (pdxm * pdxm + pdym * pdym <= trigger * trigger) hurtPlayer(run, MINE_CHAIN_DAMAGE, mine.x, mine.y);
+      emit(EVENTS.MINE_DETONATE, { x: mine.x, y: mine.y });
+    }
+  }
+
+  // The player isn't spared either — close enough to a strong blast and it shoves them too.
+  const player = run.player;
+  const pdx = player.x - x;
+  const pdy = player.y - y;
+  const pDistSq = pdx * pdx + pdy * pdy;
+  if (pDistSq <= radiusSq) {
+    const pDist = Math.sqrt(pDistSq) || 1;
+    const push = knockStrength * (1 - pDist / (radius || 1)) * 0.5;
+    player.knockX = (player.knockX ?? 0) + (pdx / pDist) * push;
+    player.knockY = (player.knockY ?? 0) + (pdy / pDist) * push;
+  }
 }
+
+/** Mirrors run.js's own MINE_DAMAGE/MINE_TRIGGER_MARGIN — kept as a local constant rather than
+ *  imported to avoid a circular import (run.js already imports explode() from this file). */
+const MINE_CHAIN_DAMAGE = 18;
+const MINE_CHAIN_TRIGGER_MARGIN = 14;
+
+/** Never enough to fling something off the arena outright — this reads as a shove, not a
+ *  launch. Raised from 260: at that strength bodies barely travelled before friction caught
+ *  up with them, which undersold how strong an explosion is meant to feel. */
+const EXPLOSION_KNOCK_CAP = 420;
+/** How long a body caught in an explosion is stunned — long enough to visibly drift on the
+ *  knockback alone before its own behaviour takes back over. Extended alongside the stronger
+ *  knockback above, so the whole tumble actually finishes before control comes back. */
+const EXPLOSION_STUN_DURATION = 0.7;
+/** A regular shot's own knockback is much lighter than an explosion's — a deflection, not a
+ *  throw. */
+const SHOT_KNOCK_CAP = 55;
 
 /** Player bullets against enemies. @returns {number} kills */
 function resolvePlayerShots(run) {
@@ -521,9 +652,32 @@ function resolvePlayerShots(run) {
       }
     }
 
+    if (!consumed) {
+      for (let a = 0; a < fieldAsteroids.count; a++) {
+        const asteroid = fieldAsteroids.items[a];
+        const reach = asteroid.radius + shot.radius;
+        const distSq = pointSegmentDistanceSq(
+          asteroid.x,
+          asteroid.y,
+          shot.prevX,
+          shot.prevY,
+          shot.x,
+          shot.y,
+        );
+        if (distSq > reach * reach) continue;
+
+        hitFieldAsteroid(a, run.rng);
+        if (shot.pierce > 0) shot.pierce--;
+        else consumed = true;
+        break;
+      }
+    }
+
     for (let e = 0; e < enemies.count && !consumed; e++) {
       const enemy = enemies.items[e];
-      const reach = enemy.size + shot.radius;
+      // A proximity-fused shot (Mina Sismica) senses far past its own visual hitbox — see
+      // fireVolley()'s own note on where proximityRadius comes from.
+      const reach = enemy.size + Math.max(shot.radius, shot.proximityRadius || 0);
       // Swept against the whole step, not just where the shot ended up.
       const distSq = pointSegmentDistanceSq(
         enemy.x,
@@ -562,10 +716,16 @@ function resolvePlayerShots(run) {
 
       shot.hitList.push(enemy);
 
+      // A light shove along the shot's own travel direction — a glancing shot from the side
+      // visibly nudges its target off-line. Capped low: this is a deflection, not the real
+      // knockback a strong explosion gives.
+      const shotSpeed = Math.hypot(shot.vx, shot.vy) || 1;
+      applyKnockback(e, shot.vx / shotSpeed, shot.vy / shotSpeed, Math.min(SHOT_KNOCK_CAP, shot.damage * 1.5));
+
       if (landHit(run, e, shot.damage, shot.crit, shot.x, shot.y)) kills++;
       // A per-shot blast radius, rather than the player's own `explosionRadius` stat — used
       // by the bomber-role companion, whose shots detonate whether or not the build itself
-      // ever picked the Detonación ability.
+      // ever picked the Detonacion ability.
       if (shot.blastRadius > 0) explode(run, shot.x, shot.y, shot.blastRadius, shot.damage);
 
       if (shot.pierce > 0) {
@@ -705,6 +865,34 @@ function resolveContact(run, dt) {
       damageEnemy(i, player.stats.thorns, false, player.x, player.y);
     }
     // One contact hit per step; invulnerability frames handle the rest.
+    return;
+  }
+
+  // Ramming a drifting asteroid: a minor incidental hazard, not a real threat — small damage,
+  // and it splits same as a shot would, but with no loot. Loot stays exclusive to being shot.
+  for (let i = 0; i < asteroids.count; i++) {
+    const a = asteroids.items[i];
+    const reach = a.radius + player.stats.size;
+    const dx = a.x - player.x;
+    const dy = a.y - player.y;
+    if (dx * dx + dy * dy > reach * reach) continue;
+
+    hurtPlayer(run, ASTEROID_CONTACT_DAMAGE, a.x, a.y);
+    hitAsteroid(i, run.rng, false);
+    return;
+  }
+
+  // Same treatment for the asteroid field's own rocks — they never dropped loot to begin
+  // with, so there's no separate "no loot" flag needed here.
+  for (let i = 0; i < fieldAsteroids.count; i++) {
+    const a = fieldAsteroids.items[i];
+    const reach = a.radius + player.stats.size;
+    const dx = a.x - player.x;
+    const dy = a.y - player.y;
+    if (dx * dx + dy * dy > reach * reach) continue;
+
+    hurtPlayer(run, ASTEROID_CONTACT_DAMAGE, a.x, a.y);
+    hitFieldAsteroid(i, run.rng);
     return;
   }
 }

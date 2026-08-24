@@ -73,6 +73,7 @@ import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
 import { rockets, mines, beams } from "../game/arsenal.js";
 import { asteroids } from "../game/asteroids.js";
+import { fieldAsteroids } from "../game/asteroidfield.js";
 import {
   pedestalAvailable,
   TRANSITION_TIME,
@@ -84,7 +85,7 @@ import { MOTHERSHIP_TITAN_WARP_DELAY } from "../game/room.js";
 import { CRUISER_DEPART_DURATION } from "../game/cruiser.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm, currentBpm } from "../core/rhythm.js";
-import { drawHitRipples, smoke, gridDisplacement, gridWell } from "./effects.js";
+import { drawHitRipples, smoke, burst, gridDisplacement, gridWell } from "./effects.js";
 import {
   square,
   circle,
@@ -147,21 +148,36 @@ export function renderScene(run, alpha, hint) {
   );
 
   if (run.room && run.room.alarmTime > 0) drawEliteAlarm(ctx, run.room, run.time);
-  if (run.room) drawDoors(ctx, run.room, run.time);
+  // The exit itself no longer renders for most room types — see the removed
+  // drawDoors()/drawExitPortal() pair that used to draw a black-hole portal here. It is still
+  // a real, walkable exit either way (isPlayerAtExit() in room.js). The altar is the one
+  // exception: with no pedestal footprint drawn at its own exit point, the room read as having
+  // nowhere obvious to leave from, so its own green portal is drawn back in below.
+  if (run.room?.type === "altar" && run.room.exit.open) drawAltarExit(ctx, run.room.exit, run.time);
   drawJoystick(ctx);
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
   if (run.room) drawPedestals(ctx, run, run.time);
-  if (run.room?.minefield) drawMines(ctx, run.room.mines, run.time);
+  // The bounty hunter intercepts mid-jump, with the warp's own streak field standing in for
+  // the room — the old room's own mines, asteroids and allied ships have no business still
+  // being visible over that backdrop, so none of them draw while it's up.
+  const inBountyWarp = run.warpMode === "bounty";
+  if (run.room?.minefield && !inBountyWarp) drawMines(ctx, run.room.mines, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
   if (run.player.stats.constellation) drawConstellation(ctx, run.time);
   drawMissiles(ctx, alpha);
   drawArsenal(ctx, run, alpha);
-  drawAsteroids(ctx);
-  if (run.room?.cruiser?.alive) drawCruiser(ctx, run.room.cruiser);
-  if (run.allySquad.active) drawAllySquad(ctx, run.allySquad, run.time);
+  if (!inBountyWarp) drawAsteroids(ctx);
+  if (!inBountyWarp && run.room?.cruiser?.alive) drawCruiser(ctx, run.room.cruiser);
+  if (!inBountyWarp && run.room) {
+    for (const cruiser of run.room.cruiserSquad) {
+      if (cruiser.alive) drawCruiser(ctx, cruiser);
+    }
+  }
+  if (!inBountyWarp && run.allySquad.active) drawAllySquad(ctx, run.allySquad, run.time);
   if (run.room) drawTitanWarp(ctx, run.room);
+  if (run.comet.phase) drawComet(ctx, run.comet, run.time);
 
   // The tutorial hint, first-run hint and kill counter all used to be drawn right here, but
   // that put them through the bloom pass along with the fight itself — fine for the glowing
@@ -172,12 +188,14 @@ export function renderScene(run, alpha, hint) {
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
   if (run.bossVictoryPhase === "orbit") drawBossOrbit(ctx, run);
+  if (run.bountyDragActive) drawBountyChain(ctx, run);
+  if (run.girlfriend.active) drawGirlfriend(ctx, run.girlfriend, run.time);
   drawPlayer(ctx, run, alpha, run.time);
   // An orb jump's cruise leg holds `run.transition` at 0 for however long the player takes to
   // choose — it is still very much mid-jump, just not counting down. `inWarp` is the general
   // "is a jump of any kind actually happening" test; `drawRoomTransition` itself already
   // no-ops once `warpIntensity` drops near zero, so this only has to rule out "no jump at all".
-  const inWarp = run.transition > 0 || run.warpMode === "orb";
+  const inWarp = run.transition > 0 || run.warpMode === "orb" || run.warpMode === "bounty";
   if (inWarp) drawRoomTransition(ctx, run);
 }
 
@@ -323,6 +341,19 @@ function drawTutorialHint(ctx, label, y) {
  * @param {import('../game/run.js').Run} run
  */
 export function warpIntensity(run) {
+  if (run.warpMode === "bounty") {
+    // The interception's own climb-out-then-descend jump ramps up and back down exactly like
+    // an ordinary room change (same sin curve, same run.transition/transitionTotal) — this is
+    // what makes it read as a real flight rather than a teleport into the fight. Once landed
+    // (bountyWarping false) it holds at full streak intensity for the whole encounter instead:
+    // the hunter boarded mid-flight, not a room the ship ever actually arrived in.
+    if (!run.bountyWarping) return 1;
+    if (run.transition <= 0) return 1;
+    const total = run.transitionTotal || TRANSITION_TIME;
+    const progress = clamp(1 - run.transition / total, 0, 1);
+    return Math.sin(progress * Math.PI);
+  }
+
   if (run.warpMode === "orb") {
     if (run.warpPhase === "accel") {
       const total = run.transitionTotal || ORB_ACCEL_TIME;
@@ -1000,7 +1031,7 @@ export function drawMenuBackdrop(ctx, time) {
 }
 
 /**
- * The élite room's security-alarm intro: a hard red pulse over the whole arena, fast enough
+ * The elite room's security-alarm intro: a hard red pulse over the whole arena, fast enough
  * to read as a warning klaxon rather than the gentler beat-synced glows used everywhere else.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('../game/room.js').Room} room
@@ -1024,71 +1055,6 @@ function drawEliteAlarm(ctx, room, time) {
  * @param {import('../game/room.js').Room} room
  * @param {number} time
  */
-function drawDoors(ctx, room, time) {
-  // A combat or elite clear now launches its jump the instant the reward orb's ability is
-  // chosen (see chooseAbility() in run.js) — the door is never walked to in the ordinary
-  // case, so drawing a portal there would be advertising a destination that mostly never
-  // gets used. It still technically opens, as a silent fallback for the rare case where
-  // every ability is already owned and no choice is offered (see offerChoice()'s early
-  // return) — invisible there, but still a real, walkable exit.
-  //
-  // A boss room's jump is the same story from a different trigger: it launches itself once
-  // the strike wing has flown clear (see the BOSS_STRIKE_COMPLETE handler in run.js), so its
-  // door is exactly as unused in the ordinary case and gets the same treatment.
-  if (room.type === "combat" || room.type === "elite" || room.type === "boss") return;
-
-  const exit = room.exit;
-  if (!exit.open) return;
-  drawExitPortal(ctx, exit.x, exit.y, exit.color ?? "#5dffa0", time);
-}
-
-/**
- * A black hole where the exit used to be a door: a true-black void with a bright accretion
- * disk swirling around it, drawn in the exit's own colour so the room's identity survives the
- * redesign. It still breathes gently, the same cue the door used to give.
- * @param {CanvasRenderingContext2D} ctx
- * @param {number} x @param {number} y @param {string} color @param {number} time
- */
-function drawExitPortal(ctx, x, y, color, time) {
-  const breathe = 0.85 + 0.15 * Math.sin(time * 4);
-  const coreRadius = 14 * breathe;
-
-  ctx.save();
-
-  // The accretion disk: a few arcs at different radii, each rotating at its own rate so the
-  // whole thing reads as swirling matter rather than a single spinning ring.
-  for (let i = 0; i < 3; i++) {
-    const radius = coreRadius + 8 + i * 7;
-    const speed = 1.6 - i * 0.35;
-    const start = time * speed + i * 2.1;
-    ctx.globalAlpha = 0.5 - i * 0.12;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, start, start + Math.PI * 1.1);
-    ctx.stroke();
-  }
-
-  // Gravitational glow just outside the disk, soft enough to not compete with the void itself.
-  const glow = ctx.createRadialGradient(x, y, coreRadius, x, y, coreRadius + 36);
-  glow.addColorStop(0, `${color}55`);
-  glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-  ctx.globalAlpha = 0.8;
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(x, y, coreRadius + 36, 0, TAU);
-  ctx.fill();
-
-  // The void itself, on top of everything: true black, nothing shows through it.
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#000000";
-  ctx.beginPath();
-  ctx.arc(x, y, coreRadius, 0, TAU);
-  ctx.fill();
-
-  ctx.restore();
-}
-
 /** The joystick: an idle base at a fixed home when no finger is down, or the live stick
  *  wherever the current touch actually landed while one is. */
 function drawJoystick(ctx) {
@@ -1116,6 +1082,23 @@ function drawJoystick(ctx) {
  * @param {import('../game/run.js').Run} run
  * @param {number} time
  */
+/**
+ * The altar's own green portal, drawn once its exit actually opens — a slowly rotating vortex
+ * of rings rather than a static circle, so it reads as something the room is doing rather
+ * than a flat marker painted on the floor.
+ * @param {CanvasRenderingContext2D} ctx @param {{x:number,y:number}} exit @param {number} time
+ */
+function drawAltarExit(ctx, exit, time) {
+  withGlow(ctx, "rgba(93, 255, 160, 0.6)", 18, () => {
+    for (let i = 0; i < 3; i++) {
+      const radius = 10 + i * 7 + Math.sin(time * 2 + i) * 2;
+      const alpha = 0.5 - i * 0.12;
+      ring(ctx, exit.x, exit.y, radius, `rgba(93, 255, 160, ${alpha.toFixed(2)})`, 2);
+    }
+  });
+  circle(ctx, exit.x, exit.y, 5, "#eafff2");
+}
+
 function drawPedestals(ctx, run, time) {
   const room = run.room;
   if (!room) return;
@@ -1407,7 +1390,7 @@ export function drawEclipseOverlay(ctx, elapsed) {
 }
 
 /**
- * Constelación: a faint line joining each consecutive pair of live player shots — the actual
+ * Constelacion: a faint line joining each consecutive pair of live player shots — the actual
  * damage line combat.js's updateConstellation() checks against, drawn at full opacity so its
  * reach is never a guess.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
@@ -1615,26 +1598,100 @@ function drawArsenal(ctx, run, alpha) {
   }
 }
 
-/** A jagged rock silhouette, cheap and deterministic per asteroid via its own fixed seed. */
-function drawAsteroids(ctx) {
-  const items = asteroids.items;
-  for (let i = 0; i < asteroids.count; i++) {
+/**
+ * A lumpy rock silhouette, cheap and deterministic per asteroid via its own fixed seed. Less
+ * spiky than a plain wobbled polygon reads — real asteroids are rounded and cratered, not
+ * star-shaped — and a rim-lit gradient plus a couple of crater pits sell the "rock", not
+ * just "irregular blob".
+ */
+/**
+ * The comet event: a pulsing warning line the full length of its eventual flight path during
+ * the "warning" phase, then the comet itself — a bright core with a long trailing tail — once
+ * it actually crosses during "firing".
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof import('../game/comet.js').createCometState>} comet
+ * @param {number} time
+ */
+function drawComet(ctx, comet, time) {
+  if (comet.phase === "warning") {
+    const pulse = 0.4 + 0.35 * Math.abs(Math.sin(time * 10));
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.strokeStyle = "#ff5c3d";
+    ctx.globalAlpha = pulse;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(comet.fromX, comet.fromY);
+    ctx.lineTo(comet.toX, comet.toY);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (comet.phase !== "firing") return;
+
+  const dirX = Math.cos(comet.angle);
+  const dirY = Math.sin(comet.angle);
+  const tailLength = 140;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+
+  // The tail: a tapering gradient stroke behind the core, along the exact line it travels.
+  const tailGradient = ctx.createLinearGradient(
+    comet.x - dirX * tailLength,
+    comet.y - dirY * tailLength,
+    comet.x,
+    comet.y,
+  );
+  tailGradient.addColorStop(0, "rgba(255, 140, 61, 0)");
+  tailGradient.addColorStop(1, "rgba(255, 220, 160, 0.9)");
+  ctx.strokeStyle = tailGradient;
+  ctx.lineWidth = 26;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(comet.x - dirX * tailLength, comet.y - dirY * tailLength);
+  ctx.lineTo(comet.x, comet.y);
+  ctx.stroke();
+
+  // The core: a bright white-hot centre over a warm orange body.
+  circle(ctx, comet.x, comet.y, 22, "#ff5c3d");
+  circle(ctx, comet.x, comet.y, 12, "#ffe9c4");
+  ctx.restore();
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {{items: any[], count: number}} pool */
+function drawAsteroidPool(ctx, pool) {
+  const items = pool.items;
+  for (let i = 0; i < pool.count; i++) {
     const a = items[i];
     // Each rock's own corner count, rolled at spawn — no two asteroids in a room read as the
-    // same silhouette copy-pasted.
-    const points = a.sides ?? 8;
+    // same silhouette copy-pasted. More points than before, and less wobble amplitude, so the
+    // outline reads as lumpy rather than jagged.
+    const points = Math.max(10, a.sides ?? 10);
     ctx.save();
     ctx.translate(a.x, a.y);
     ctx.rotate(a.spin);
-    ctx.fillStyle = "#7a6a58";
-    ctx.strokeStyle = "#3a3128";
+
+    // A soft directional gradient rather than a flat fill — one side catches the light, the
+    // other falls into shadow, which is most of what makes a silhouette read as a solid,
+    // roughly-spherical body instead of a flat painted shape.
+    const gradient = ctx.createLinearGradient(-a.radius, -a.radius, a.radius, a.radius);
+    gradient.addColorStop(0, "#9c8a72");
+    gradient.addColorStop(0.55, "#7a6a58");
+    gradient.addColorStop(1, "#4a3f34");
+
+    ctx.fillStyle = gradient;
+    ctx.strokeStyle = "#2e261f";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let p = 0; p < points; p++) {
       const angle = (p / points) * TAU;
       // A cheap deterministic wobble off the asteroid's own seed, so its silhouette stays
-      // fixed frame to frame instead of crawling.
-      const wobble = 0.7 + 0.3 * Math.sin(angle * 3 + a.seed) + 0.08 * Math.sin(angle * 5 + a.seed * 1.7);
+      // fixed frame to frame instead of crawling. Tighter than before (0.82..1.0 rather than
+      // 0.4..1.0) — a lumpy boulder, not a spiky asterisk.
+      const wobble = 0.88 + 0.09 * Math.sin(angle * 3 + a.seed) + 0.03 * Math.sin(angle * 5 + a.seed * 1.7);
       const r = a.radius * wobble;
       const px = Math.cos(angle) * r;
       const py = Math.sin(angle) * r;
@@ -1644,8 +1701,117 @@ function drawAsteroids(ctx) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // Two or three craters, deterministically placed from the asteroid's own seed so they
+    // never crawl or reshuffle between frames — small dark pits with a thin rim highlight.
+    const craterCount = 2 + (Math.floor(a.seed * 3.7) % 2);
+    for (let c = 0; c < craterCount; c++) {
+      const ca = a.seed * (2.1 + c * 1.9) + c * 2.4;
+      const cd = a.radius * (0.25 + 0.35 * Math.abs(Math.sin(a.seed * (1.3 + c))));
+      const cx = Math.cos(ca) * cd;
+      const cy = Math.sin(ca) * cd;
+      const cr = a.radius * (0.14 + 0.08 * Math.abs(Math.sin(a.seed * (0.6 + c * 2))));
+      ctx.fillStyle = "rgba(30, 24, 18, 0.55)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, cr, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(160, 140, 115, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx - cr * 0.25, cy - cr * 0.25, cr * 0.85, 0, TAU);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
+}
+
+/**
+ * The chain tug-of-war: the real, physical link is between the hunter and the player — it's
+ * the hunter doing the dragging, walking itself toward a fixed green portal and towing the
+ * player along behind on the chain the whole way. The portal never pulls on its own; it's only
+ * ever the destination. Tautness and colour on the real chain climb with how close the player
+ * actually is to the hunter; the thin guide line to the portal just shows how much leash the
+ * hunter itself still has left to close.
+ * @param {CanvasRenderingContext2D} ctx @param {import('../game/run.js').Run} run
+ */
+function drawBountyChain(ctx, run) {
+  /** @type {any} */
+  let hunter = null;
+  for (let i = 0; i < enemies.count; i++) {
+    if (enemies.items[i].id === "bountyHunter") {
+      hunter = enemies.items[i];
+      break;
+    }
+  }
+  if (!hunter) return;
+
+  const player = run.player;
+  const portalX = run.bountyPortalX;
+  const portalY = run.bountyPortalY;
+
+  const dx = hunter.x - player.x;
+  const dy = hunter.y - player.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  // How taut the actual chain is — the only thing the rope's own colour and thickness react
+  // to, since that's the link doing the real dragging.
+  const tension = clamp(1 - dist / 340, 0, 1);
+  const color = lerpColor("#9db4ff", "#ff3d3d", tension);
+
+  // A slight zig-zag along the line, tighter and faster as tension climbs, rather than a
+  // dead-straight rope — reads as something under load, not a ruler.
+  const links = Math.max(4, Math.round(dist / 26));
+  const wobbleAmp = 4 + tension * 6;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.4 + tension * 2.4;
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(player.x, player.y);
+  for (let i = 1; i < links; i++) {
+    const t = i / links;
+    const px = player.x + dx * t;
+    const py = player.y + dy * t;
+    const side = i % 2 === 0 ? 1 : -1;
+    const wobble = Math.sin(performance.now() * 0.018 + i) * wobbleAmp * side;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+    ctx.lineTo(px + nx * wobble, py + ny * wobble);
+  }
+  ctx.lineTo(hunter.x, hunter.y);
+  ctx.stroke();
+
+  // A thin, undulation-free guide from the hunter to the portal — not a physical pull, just
+  // showing how much of its own advance the hunter still has left before the leash runs out.
+  ctx.globalAlpha = 0.3;
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([6, 7]);
+  ctx.beginPath();
+  ctx.moveTo(hunter.x, hunter.y);
+  ctx.lineTo(portalX, portalY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // How close the player specifically is to the portal — the only thing that actually decides
+  // capture — separate from the rope's own tension, since the hunter closing distance doesn't
+  // by itself mean the player is anywhere near it yet.
+  const portalDist = Math.hypot(portalX - player.x, portalY - player.y);
+  const portalProximity = clamp(1 - portalDist / 520, 0, 1);
+  withGlow(ctx, "rgba(93, 255, 160, 0.7)", 22, () => {
+    for (let i = 0; i < 3; i++) {
+      const radius = (12 + i * 9) * (0.7 + portalProximity * 0.5);
+      const alpha = 0.55 - i * 0.13;
+      ring(ctx, portalX, portalY, radius, `rgba(93, 255, 160, ${alpha.toFixed(2)})`, 2);
+    }
+  });
+}
+
+/** Both asteroid pools share the same silhouette — the field's own rocks are just a second,
+ *  denser, non-looting population layered on top of the ordinary rare one. */
+function drawAsteroids(ctx) {
+  drawAsteroidPool(ctx, asteroids);
+  drawAsteroidPool(ctx, fieldAsteroids);
 }
 
 /**
@@ -1695,13 +1861,16 @@ function drawCruiser(ctx, cruiser) {
   }
 
   // A faint smoke trail behind it as it drifts, and a heavier haze once it is badly hurt —
-  // the same near-death smoke language every other big hull now uses.
+  // the same near-death smoke language every other big hull now uses. The rescue ship's own
+  // trail is much heavier throughout, whatever its health — it's meant to read as visibly
+  // crippled the whole way across, not just once it's actually low.
   if (!cruiser.departing) {
-    if (Math.random() < 0.5) {
+    const wounded = cruiser.variant === "rescue";
+    if (Math.random() < (wounded ? 0.95 : 0.5)) {
       smoke(x - Math.cos(cruiser.facing) * cruiser.halfWidth, y - Math.sin(cruiser.facing) * cruiser.halfWidth, {
-        size: 3.5,
-        life: 0.9,
-        speed: 6,
+        size: wounded ? 6 : 3.5,
+        life: wounded ? 1.4 : 0.9,
+        speed: wounded ? 10 : 6,
       });
     }
     if (cruiser.health < cruiser.maxHealth * 0.4 && Math.random() < 0.35) {
@@ -1815,46 +1984,108 @@ function drawCruiser(ctx, cruiser) {
 }
 
 /**
- * The ally squad: three small ships, always facing left (their whole pass runs right to
- * left), with a speed streak trailing behind them while they're actually moving and a
- * bright muzzle flash under all three during the bombing pause.
+ * The ally squad: both the small sweep and the boss-killing strike wing fly the same shape now
+ * — a continuous bottom-to-top pass, engine trailing the whole way, that never actually stops
+ * to bomb. Bigger hulls than the old stop-and-drop version, since there's no longer a held
+ * moment for a small ship to read clearly in.
  * @param {CanvasRenderingContext2D} ctx
  * @param {ReturnType<typeof import('../game/allies.js').createAllySquad>} squad
  * @param {number} time
  */
+/**
+ * "Tu Novia Se Une A La Batalla": a small pink triangular hull with a steady sparkle drip —
+ * distinct from both the player's own square silhouette and the yellow/orange allied squad,
+ * since she reads as a second character, not a summon.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/girlfriend.js').GirlfriendState} g
+ * @param {number} time
+ */
+function drawGirlfriend(ctx, g, time) {
+  const half = 11;
+  ctx.save();
+  ctx.translate(g.x, g.y);
+  ctx.rotate(g.facing + Math.PI / 2);
+
+  withGlow(ctx, "rgba(255, 110, 220, 0.6)", 14, () => {
+    ctx.beginPath();
+    ctx.moveTo(0, -half * 1.3);
+    ctx.lineTo(half, half * 0.9);
+    ctx.lineTo(0, half * 0.5);
+    ctx.lineTo(-half, half * 0.9);
+    ctx.closePath();
+    ctx.fillStyle = "#ff6edc";
+    ctx.fill();
+    ctx.strokeStyle = "#ffe3f8";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  });
+  circle(ctx, 0, -half * 0.1, half * 0.32, "#ffffff");
+  ctx.restore();
+
+  // A slow, ambient drip of sparkle motes — independent of combat, just there.
+  if (g.sparkleTimer <= 0) {
+    g.sparkleTimer = 0.12;
+    const angle = time * 3 + g.x * 0.01;
+    burst(g.x + Math.cos(angle) * half * 1.6, g.y + Math.sin(angle) * half * 1.6, 1, "#ffd6f5");
+  }
+}
+
 function drawAllySquad(ctx, squad, time) {
-  const moving = squad.phase === "entering" || squad.phase === "leaving";
+  // Straight up, always — both modes fly bottom-to-top now, nothing left that travels sideways.
+  const tailX = 0;
+  const tailY = 1;
+
   for (const ship of squad.ships) {
-    if (moving) {
-      // A streak trailing to the right (behind, since travel is right-to-left) plus an
-      // occasional smoke puff, so the pass reads as fast rather than gliding.
-      ctx.save();
-      ctx.globalAlpha = 0.55;
-      ctx.strokeStyle = "rgba(200, 240, 255, 0.8)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(ship.x, ship.y);
-      ctx.lineTo(ship.x + 46, ship.y);
-      ctx.stroke();
-      ctx.restore();
-      if (Math.random() < 0.6) smoke(ship.x + 20, ship.y, { size: 3, life: 0.5, speed: 10 });
+    // A streak trailing behind, opposite the direction of travel, plus an occasional smoke
+    // puff, so the pass reads as fast rather than gliding — drawn every frame now, since the
+    // squad is never actually holding still any more.
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = "rgba(200, 240, 255, 0.8)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ship.x, ship.y);
+    ctx.lineTo(ship.x + tailX * 60, ship.y + tailY * 60);
+    ctx.stroke();
+    ctx.restore();
+    if (Math.random() < 0.6) {
+      smoke(ship.x + tailX * 26, ship.y + tailY * 26, { size: 4, life: 0.55, speed: 12 });
     }
 
-    withGlow(ctx, COLORS.allyGlow, 12, () => {
-      square(ctx, ship.x, ship.y, 11, COLORS.ally);
+    // A bright engine flame at the tail, same nozzle-with-a-bright-core language every other
+    // ship in the game uses.
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const flare = 0.75 + 0.25 * Math.sin(time * 24 + ship.x * 0.05);
+    ctx.strokeStyle = COLORS.ally;
+    ctx.globalAlpha = 0.6 * flare;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ship.x + tailX * 10, ship.y + tailY * 10);
+    ctx.lineTo(ship.x + tailX * 22, ship.y + tailY * 22);
+    ctx.stroke();
+    ctx.restore();
+
+    withGlow(ctx, COLORS.allyGlow, 16, () => {
+      ctx.save();
+      ctx.translate(ship.x, ship.y);
+      ctx.rotate(-Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(-10, -12);
+      ctx.lineTo(-10, 12);
+      ctx.closePath();
+      ctx.fillStyle = COLORS.ally;
+      ctx.fill();
+      ctx.restore();
     });
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(ship.x - 3, ship.y - 4, 6, 8);
+    ctx.fillRect(ship.x - 4, ship.y - 4, 8, 8);
   }
 
-  if (squad.phase === "bombing") {
-    const cx = (arena.left + arena.right) / 2;
-    const cy = (arena.top + arena.bottom) / 2;
-    const pulse = 0.6 + 0.4 * Math.sin(time * 30);
-    withGlow(ctx, "rgba(255, 243, 196, 0.9)", 40, () => {
-      circle(ctx, cx, cy, 26 * pulse, "rgba(255, 243, 196, 0.5)");
-    });
-  }
+  // The bomb's own flash and shockwave are handled entirely by feedback.js's own
+  // ALLY_SQUAD_BOMB listener now — there's no separate "bombing" phase to hold a pulse on any
+  // more, since neither wing ever actually stops.
 }
 
 /**
@@ -1954,6 +2185,12 @@ function drawEnemies(ctx, alpha) {
     const x = lerp(e.prevX, e.x, alpha);
     const y = lerp(e.prevY, e.y, alpha);
 
+    // Same rule the player's own ship follows: past the grid's own top or bottom edge there
+    // is nothing to be drawn over but the HUD strip or open black, so anything still outside
+    // — most visibly something walking in via the `entering` system — simply isn't drawn
+    // until it has actually crossed into the grid.
+    if (y < arena.top || y > arena.bottom) continue;
+
     // The charger's wind-up is the contract with the player: always visible before the dash.
     if (e.state === "winding") {
       drawChargeTelegraph(ctx, e, x, y);
@@ -2005,7 +2242,9 @@ function drawEnemies(ctx, alpha) {
     const hit = e.dashPhase === "dashing";
     // The flanker's spiral run has it strafing sideways more than facing forward, so it spins
     // on its own travelled speed instead of snapping to face the player like every other shape.
-    const rotation = e.behavior === "flank" ? e.spinAngle : e.facing;
+    // Tumbling from a real explosion overrides whatever the behaviour itself wanted to face —
+    // an unconscious body doesn't hold a heading.
+    const rotation = (e.behavior === "flank" ? e.spinAngle : e.facing) + (e.knockSpin || 0);
     // No enemy carries a health bar: its own body colour bleeds toward red as it takes
     // damage instead, so the fight stays readable without a strip of UI over every target.
     // Near death it pulses — a fast flicker between its reddened colour and pure red — which
@@ -2018,6 +2257,41 @@ function drawEnemies(ctx, alpha) {
         const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.02);
         bodyColor = lerpColor(bodyColor, "#ff2d2d", pulse);
       }
+
+      // The bounty hunter only: it visibly comes apart as it takes damage, shedding real
+      // fragments rather than just reddening — the harder it's been hit, the more often a
+      // piece breaks loose. Never while it's already shielded and running; a ship that's
+      // decided to flee isn't shedding parts any more, it's just leaving.
+      if (e.id === "bountyHunter" && e.state !== "shielding" && e.state !== "fleeing") {
+        if (Math.random() < 0.02 + hurtRatio * 0.1) {
+          burst(x + (Math.random() - 0.5) * e.size, y + (Math.random() - 0.5) * e.size, 2, "#8a94a3", {
+            kind: "shard",
+            speed: 55,
+            size: 3,
+            life: 0.7,
+            inheritX: e.vx * 0.3,
+            inheritY: e.vy * 0.3,
+          });
+        }
+      }
+    }
+
+    // Poison: a pulsing green tint over whatever colour the body already is — including its
+    // own damage-reddened one — plus the occasional rising bead, so the tick damage itself is
+    // something to actually watch happen rather than a number quietly draining off health.
+    if (!hit && e.poisonTime > 0) {
+      const poisonPulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.012 + e.phase);
+      bodyColor = lerpColor(bodyColor, "#5dff7a", 0.3 + 0.25 * poisonPulse);
+      if (Math.random() < 0.16) {
+        burst(x + (Math.random() - 0.5) * e.size, y - e.size * 0.3, 1, "#5dff7a", {
+          kind: "smoke",
+          speed: 16,
+          size: 2.2,
+          life: 0.55,
+          drag: 0.5,
+          additive: false,
+        });
+      }
     }
 
     // Engine nozzles: drawn behind whatever direction the body is actually travelling, with a
@@ -2026,8 +2300,33 @@ function drawEnemies(ctx, alpha) {
     // Each flame now has a bright core right at the hull, the same "nozzle" punctuation the
     // player's own engine uses, so the fire visibly comes from a port instead of just trailing
     // off the body like a comet.
+    // The bounty hunter is the one exception — no exhaust at all, on purpose: it orbits the
+    // player facing them the whole time, and a nozzle plainly showing which way it's actually
+    // travelling would give its next move away before it happens.
+    // Fleeing reads as an actual jump to hyperspace, not just a fast retreat — a burst of
+    // streak lines rushing past it, the same visual language the player's own warp jumps use,
+    // rather than the ordinary engine nozzle every other enemy gets (which it never shows at
+    // all — see the exclusion just below).
+    if (e.id === "bountyHunter" && e.fleeing) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = "rgba(200, 235, 255, 0.85)";
+      ctx.lineCap = "round";
+      for (let i = 0; i < 6; i++) {
+        const sx = x + (Math.random() - 0.5) * e.size * 3.4;
+        const len = 40 + Math.random() * 70;
+        ctx.globalAlpha = 0.35 + Math.random() * 0.4;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx, y + e.size * 1.5);
+        ctx.lineTo(sx, y + e.size * 1.5 + len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     const speed = Math.hypot(e.vx, e.vy);
-    if (speed > 12 && !hit) {
+    if (speed > 12 && !hit && e.id !== "bountyHunter") {
       const dirX = e.vx / speed;
       const dirY = e.vy / speed;
       const len = Math.min(e.size * 2.6, speed * 0.075);
@@ -2219,7 +2518,7 @@ function drawSummons(ctx, run) {
     ctx.restore();
   }
 
-  // Parásito: a small pink turret, blinking out over its last half-second so its disappearance
+  // Parasito: a small pink turret, blinking out over its last half-second so its disappearance
   // reads as expiring rather than just vanishing off-frame.
   for (const p of summons.parasites) {
     const alpha = p.life < 0.5 ? 0.3 + 0.7 * Math.abs(Math.sin(run.time * 20)) : 1;
@@ -2270,6 +2569,13 @@ function drawPlayer(ctx, run, alpha, time) {
   const player = run.player;
   let x = lerp(player.prevX, player.x, alpha);
   let y = lerp(player.prevY, player.y, alpha);
+
+  // A jump's fly-out/fly-in deliberately sends the ship outside the grid — that's the whole
+  // point, a real departure and arrival rather than a hidden mid-jump swap. But the grid is
+  // the entire stage: past its own top or bottom edge there is nothing to be drawn over except
+  // the HUD strip or open black, so the ship simply isn't drawn out there at all rather than
+  // floating in either.
+  if (y < arena.top || y > arena.bottom) return;
 
   // Invulnerability used to blank the ship out on alternate frames, which read as the player
   // disappearing at the exact moment they most need to see where they are. Now the hull stays
@@ -2350,7 +2656,8 @@ function drawPlayer(ctx, run, alpha, time) {
   // over now" feeling the continuous jump exists to get rid of. Same `inWarp` reasoning as
   // drawRoomTransition() above: an orb jump's cruise leg is still mid-jump with a bare
   // `run.transition` of 0.
-  if (run.transition > 0 || run.warpMode === "orb") {
+  const jumping = run.transition > 0 || run.warpMode === "orb" || run.warpMode === "bounty";
+  if (jumping) {
     const thrust = warpIntensity(run);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
@@ -2365,8 +2672,31 @@ function drawPlayer(ctx, run, alpha, time) {
     ctx.restore();
   }
 
-  drawPlayerBody(ctx, player, x, y, time);
   // The invulnerability fade above writes globalAlpha directly; put it back so nothing drawn
   // after the player inherits a half-transparent context.
   if (invulnerable > 0) ctx.globalAlpha = 1;
+  // The hull itself is deliberately NOT drawn here — see drawPlayerHull()'s own doc for why.
+}
+
+/**
+ * The player's own hull, redrawn crisp on top of the whole bloomed, aberrated frame — called
+ * separately from main.js, after applyPost() rather than as part of renderScene(). Bloom runs
+ * once over the entire composited scene; smearing the one shape the player has to track through
+ * everything else cost it exactly the clarity a fight always needs most. Every other
+ * player-state effect (the shield bubble, the invulnerability ring, star power's corona, the
+ * jump's own thrust flame) stays in drawPlayer() above, ahead of bloom, since those are
+ * genuinely meant to glow — only the hull itself is exempted.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('../game/run.js').Run} run
+ * @param {number} alpha interpolation factor between the last two logic steps
+ * @param {number} time
+ */
+export function drawPlayerHull(ctx, run, alpha, time) {
+  const player = run.player;
+  const x = lerp(player.prevX, player.x, alpha);
+  const y = lerp(player.prevY, player.y, alpha);
+  // Same off-grid cutout as drawPlayer() above — see its own comment for why.
+  if (y < arena.top || y > arena.bottom) return;
+  const jumping = run.transition > 0 || run.warpMode === "orb" || run.warpMode === "bounty";
+  drawPlayerBody(ctx, player, x, y, time, jumping);
 }

@@ -6,6 +6,19 @@
  */
 
 import { Rng } from "../core/rng.js";
+import { input } from "../core/input.js";
+import { lerp } from "../core/math.js";
+import { createCometState, scheduleComet, updateComet } from "./comet.js";
+import {
+  shouldInterceptForBountyHunter,
+  beginBountyWarp,
+  armBountyEncounter,
+  spawnBountyHunterShip,
+  bountyHunterStillPresent,
+  resolveBountyEncounter,
+  getBountyHunter,
+  BOUNTY_RESTING_FY,
+} from "./bountyhunter.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
 import { updateAutoFire, updateCombat, hurtPlayer, explode } from "./combat.js";
@@ -19,14 +32,16 @@ import {
   spawnEnemy,
   temporalAuraSlow,
   enemies,
+  applyKnockback,
 } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
-import { updateAsteroids, resetAsteroids } from "./asteroids.js";
+import { updateAsteroids, resetAsteroids, asteroids } from "./asteroids.js";
 import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from "./cruiser.js";
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
+import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
-import { arena, arenaCenter } from "./arena.js";
+import { arena, arenaCenter, confine } from "./arena.js";
 import {
   recalcStats,
   acquireAbility,
@@ -73,6 +88,21 @@ import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
 // now that it is worth letting the player actually sit with it a beat longer, rather than
 // hurrying through something that turned out to look this good.
 export const TRANSITION_TIME = 1.65;
+/**
+ * How far above the arena's own top edge the ship climbs on its way out — clear of the whole
+ * HUD strip (ROOM.marginTop, 96 units) plus a real buffer, so it actually leaves the visible
+ * frame instead of settling underneath the HUD's own beat bar and counters.
+ */
+const WARP_EXIT_MARGIN = 150;
+/** How far below the arena's bottom edge the ship starts from on its way back in — this one
+ * has nothing else down there to clip through, so it can be generous. */
+const WARP_ENTRY_MARGIN = 90;
+
+/** Smoothstep: eases both ends of a 0..1 range, so the fly-out/fly-in never starts or stops
+ * on a hard edge. @param {number} t */
+function easeInOut(t) {
+  return t * t * (3 - 2 * t);
+}
 /**
  * Leaving a floor is a jump between systems rather than between neighbours, so it gets much
  * longer — long enough for the new world to actually arrive on screen and be looked at.
@@ -148,6 +178,9 @@ export function createRun(
     summons: createSummons(),
     arsenal: createArsenal(),
     allySquad: createAllySquad(),
+    /** "Tu Novia Se Une A La Batalla": an indestructible ally ship, off until that unique
+     * ability is picked — see girlfriend.js. */
+    girlfriend: createGirlfriend(),
     weapon: {
       cooldown: 0,
       /** Queued repeat volleys from Burst and Echo. */
@@ -158,6 +191,10 @@ export function createRun(
     roomIndex: 0,
     /** @type {string[]} */
     plan: [],
+    /** Parallel to `plan`: whether the room at that index pays an ability reward on clear —
+     * see FLOOR_PLANS in data/floors.js. Only meaningful for combat/elite rooms. */
+    /** @type {boolean[]} */
+    rewardPlan: [],
     /** Development-only room type override. Empty in a real build. */
     forceRoomType: "",
     /** Development-only combat sub-roll override — see createRoom() in room.js. */
@@ -202,11 +239,56 @@ export function createRun(
      * run's wave size eases off of. Reset every floor, so an early scare doesn't keep
      * softening rooms for the rest of the run once the player has recovered. */
     minHealthThisFloor: 1,
-    /** Every combat/élite clear that was eligible for an ability reward, whether or not it
-     * actually paid out — see the CLEAR_ROOM handler's 1-in-2 gate below. */
-    rewardClears: 0,
-    /** Max health permanently lost to the Maldición Generosa ability — see recalcStats(). */
+    /** Set when a room's reward was rolled but withheld (the rescue cruiser died) — shown
+     * once, disabled, on the reward screen so the loss reads as concrete. Empty/"" otherwise. */
+    /** @type {import('../data/abilities.js').Ability[]} */
+    deniedChoices: [],
+    deniedReason: "",
+    /**
+     * Where the next room's arrival lands the ship, as a fraction of the new arena's own
+     * width/height — always just below centre, set by captureNextSpawn() at the start of
+     * every jump. Kept as a run field (rather than just hardcoding it in enterRoom()) so a
+     * future variant spot only has to change captureNextSpawn(), not every call site.
+     */
+    nextSpawnFx: 0.5,
+    nextSpawnFy: 0.65,
+    /** Max health permanently lost to the Maldicion Generosa ability — see recalcStats(). */
     curseDebt: 0,
+    /** Which combat room this floor hosts the comet event in, chosen once when the floor is
+     * generated — see generateFloorPlan() in floor.js. -1 if the floor has no combat room at
+     * all to put one in. */
+    cometRoomIndex: -1,
+    /** The comet event's own state machine — see comet.js. */
+    comet: createCometState(),
+    /** Which floor the bounty hunter has already intercepted, so it never fires twice on the
+     * same floor. -1 until the first encounter. */
+    bountyHunterFiredOnFloor: -1,
+    /** What to resume once a bounty hunter encounter resolves — either the plain walkout
+     * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
+     * options rather than re-rolled after the fight. See bountyhunter.js. */
+    bountyResume: /** @type {{mode:'orb', options: import('../data/abilities.js').Ability[]}|null} */ (null),
+    /** Countdown before the hunter ship itself drops in, once the encounter has begun — the
+     * player's own ship and the new track land first. 0 once it has spawned. */
+    bountyIntroTimer: 0,
+    /** True while the interception's own climb-out-then-descend jump is still in flight — see
+     * updateBountyWarp(). False once landed, from which point updateBountyEncounter() runs
+     * the actual fight instead. */
+    bountyWarping: false,
+    /** The chain tug-of-war: whether it's currently pulling, how long it's been running, and
+     * where its green portal actually sits this time (a corner, picked fresh each time the
+     * chain engages) — see updateBountyChain() in run.js, which is the only place these are
+     * ever touched. */
+    bountyDragActive: false,
+    bountyChainTimer: 0,
+    bountyPortalX: 0,
+    bountyPortalY: 0,
+    /** Set the instant the tug is lost — checked once, right after, to launch the punishment
+     * room jump rather than resolving inline mid-physics-update. */
+    bountyDragTriggered: false,
+    /** True for exactly the one room the player gets dragged into — boosts its own wave scale
+     * and gets the hunter itself spawned back in alongside it. Cleared the instant that room
+     * is actually created. */
+    bountyDragPending: false,
     /** Damage multiplier from Multiverso's forbidden pick — resets the instant the room changes. */
     forbiddenDamageMult: 1,
     /** Seconds since the last Eclipse blackout. */
@@ -215,7 +297,7 @@ export function createRun(
     eclipseActive: 0,
     /** Souls banked by El Coleccionista de Almas, 0..10 — the 10th detonates the room. */
     soulCount: 0,
-    /** Re-rolled every 15s by El Bufón: independent multipliers on damage/fire-rate/speed. */
+    /** Re-rolled every 15s by El Bufon: independent multipliers on damage/fire-rate/speed. */
     jesterFactors: { damage: 1, fireRate: 1, speed: 1, timer: 0 },
     rerollsLeft: 0,
     transition: 0,
@@ -225,6 +307,10 @@ export function createRun(
     warpFloorJump: false,
     /** Whether the room behind the streaks has already been swapped this jump. */
     warpSwapped: false,
+    /** The ship's own position at the moment a jump's outbound leg started, so that leg can
+     * animate smoothly from wherever it actually was rather than snapping to a fixed start. */
+    warpStartX: 0,
+    warpStartY: 0,
     /**
      * `""` outside a jump, `"orb"` while the room-clear reward's jump is running. Only the
      * orb jump ever sets this — a door or floor jump is a single fire-and-forget arc and
@@ -252,6 +338,9 @@ export function createRun(
      * still have other pedestals worth a look before the player is actually done with it.
      */
     choiceFromOrb: false,
+    /** True only for a boss's own guaranteed pick — see the BOSS_STRIKE_COMPLETE handler and
+     * chooseAbility(): the floor jump waits for this choice instead of firing immediately. */
+    choiceThenTransition: false,
     /** The options on offer. Filled by the run itself, presented by whoever is watching. */
     /** @type {import('../data/abilities.js').Ability[]} */
     pendingChoices: [],
@@ -302,13 +391,10 @@ export function createRun(
   // The reward loop belongs to the run, not to the interface. The UI only presents what the
   // run has already decided, which is what lets the headless simulator exercise the same path.
   //
-  // Only every other qualifying combat-type clear (regular, élite or themed/rescue) pays out
-  // an ability choice — a full clear was landing around 30 abilities by the final boss, strong
-  // enough that the last floors stopped being a real fight. Halving it was tried once before
-  // and reverted for slowing the run down "without making it harder" — but that read was on
-  // the wrong axis: the goal here isn't difficulty pacing, it's capping how strong a finished
-  // build gets. `rewardClears` counts every eligible clear regardless of whether it paid out,
-  // so the skip pattern stays exactly 1-in-2 no matter how a run's floors are laid out.
+  // Whether a combat/elite clear pays out is looked up straight from `run.rewardPlan`, hand
+  // set per floor in FLOOR_PLANS (data/floors.js) — a run lands around 15 abilities across a
+  // full clear this way, deliberately sparse rather than the 25-30 an "almost every room pays"
+  // rule was producing.
   //
   // There is no walkable orb for this any more. Reaching for it used to be the whole
   // interaction, but a combat/elite clear has exactly one decision in it — unlike a shop or
@@ -319,15 +405,29 @@ export function createRun(
   on(EVENTS.CLEAR_ROOM, () => {
     const room = run.room;
     if (!room) return;
+
+    // Invulnerable from the last kill until the jump to the next room actually lands — a
+    // stray bullet or a mine still armed with nothing left to aim it at is not a fight the
+    // player has any way to answer to any more, so it should never be able to kill them.
+    // enterRoom() clears this the instant the next room actually starts.
+    run.player.invulnerableFor = Infinity;
+
     const rewardEligible = room.type === "combat" || room.type === "elite";
     if (!rewardEligible) return;
 
     // The rescue cruiser used to leave its reward orb behind as it flew off; there is no orb
-    // to leave any more, but it still has to actually leave, so that trigger moves here.
+    // to leave any more, but it still has to actually leave, so that trigger moves here. Any
+    // summoned squadron ships depart the same way, alongside it.
     const cruiser = room.cruiser;
     if (cruiser && cruiser.alive) {
       cruiser.departing = true;
       cruiser.departTimer = CRUISER_DEPART_DURATION;
+    }
+    for (const squadmate of room.cruiserSquad) {
+      if (squadmate.alive) {
+        squadmate.departing = true;
+        squadmate.departTimer = CRUISER_DEPART_DURATION;
+      }
     }
 
     // Whatever coins and heals are still scattered from the fight are swept up right now —
@@ -335,8 +435,16 @@ export function createRun(
     // to the centre.
     collectGroundLoot();
 
-    run.rewardClears++;
-    if (run.rewardClears % 2 !== 0) {
+    // Letting the rescue cruiser die costs the room's whole reward — clearing everything else
+    // does not make up for it. The three options are still rolled and shown, disabled — "you
+    // lost this" lands harder than a reward that silently never appeared.
+    if (cruiser?.destroyed) {
+      run.deniedChoices = rollChoices(run);
+      run.deniedReason = "rewardDeniedCruiser";
+      return;
+    }
+
+    if (!run.rewardPlan[run.roomIndex]) {
       // The off-clear: no choice, no jump — the ordinary exit door (still opened by
       // clearRoom()) is the fallback, exactly as if this were a pedestal room.
       return;
@@ -352,6 +460,27 @@ export function createRun(
       // opened by clearRoom()) is the fallback, exactly as if this were a pedestal room.
       return;
     }
+
+    // The bounty hunter gets first refusal here too — this room's own reward orb jump is the
+    // other of the two ways room 3 can be left. The choice itself is banked, not granted, and
+    // only actually offered once the encounter resolves and this jump resumes (see
+    // updateBountyEncounter()).
+    if (shouldInterceptForBountyHunter(run)) {
+      run.bountyResume = { mode: "orb", options };
+      // Same reasoning as beginTransition()'s own bounty branch: nothing from the old room's
+      // fight should still be around once the encounter actually starts.
+      clearEnemies();
+      clearProjectiles();
+      resetAsteroids();
+      clearPickups();
+      run.summons.companions.length = 0;
+      beginBountyWarp(run);
+      run.transitionTotal = TRANSITION_TIME;
+      run.transition = run.transitionTotal;
+      run.warpSwapped = false;
+      return;
+    }
+
     run.pendingChoices = options;
     run.choiceFromOrb = true;
     beginOrbTransition(run);
@@ -384,9 +513,9 @@ export function createRun(
       target.y = py;
     }
 
-    // Parásito: a short-lived turret left behind at the kill site.
+    // Parasito: a short-lived turret left behind at the kill site.
     if (s.parasiteChance > 0 && run.rng.next() < s.parasiteChance) {
-      run.summons.parasites.push({ x, y, life: 2, cooldown: 0 });
+      run.summons.parasites.push({ x, y, life: 6, cooldown: 0 });
     }
 
     // El coleccionista de almas: every 10th kill it collects detonates the room.
@@ -427,7 +556,30 @@ export function createRun(
     // launch is automatic the same way a combat/elite clear's is, so it gets the same credit,
     // not the same loss.
     collectGroundLoot();
-    beginTransition(run);
+
+    // The very last boss doesn't offer a pick at all — there is no next floor left for it to
+    // matter for, and the run is about to end on the victory screen instead.
+    if (run.floorIndex >= FLOOR_COUNT) {
+      beginTransition(run);
+      return;
+    }
+
+    // A boss kill earns its own guaranteed pick — 5 options, no rarity floor (any of them can
+    // come up, the width of the offer is the reward, not a rarity guarantee like the altar's).
+    // Multiverso's forbidden pick is deliberately left out here — its buff resets the instant
+    // the next floor's first room loads, so offering it as *the* boss reward would be handing
+    // the player a pick that expires before they ever get to use it.
+    // The floor jump itself waits for it: choiceThenTransition tells chooseAbility() to launch
+    // beginTransition() the instant this is picked, rather than firing it right here and
+    // racing the choice screen that's about to freeze play.
+    const options = rollChoices(run, 5, "", false);
+    if (options.length === 0) {
+      beginTransition(run);
+      return;
+    }
+    run.pendingChoices = options;
+    run.choiceThenTransition = true;
+    run.awaitingChoice = true;
   });
 
   // Enemies pay out on death. Gold is what makes shops and altars real decisions rather
@@ -454,7 +606,10 @@ export function createRun(
   run.forceRoomType = forceRoomType;
   run.forceRoomVariant = forceRoomVariant;
   run.forceEnemyId = forceEnemyId;
-  run.plan = applyForcedType(run, generateFloorPlan(rng, run.floorIndex));
+  const openingPlan = generateFloorPlan(rng, run.floorIndex);
+  run.plan = applyForcedType(run, openingPlan.types);
+  run.rewardPlan = openingPlan.rewards;
+  run.cometRoomIndex = openingPlan.cometRoomIndex;
   // Jumping straight to the boss for testing: every other room in the plan is simply
   // skipped, landing directly on the last slot, which is always the boss.
   if (startAtBoss) run.roomIndex = run.plan.length - 1;
@@ -669,20 +824,48 @@ function waveScaleFor(run) {
 /** Builds the room at the run's current position and places the player in it. */
 function enterRoom(run) {
   const floor = getFloor(run.floorIndex);
-  const type = run.plan[run.roomIndex] ?? "combat";
+  // Losing the chain drags the player straight into a fight with the hunter — a shop, altar
+  // or any other non-combat room that happened to be waiting here wouldn't have anywhere for
+  // that fight to actually happen, so the punishment always overrides whatever this slot was
+  // originally planned as.
+  const type = run.bountyDragPending ? "combat" : (run.plan[run.roomIndex] ?? "combat");
   run.room = createRoom(
     floor, run.roomIndex, type, run.rng, run.forceRoomVariant, waveScaleFor(run), run.forceEnemyId,
   );
+
+  // Lost the chain tug-of-war one room ago: this is the room it dragged the player into —
+  // reinforced, and the hunter itself comes along, fighting alongside whatever this room
+  // would have thrown at the player anyway. bountyChainUsed is forced true on it so a second
+  // chain can't fire in here too — one loss is the punishment, not a recursive spiral of them.
+  if (run.bountyDragPending) {
+    run.bountyDragPending = false;
+    run.room.waveScale *= BOUNTY_DRAG_DIFFICULTY_MULT;
+    const hunter = spawnBountyHunterShip(run);
+    if (hunter) hunter.bountyChainUsed = true;
+  }
+
   // Orbs belong to the boss room that shed them, not to the run: they never carry over.
   run.bossOrbs = 0;
+  // Andanada Inicial's own opening window starts counting fresh for every new room.
+  run.player.roomTime = 0;
+  // The post-clear invulnerability (see the CLEAR_ROOM handler above) ends the instant the
+  // next room actually starts — a fresh room's own dangers are the player's to answer to.
+  run.player.invulnerableFor = 0;
   // Multiverso's forbidden pick is deliberately a 1-room high: whatever room it was taken in.
   run.forbiddenDamageMult = 1;
 
-  // The player walks in just below the room's centre, not all the way down at the bottom
-  // wall as before.
-  const center = arenaCenter();
-  run.player.x = center.x;
-  run.player.y = center.y * 1.15;
+  // The comet: armed the instant the floor's one chosen room is actually entered, not before
+  // — arming it at floor-generation time would have it fire while the player is still
+  // watching the loading/transition rather than mid-fight, which is the whole point.
+  if (run.roomIndex === run.cometRoomIndex) scheduleComet(run.comet);
+
+  // The ship always glides to the arena's centre before a jump launches (see
+  // captureNextSpawn()), so it always arrives here too — simpler and safer than trying to
+  // preserve wherever the player physically was, which could land arbitrarily close to the
+  // new room's own exit (see isPlayerAtExit() in room.js) and fire a second jump before the
+  // room was ever actually seen.
+  run.player.x = arena.left + arena.width * run.nextSpawnFx;
+  run.player.y = arena.top + arena.height * run.nextSpawnFy;
   run.player.prevX = run.player.x;
   run.player.prevY = run.player.y;
   run.player.velocityX = 0;
@@ -748,6 +931,7 @@ function createTutorialRoom(floor) {
     abilityOrbPending: false,
     rescue: false,
     cruiser: null,
+    cruiserSquad: [],
   });
 }
 
@@ -859,7 +1043,10 @@ function stockShop(run, room) {
   const slots = room.pedestals;
   const goods = rollChoices(run, slots.length);
   const discount = 1 - run.player.stats.shopDiscount;
-  const depth = 1 + (room.floor.index - 1) * 0.3;
+  let depth = 1 + (room.floor.index - 1) * 0.3;
+  // The first two floors run a real discount on top of their own already-lower depth scaling
+  // — gold is tightest early on, and a shop that is unaffordable on sight isn't a choice.
+  if (room.floor.index <= 2) depth *= 0.7;
 
   for (let i = 0; i < slots.length; i++) {
     const item = slots[i];
@@ -906,17 +1093,42 @@ function updateMinefield(run, dt) {
     hurtPlayer(run, MINE_DAMAGE, mine.x, mine.y);
     emit(EVENTS.MINE_DETONATE, { x: mine.x, y: mine.y });
   }
+
+  // Enemies steer clear of live mines rather than wandering onto them — mines never actually
+  // hurt them (only the player can trigger one), so this is caution, not self-preservation
+  // logic that would otherwise need its own detonation path. A continuous nudge fed into the
+  // same knockback layer a landed shot uses, rather than a hard wall, so it reads as avoidance
+  // instead of a scripted detour — it only ever pushes, and only while actually close.
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    if (e.entering || e.fleeing) continue;
+    for (const mine of room.mines) {
+      const dx = e.x - mine.x;
+      const dy = e.y - mine.y;
+      const avoidRange = mine.radius + MINE_AVOID_RADIUS;
+      const distSq = dx * dx + dy * dy;
+      if (distSq >= avoidRange * avoidRange || distSq < 1) continue;
+      const dist = Math.sqrt(distSq);
+      const push = (1 - dist / avoidRange) * MINE_AVOID_STRENGTH * dt;
+      applyKnockback(i, dx / dist, dy / dist, push);
+    }
+  }
 }
+
+/** How far out from a mine an enemy starts actively steering clear of it. */
+const MINE_AVOID_RADIUS = 50;
+/** How hard that steering pushes, per second, right at the mine's own edge. */
+const MINE_AVOID_STRENGTH = 420;
 
 /** How often Eclipse triggers, and how long the blackout itself lasts. */
 const ECLIPSE_INTERVAL = 15;
 const ECLIPSE_DURATION = 1;
-/** How often El Bufón reshuffles its three multipliers. */
+/** How often El Bufon reshuffles its three multipliers. */
 const JESTER_INTERVAL = 15;
 
 /**
  * Advances every "chaotic" ability that runs on its own clock rather than a per-shot or
- * per-kill check — Maldición Generosa, El Precio de la Ira, El Bufón and Eclipse. Grouped here,
+ * per-kill check — Maldicion Generosa, El Precio de la Ira, El Bufon and Eclipse. Grouped here,
  * away from the main simulation step, since none of the four have anything to do with each
  * other beyond all being flag-gated oddities.
  * @param {Run} run @param {number} dt
@@ -924,7 +1136,7 @@ const JESTER_INTERVAL = 15;
 function updateChaoticAbilities(run, dt) {
   const s = run.player.stats;
 
-  // Maldición generosa: a small, permanent bite out of max health every second, banked in
+  // Maldicion generosa: a small, permanent bite out of max health every second, banked in
   // curseDebt so a later ability pick (which rebuilds stats from scratch) doesn't refund it —
   // see recalcStats(). The live stat is also shaved immediately, so the drain reads in real
   // time instead of only showing up at the next pick.
@@ -942,7 +1154,7 @@ function updateChaoticAbilities(run, dt) {
     run.player.stats.size = PLAYER_BASE.size * (1 + Math.min(1.6, run.kills * 0.0035));
   }
 
-  // El bufón: reshuffles damage/fire-rate/speed multipliers between each other every 15s,
+  // El bufon: reshuffles damage/fire-rate/speed multipliers between each other every 15s,
   // three random shares of the same fixed total of 3 — so the average build strength never
   // changes, only which stat is currently carrying it.
   if (s.jesterShuffle) {
@@ -978,6 +1190,349 @@ function updateChaoticAbilities(run, dt) {
 }
 
 /**
+ * Advances a bounty hunter encounter by one step — almost the same simulation `updateRun()`'s
+ * own tail runs (the hunter fights exactly like anything else in the enemies pool, through the
+ * same combat pipeline), just without any real room to speak of: `run.room` is left pointing
+ * at whichever room the player was leaving when the interception fired, already cleared, so
+ * every room-shaped call below simply no-ops against it rather than needing to be skipped.
+ * Resolves — and hands off to whichever transition was waiting to resume — the instant the
+ * hunter is no longer in the enemies pool, killed or fled alike.
+ * @param {Run} run @param {number} dt
+ */
+/**
+ * Physical separation: nothing solid is allowed to overlap. Runs once per frame after every
+ * body has already moved for the step, gently pushing overlapping pairs apart along their own
+ * centre line rather than snapping — a bigger body gives way less than a smaller one it's
+ * touching, weighted by their own radii, so a mothership barely budges for a swarmling bumping
+ * into it. Entering, fleeing and mid-dash enemies sit out of it entirely: none of those are
+ * meant to be nudged off the line they're already committed to.
+ * @param {Run} run
+ */
+function resolveBodyCollisions(run) {
+  const items = enemies.items;
+  const n = enemies.count;
+  for (let i = 0; i < n; i++) {
+    const a = items[i];
+    if (a.entering || a.fleeing || a.dashPhase === "dashing") continue;
+    for (let j = i + 1; j < n; j++) {
+      const b = items[j];
+      if (b.entering || b.fleeing || b.dashPhase === "dashing") continue;
+      separateMutual(a, a.size, b, b.size);
+    }
+  }
+
+  /** @type {{x:number,y:number}[]} */
+  const bodies = [];
+  const radii = [];
+  for (let i = 0; i < asteroids.count; i++) {
+    bodies.push(asteroids.items[i]);
+    radii.push(asteroids.items[i].radius);
+  }
+  const room = run.room;
+  if (room?.cruiser?.alive && !room.cruiser.departing) {
+    bodies.push(room.cruiser);
+    radii.push(room.cruiser.halfWidth);
+  }
+  if (room) {
+    for (const c of room.cruiserSquad) {
+      if (c.alive && !c.departing) {
+        bodies.push(c);
+        radii.push(c.halfWidth);
+      }
+    }
+  }
+  if (bodies.length === 0) return;
+
+  for (let i = 0; i < n; i++) {
+    const a = items[i];
+    if (a.entering || a.fleeing || a.dashPhase === "dashing") continue;
+    for (let k = 0; k < bodies.length; k++) {
+      separateOneSided(a, a.size, bodies[k], radii[k]);
+    }
+  }
+}
+
+/** @param {{x:number,y:number}} a @param {number} ra @param {{x:number,y:number}} b @param {number} rb */
+function separateMutual(a, ra, b, rb) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const distSq = dx * dx + dy * dy;
+  const minDist = ra + rb;
+  if (distSq >= minDist * minDist || distSq < 1e-6) return;
+  const dist = Math.sqrt(distSq);
+  const overlap = minDist - dist;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const totalR = ra + rb;
+  a.x -= nx * overlap * (rb / totalR);
+  a.y -= ny * overlap * (rb / totalR);
+  b.x += nx * overlap * (ra / totalR);
+  b.y += ny * overlap * (ra / totalR);
+}
+
+/** Pushes only `a` clear of `body` — used against asteroids and cruisers, which keep their
+ *  own independent movement rather than getting shoved around by whatever bumps into them.
+ * @param {{x:number,y:number}} a @param {number} ra @param {{x:number,y:number}} body @param {number} rb */
+function separateOneSided(a, ra, body, rb) {
+  const dx = body.x - a.x;
+  const dy = body.y - a.y;
+  const distSq = dx * dx + dy * dy;
+  const minDist = ra + rb;
+  if (distSq >= minDist * minDist || distSq < 1e-6) return;
+  const dist = Math.sqrt(distSq);
+  const overlap = minDist - dist;
+  a.x -= (dx / dist) * overlap;
+  a.y -= (dy / dist) * overlap;
+}
+
+/**
+ * Flies the bounty hunter's own interception exactly like an ordinary room walkout —
+ * beginTransition()'s own climb-out-then-descend arc, just landing at the encounter's fixed
+ * resting spot near the bottom of the grid instead of a new room. This is what makes the jump
+ * read as continuous rather than a teleport: the old room's own scenery genuinely gets left
+ * behind (see scene.js's own inBountyWarp render gate) while the ship is seen actually flying
+ * the whole way, the same as it does between any other two rooms.
+ * @param {Run} run @param {number} dt
+ */
+function updateBountyWarp(run, dt) {
+  run.transition -= dt;
+  run.time += dt;
+  updateAllySquad(run, dt);
+
+  run.player.prevX = run.player.x;
+  run.player.prevY = run.player.y;
+
+  const progress = warpProgress(run);
+  const center = arenaCenter();
+  const restY = arena.top + arena.height * BOUNTY_RESTING_FY;
+
+  // The actual encounter arms at the same "peak speed" midpoint an ordinary room swap uses —
+  // by the time the streaks thin out on the way down, the hunter's own arrival is already
+  // ticking behind the scenes.
+  if (!run.warpSwapped && progress >= 0.5) {
+    run.warpSwapped = true;
+    armBountyEncounter(run);
+    run.player.x = center.x;
+    run.player.y = arena.bottom + WARP_ENTRY_MARGIN;
+  }
+
+  if (!run.warpSwapped) {
+    const t = easeInOut(Math.min(1, progress / 0.5));
+    run.player.x = run.warpStartX;
+    run.player.y = lerp(run.warpStartY, arena.top - WARP_EXIT_MARGIN, t);
+  } else {
+    const t = easeInOut(Math.min(1, (progress - 0.5) / 0.5));
+    run.player.y = lerp(arena.bottom + WARP_ENTRY_MARGIN, restY, t);
+  }
+  run.player.velocityX = 0;
+  run.player.velocityY = 0;
+
+  if (run.transition <= 0) {
+    run.transition = 0;
+    run.warpSwapped = false;
+    run.player.x = center.x;
+    run.player.y = restY;
+    run.player.prevX = run.player.x;
+    run.player.prevY = run.player.y;
+    run.bountyWarping = false;
+  }
+  // After any snap above, not before — see updateWarp()'s own version of this note.
+  followGirlfriendThroughWarp(run);
+}
+
+/** Continuous pull force fed into the player's own knockback impulse every frame while
+ *  chained — the player's own joystick has to be held flat-out away from the hunter just to
+ *  break even against it. Indexed by encounter tier (floor 1/3/5, same tiers
+ *  spawnBountyHunterShip() already scales health/damage by) — every rematch pulls harder, not
+ *  just hits harder, so the chain itself keeps pace with how much tougher the rest of the
+ *  fight has gotten. */
+const CHAIN_FORCE_BY_TIER = [340, 440, 560];
+/** The player's own maximum counter-pull, at a full stick held exactly away from the hunter —
+ *  held flat across tiers, so a harder pull is genuinely harder to resist rather than merely
+ *  requiring the same fixed margin of effort every time. */
+const CHAIN_PLAYER_FORCE = 400;
+/** How fast the hunter itself creeps toward the portal while the chain is up — this is what
+ *  actually shortens the chain; even a perfect resist only cancels the pull toward the
+ *  hunter, it can't stop the hunter's own advance. Scales with tier for the same reason the
+ *  pull force does. */
+const CHAIN_HUNTER_APPROACH_SPEED_BY_TIER = [85, 105, 130];
+/** How close the player actually has to get to the portal to count as dragged through it —
+ *  a touch, not a meter. */
+const CHAIN_CAPTURE_DISTANCE = 46;
+/** Hard ceiling in case something keeps the hunter from ever actually reaching the portal —
+ *  past this the chain snaps on its own, same as if it had been fully resisted. */
+const CHAIN_MAX_DURATION = 20;
+/** How far into the corner the portal actually sits, off the two nearest walls. */
+const CHAIN_PORTAL_MARGIN = 90;
+/** How much harder the room the player gets dragged into runs, on top of its own normal
+ *  difficulty. */
+const BOUNTY_DRAG_DIFFICULTY_MULT = 1.6;
+
+/**
+ * The chain tug-of-war: only actually does anything while the live hunter's own `state` is
+ * "chaining" (see the bountyHunter behaviour in enemies.js, which sets that and then holds
+ * its own movement to nothing, facing the player — the hunter's *actual* travel while chaining
+ * happens entirely here). A green portal opens in whichever arena corner is currently furthest
+ * from the player, and the hunter itself starts creeping toward it, towing the player behind
+ * on the chain the whole way — the portal never pulls anything on its own, it is only ever the
+ * hunter doing the dragging, and only ever toward wherever it is walking. Real force, every
+ * frame: the chain hauls the player toward the *hunter's own, currently advancing* position at
+ * a fixed strength, and the player's joystick, read directly, pulls back exactly as hard as
+ * it's actually held away from the hunter. A perfect, sustained resist only cancels that pull —
+ * it does nothing to slow the hunter's own march to the portal, so holding it off for the
+ * whole crossing costs real, continuous effort, not one good shove. Nothing here is decided
+ * until the player's own ship actually touches the portal — that, and only that, is what
+ * counts as dragged in.
+ * @param {Run} run @param {number} dt
+ */
+function updateBountyChain(run, dt) {
+  const hunter = getBountyHunter();
+  if (!hunter || hunter.state !== "chaining") {
+    run.bountyDragActive = false;
+    return;
+  }
+
+  const player = run.player;
+  if (!run.bountyDragActive) {
+    run.bountyChainTimer = 0;
+    // The corner furthest from the player right now, so the drag always has real distance to
+    // cover rather than sometimes opening right on top of them.
+    const cornerX = player.x < (arena.left + arena.right) / 2 ? arena.right : arena.left;
+    const cornerY = player.y < (arena.top + arena.bottom) / 2 ? arena.bottom : arena.top;
+    const signX = cornerX === arena.right ? -1 : 1;
+    const signY = cornerY === arena.bottom ? -1 : 1;
+    run.bountyPortalX = cornerX + signX * CHAIN_PORTAL_MARGIN;
+    run.bountyPortalY = cornerY + signY * CHAIN_PORTAL_MARGIN;
+  }
+  run.bountyDragActive = true;
+
+  // Same tiering as spawnBountyHunterShip(): floor 1 is the first meeting, floor 3 and 5 are
+  // rematches, each one meaner than the last.
+  const tier = run.floorIndex === 1 ? 0 : run.floorIndex === 3 ? 1 : 2;
+  const chainForce = CHAIN_FORCE_BY_TIER[tier];
+  const approachSpeed = CHAIN_HUNTER_APPROACH_SPEED_BY_TIER[tier];
+
+  // The hunter's own advance — the actual source of the drag. Nothing the player does slows
+  // this down; it only ever fights the pull the advance creates.
+  const pdx = run.bountyPortalX - hunter.x;
+  const pdy = run.bountyPortalY - hunter.y;
+  const portalGap = Math.hypot(pdx, pdy) || 1;
+  const step = Math.min(portalGap, approachSpeed * dt);
+  hunter.x += (pdx / portalGap) * step;
+  hunter.y += (pdy / portalGap) * step;
+  hunter.facing = Math.atan2(pdy, pdx);
+
+  const dx = hunter.x - player.x;
+  const dy = hunter.y - player.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const towardHunterX = dx / dist;
+  const towardHunterY = dy / dist;
+
+  // Only the component of the stick actually pointed away from the hunter counts as pulling
+  // back — bolting sideways or toward it does nothing against the chain, same as a real rope.
+  let counterForce = 0;
+  if (input.active && input.magnitude > 0) {
+    const alignment = -(input.x * towardHunterX + input.y * towardHunterY);
+    if (alignment > 0) counterForce = alignment * input.magnitude * CHAIN_PLAYER_FORCE;
+  }
+
+  const net = Math.max(0, chainForce - counterForce);
+  player.knockX += towardHunterX * net * dt;
+  player.knockY += towardHunterY * net * dt;
+
+  run.bountyChainTimer += dt;
+  const portalDist = Math.hypot(run.bountyPortalX - player.x, run.bountyPortalY - player.y);
+  if (portalDist <= CHAIN_CAPTURE_DISTANCE) {
+    hunter.state = "";
+    run.bountyDragActive = false;
+    run.bountyDragTriggered = true;
+  } else if (portalGap <= 4 || run.bountyChainTimer >= CHAIN_MAX_DURATION) {
+    // The hunter reached the portal itself without ever actually dragging the player through
+    // it — held off for the whole crossing, so the chain gives up empty-handed.
+    hunter.state = "";
+    run.bountyDragActive = false;
+  }
+}
+
+/**
+ * The chain's own loss condition: instead of the ordinary encounter resolution, the room the
+ * jump was already headed for gets created harder, with the hunter itself following the
+ * player in — see enterRoom()'s own bountyDragPending check for the other half of this.
+ * @param {Run} run
+ */
+function triggerBountyDragPenalty(run) {
+  run.bountyDragTriggered = false;
+  run.bountyDragPending = true;
+
+  run.warpMode = "";
+  const resume = run.bountyResume;
+  run.bountyResume = null;
+  if (resume?.mode === "orb") {
+    run.pendingChoices = resume.options;
+    run.choiceFromOrb = true;
+    beginOrbTransition(run);
+  } else {
+    beginTransition(run);
+  }
+}
+
+function updateBountyEncounter(run, dt) {
+  updateRhythm(dt, run.audioPosition?.());
+  run.time += dt;
+  run.player.auraSlow = temporalAuraSlow(run.player.x, run.player.y);
+  updatePlayer(run.player, dt, null);
+  updateDashers(run.player, run.floorIndex, run.rng, dt);
+  updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
+  updateGirlfriend(run, dt);
+  updateBountyChain(run, dt);
+  resolveBodyCollisions(run);
+  updateMissiles(run, dt);
+  updateAllySquad(run, dt);
+  updateAutoFire(run, dt);
+  updateSummons(run, dt);
+  updateArsenal(run, dt);
+  run.kills += updateCombat(run, dt);
+  updatePickups(run, dt);
+
+  emit(EVENTS.TICK, { run, dt });
+
+  if (run.player.health <= 0) {
+    run.over = true;
+    emit(EVENTS.DEATH, { run });
+    return;
+  }
+
+  if (run.bountyDragTriggered) {
+    triggerBountyDragPenalty(run);
+    return;
+  }
+
+  // The hunter itself only drops in once the intro beat has played out — until then there is
+  // nothing yet to check for, so the resolve path below must not fire early.
+  if (run.bountyIntroTimer > 0) {
+    run.bountyIntroTimer -= dt;
+    if (run.bountyIntroTimer <= 0) spawnBountyHunterShip(run);
+    return;
+  }
+
+  if (bountyHunterStillPresent()) return;
+
+  // Resolved — hand off to whichever jump was actually waiting to happen. warpMode is reset
+  // first so the functions below don't see themselves as still "mid bounty encounter".
+  run.warpMode = "";
+  resolveBountyEncounter(run);
+  const resume = run.bountyResume;
+  run.bountyResume = null;
+  if (resume?.mode === "orb") {
+    run.pendingChoices = resume.options;
+    run.choiceFromOrb = true;
+    beginOrbTransition(run);
+  } else {
+    beginTransition(run);
+  }
+}
+
+/**
  * Advances the run by one fixed step.
  * @param {Run} run
  * @param {number} dt
@@ -991,6 +1546,14 @@ export function updateRun(run, dt) {
   // here. `updateOrbWarp()` owns the choice-pending period itself (the "cruise" leg).
   if (run.warpMode === "orb") {
     updateOrbWarp(run, dt);
+    return;
+  }
+
+  // Same idea, its own third mode: the jump is genuinely on hold, mid-flight, while the
+  // bounty hunter fight plays out over the streak field instead of a real room.
+  if (run.warpMode === "bounty") {
+    if (run.bountyWarping) updateBountyWarp(run, dt);
+    else updateBountyEncounter(run, dt);
     return;
   }
 
@@ -1034,10 +1597,12 @@ export function updateRun(run, dt) {
   // already in place by the time updateEnemies() decides whether to run its normal
   // behaviour or its dash burst this step.
   updateDashers(run.player, run.floorIndex, run.rng, dt);
-  updateEnemies(run.player, dt);
+  updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
+  updateGirlfriend(run, dt);
   updateMissiles(run, dt);
   updateAsteroids(run.rng, dt, run.room?.boss ?? null);
   updateCruiser(run, dt);
+  resolveBodyCollisions(run);
   updateAllySquad(run, dt);
   if (run.bossVictoryPhase === "orbit") {
     run.bossVictoryTimer -= dt;
@@ -1047,6 +1612,7 @@ export function updateRun(run, dt) {
     }
   }
   updateChaoticAbilities(run, dt);
+  if (run.comet.phase) updateComet(run, dt);
   updateAutoFire(run, dt);
   updateSummons(run, dt);
   updateArsenal(run, dt);
@@ -1096,29 +1662,53 @@ function updateWarp(run, dt) {
   run.transition -= dt;
   run.time += dt;
 
-  // Steering only: no auto-target to walk toward, since there is nothing to walk to and the
-  // autopilot would fight the player for the stick.
-  updatePlayer(run.player, dt, null);
   // A small ally sweep (the asteroid-orb favour) can still be mid-exit when the jump starts
   // — without this it simply stopped being updated the instant the jump began and sat
   // frozen on screen for the jump's whole length, since nothing else was moving it. It has
   // to finish leaving on its own like it always does, jump or no jump.
   updateAllySquad(run, dt);
 
+  // Position is fully scripted below rather than through updatePlayer(), so its own
+  // prev-position bookkeeping never runs — done by hand here instead, every frame, so the
+  // renderer's own frame-interpolation always has a real "one step ago" to blend from.
+  run.player.prevX = run.player.x;
+  run.player.prevY = run.player.y;
+
+  const progress = warpProgress(run);
+  const center = arenaCenter();
+  const restY = arena.top + arena.height * run.nextSpawnFy;
+
   // The system change happens at peak speed, behind the densest part of the streak field.
   // Doing it here rather than at the end is the whole trick: by the time the streaks thin
   // out, the new world is already there and was never seen to appear.
-  if (!run.warpSwapped && warpProgress(run) >= 0.5) {
+  if (!run.warpSwapped && progress >= 0.5) {
     run.warpSwapped = true;
-    // The ship does not get teleported back to the middle of the new room mid-flight — it
-    // carries its own lateral position across, which is what keeps the move continuous.
-    const keepX = run.player.x;
-    const keepVX = run.player.velocityX;
     advance(run);
-    run.player.x = keepX;
-    run.player.prevX = keepX;
-    run.player.velocityX = keepVX;
+    // Whatever x/y enterRoom() just set is where the inbound leg is headed — drop the ship
+    // below the new room's bottom edge to actually fly up from, straight along the centre
+    // column so the entry always reads the same way, room to room.
+    run.player.x = center.x;
+    run.player.y = arena.bottom + WARP_ENTRY_MARGIN;
   }
+
+  // Position is fully scripted for both legs — not blended with player input — so the ship
+  // always actually arrives at its resting spot instead of a lingering touch from tapping a
+  // choice card (or the door itself) being read as a steering input mid-jump.
+  if (!run.warpSwapped) {
+    // Outbound: climbs straight up off the top of the old room over the jump's first half —
+    // along whatever x it already had, not drifting sideways toward centre first. Angling
+    // toward centre while also climbing read as flying backward or sideways rather than a
+    // clean launch, especially from a door off to one side.
+    const t = easeInOut(Math.min(1, progress / 0.5));
+    run.player.x = run.warpStartX;
+    run.player.y = lerp(run.warpStartY, arena.top - WARP_EXIT_MARGIN, t);
+  } else {
+    // Inbound: rises from below the new room's bottom edge to its actual resting spot.
+    const t = easeInOut(Math.min(1, (progress - 0.5) / 0.5));
+    run.player.y = lerp(arena.bottom + WARP_ENTRY_MARGIN, restY, t);
+  }
+  run.player.velocityX = 0;
+  run.player.velocityY = 0;
 
   updatePickups(run, dt);
 
@@ -1126,8 +1716,18 @@ function updateWarp(run, dt) {
     run.transition = 0;
     run.warpSwapped = false;
     run.warpFloorJump = false;
+    // Forced rather than trusted to the lerp above having landed exactly on t=1 — the run
+    // must never actually end this on anything but its real resting spot.
+    run.player.x = center.x;
+    run.player.y = restY;
+    run.player.prevX = run.player.x;
+    run.player.prevY = run.player.y;
     clearPickups();
   }
+  // After the snap above, not before — otherwise her own last synced spot this jump was one
+  // frame stale next to wherever the player actually ended up, and the very first frame of
+  // real AI control read as a small snap into place instead of a clean, matching landing.
+  followGirlfriendThroughWarp(run);
 }
 
 /**
@@ -1150,20 +1750,38 @@ function updateOrbWarp(run, dt) {
     // Same reasoning as updateWarp()'s own call to this: a small ally sweep still finishing
     // its exit must not freeze the instant an orb jump's gather leg starts.
     updateAllySquad(run, dt);
+    updateGirlfriend(run, dt);
     if (distance < 6 || run.warpGatherTimer > ORB_GATHER_MAX_TIME) {
       run.warpPhase = "accel";
       run.transitionTotal = ORB_ACCEL_TIME;
       run.transition = ORB_ACCEL_TIME;
+      // Gather just finished steering the ship to centre — that's the real launch point for
+      // the fly-up-and-off below.
+      run.warpStartX = run.player.x;
+      run.warpStartY = run.player.y;
     }
     updatePickups(run, dt);
     return;
   }
 
-  updatePlayer(run.player, dt, null);
   updateAllySquad(run, dt);
+
+  // Position is fully scripted from here on — not blended with player input — so a lingering
+  // touch from tapping the choice card can't drag the ship off wherever it's supposed to
+  // arrive. Bookkept by hand every frame, the same reasoning as updateWarp()'s own version.
+  run.player.prevX = run.player.x;
+  run.player.prevY = run.player.y;
+  const center = arenaCenter();
+  const restY = arena.top + arena.height * run.nextSpawnFy;
 
   if (run.warpPhase === "accel") {
     run.transition -= dt;
+    const t = easeInOut(warpProgress(run));
+    // Straight up from wherever gather actually left it — see updateWarp()'s own version of
+    // this for why it doesn't also drift toward centre while climbing.
+    run.player.x = run.warpStartX;
+    run.player.y = lerp(run.warpStartY, arena.top - WARP_EXIT_MARGIN, t);
+    followGirlfriendThroughWarp(run);
     if (run.transition <= 0) {
       run.transition = 0;
       run.warpPhase = "cruise";
@@ -1173,21 +1791,36 @@ function updateOrbWarp(run, dt) {
       // particular flag is what triggered it.
       run.awaitingChoice = true;
     }
+  } else if (run.warpPhase === "cruise") {
+    // Held clear off the top of the whole visible frame for the cruise leg — there is nothing
+    // to animate toward until the player actually picks and endOrbCruise() sets up the inbound
+    // leg, and it needs to actually be gone, not lingering underneath the HUD's own beat bar.
+    run.player.x = center.x;
+    run.player.y = arena.top - WARP_EXIT_MARGIN;
+    followGirlfriendThroughWarp(run);
   } else if (run.warpPhase === "decel") {
     run.transition -= dt;
+    const t = easeInOut(warpProgress(run));
+    run.player.y = lerp(arena.bottom + WARP_ENTRY_MARGIN, restY, t);
     if (run.transition <= 0) {
       run.transition = 0;
       run.warpMode = "";
       run.warpPhase = "";
       run.warpSwapped = false;
       run.warpFloorJump = false;
+      // Forced rather than trusted to the lerp above having landed exactly on t=1 — same
+      // reasoning as updateWarp()'s own end-of-jump snap.
+      run.player.x = center.x;
+      run.player.y = restY;
+      run.player.prevX = run.player.x;
+      run.player.prevY = run.player.y;
       // Same reasoning as updateWarp()'s own end-of-jump clear: any salvage still uncaught
       // when decel finishes is lost, not inherited by the room it lands in.
       clearPickups();
     }
+    // After any snap above, not before — see updateWarp()'s own version of this note.
+    followGirlfriendThroughWarp(run);
   }
-  // "cruise" has nothing to advance: it holds at peak indefinitely, ended only by
-  // endOrbCruise() from the outside once chooseAbility() runs.
 
   updatePickups(run, dt);
 }
@@ -1201,7 +1834,65 @@ function updateOrbWarp(run, dt) {
  * below is a different shape entirely, for a different reason — see its own comment.
  * @param {Run} run
  */
+/**
+ * Steers the ship to the arena's centre before a jump launches, both for the walkout case
+ * (beginTransition) and for the orb jump's own gather leg — a jump that visibly starts from
+ * the same spot every time reads as a real departure point, not just wherever the fight
+ * stopped, and it guarantees the next room's enterRoom() always lands somewhere safely clear
+ * of that room's own exit. A brief real attempt at tracking wherever the player actually was
+ * (as a fraction of the arena) shipped and was reverted: it could land the ship inside the new
+ * room's exit trigger radius and fire a second jump before the room was ever seen.
+ * @param {Run} run
+ */
+function captureNextSpawn(run) {
+  run.nextSpawnFx = 0.5;
+  run.nextSpawnFy = 0.65;
+}
+
+/**
+ * Test-only shortcut: drops the player straight into the bounty hunter encounter from
+ * wherever a fresh run starts, instead of having to actually play up to room 4. Mirrors
+ * exactly what beginTransition() itself does the moment shouldInterceptForBountyHunter()
+ * trips, just triggered on demand rather than by reaching room 3's own exit.
+ * @param {Run} run
+ */
+export function debugForceBountyEncounter(run) {
+  run.roomIndex = 2;
+  clearEnemies();
+  clearProjectiles();
+  resetAsteroids();
+  clearPickups();
+  run.summons.companions.length = 0;
+  beginBountyWarp(run);
+  run.transitionTotal = TRANSITION_TIME;
+  run.transition = run.transitionTotal;
+  run.warpSwapped = false;
+}
+
 function beginTransition(run) {
+  // The bounty hunter gets first refusal on this exact jump — see bountyhunter.js. When it
+  // fires, the real transition below never starts; it picks back up once the encounter
+  // resolves (see updateBountyEncounter()'s own call back into this same function).
+  if (shouldInterceptForBountyHunter(run)) {
+    // Whatever's left of the old room's own fight stays behind — including any enemy still
+    // standing, which used to carry straight over into the encounter with the player.
+    clearEnemies();
+    clearProjectiles();
+    resetAsteroids();
+    clearPickups();
+    run.summons.companions.length = 0;
+    beginBountyWarp(run);
+    run.transitionTotal = TRANSITION_TIME;
+    run.transition = run.transitionTotal;
+    run.warpSwapped = false;
+    return;
+  }
+
+  captureNextSpawn(run);
+  // The outbound leg's fly-up-and-off animates from wherever the ship actually was the
+  // instant this launched, not a fixed point.
+  run.warpStartX = run.player.x;
+  run.warpStartY = run.player.y;
   // Whether this jump leaves the floor entirely has to be decided here, before `advance()`
   // moves the counters, because it sets how long the jump runs for.
   run.warpFloorJump = run.roomIndex + 1 >= run.plan.length;
@@ -1239,6 +1930,10 @@ function beginTransition(run) {
  * @param {Run} run
  */
 function beginOrbTransition(run) {
+  // Captured here, before the gather leg's own deliberate glide-to-centre (see
+  // updateOrbWarp()) ever touches player.x/y — this is genuinely where the fight ended, not
+  // where the departure animation later steers the ship for its own reasons.
+  captureNextSpawn(run);
   run.warpMode = "orb";
   run.warpPhase = "gather";
   run.warpGatherTimer = 0;
@@ -1268,13 +1963,17 @@ function beginOrbTransition(run) {
  * @param {Run} run
  */
 function endOrbCruise(run) {
-  const keepX = run.player.x;
-  const keepVX = run.player.velocityX;
   advance(run);
-  run.player.x = keepX;
-  run.player.prevX = keepX;
-  run.player.velocityX = keepVX;
   run.warpSwapped = true;
+
+  // enterRoom() (inside advance()) already placed the ship at its real resting spot for
+  // updateOrbWarp()'s decel leg to read back out (via nextSpawnFy) — drop it below the new
+  // room's bottom edge, on the centre column, to actually start that leg from.
+  const center = arenaCenter();
+  run.player.x = center.x;
+  run.player.y = arena.bottom + WARP_ENTRY_MARGIN;
+  run.player.prevX = run.player.x;
+  run.player.prevY = run.player.y;
 
   run.warpPhase = "decel";
   run.transitionTotal = ORB_DECEL_TIME;
@@ -1312,7 +2011,11 @@ function advance(run) {
     run.floorIndex++;
     run.roomIndex = 0;
     run.minHealthThisFloor = 1;
-    run.plan = applyForcedType(run, generateFloorPlan(run.rng, run.floorIndex));
+    const nextPlan = generateFloorPlan(run.rng, run.floorIndex);
+    run.plan = applyForcedType(run, nextPlan.types);
+    run.rewardPlan = nextPlan.rewards;
+    run.cometRoomIndex = nextPlan.cometRoomIndex;
+    run.comet = createCometState();
     // A whole floor just ended, not just a room — the presentation layer marks that with a
     // beat of silence before the next floor's track picks up.
     emit(EVENTS.FLOOR_CLEAR, { floorIndex: run.floorIndex });
@@ -1347,7 +2050,24 @@ export function chooseAbility(run, abilityId) {
   if (run.choiceFromOrb) {
     run.choiceFromOrb = false;
     endOrbCruise(run);
+  } else if (run.choiceThenTransition) {
+    run.choiceThenTransition = false;
+    beginTransition(run);
   }
+}
+
+/**
+ * Modo Infinity's own stand-in for the player's tap: picks uniformly at random from whatever
+ * options are currently on offer and applies it exactly as chooseAbility() would, so nothing
+ * about the run's shape changes — no screen ever has to open for it. Uses the run's own seeded
+ * rng, same as rollChoices() building the options in the first place, so a replay from the
+ * same seed always picks the same ability every time.
+ * @param {Run} run
+ */
+export function autoChooseAbility(run) {
+  if (!run.awaitingChoice || run.pendingChoices.length === 0) return;
+  const pick = run.rng.pick(run.pendingChoices);
+  chooseAbility(run, pick.id);
 }
 
 /**

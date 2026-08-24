@@ -11,7 +11,7 @@ import { MUSIC } from "../data/balance.js";
  * this decision is made exactly once, deterministically, per room.
  * @param {import('../data/floors.js').FloorData} floor
  * @param {number} roomIndex 0-based position within the floor
- * @param {string} type room type from ROOM_SEQUENCE
+ * @param {string} type room type — see FLOOR_PLANS in data/floors.js
  * @param {import('../core/rng.js').Rng} rng
  * @returns {{bpm:number, url:string}}
  */

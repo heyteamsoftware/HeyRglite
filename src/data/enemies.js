@@ -356,14 +356,14 @@ export const ENEMIES = [
     shape: "pentagon",
   },
 
-  // --- Élites: floor 3+ only, one per élite room, not part of any normal wave pool. ---
+  // --- Elites: floor 3+ only, one per elite room, not part of any normal wave pool. ---
 
   {
     // Doble amenaza: an armed shooter and a melee brawler in the same body, alternating —
     // never lets the player settle into answering just one kind of threat.
     id: "duoElite",
     behavior: "dualThreat",
-    // Weighted like the élite room's own mothership (480 base), not like a wave trash mob —
+    // Weighted like the elite room's own mothership (480 base), not like a wave trash mob —
     // this is meant to be the room's featured threat, not one more body in the crowd.
     health: 240,
     speed: 46,
@@ -378,7 +378,7 @@ export const ENEMIES = [
     shape: "hexagon",
   },
   {
-    // Élite invocador: keeps its distance and steadily reinforces the room with weak drones
+    // Elite invocador: keeps its distance and steadily reinforces the room with weak drones
     // instead of fighting directly — left alone, the room only gets harder.
     id: "summonerElite",
     behavior: "summon",
@@ -405,7 +405,7 @@ export const ENEMIES = [
     shape: "pentagon",
   },
   {
-    // Núcleo escoltado: the core itself is soft, but two escort drones orbiting it soak most
+    // Nucleo escoltado: the core itself is soft, but two escort drones orbiting it soak most
     // of any hit that lands while they're alive — kill the escorts first, or waste your shots.
     id: "coreElite",
     behavior: "escortedCore",
@@ -458,7 +458,7 @@ export const ENEMIES = [
     shape: "triangle",
   },
   {
-    // Distorsión temporal: never a real melee threat on its own — its aura slows the player
+    // Distorsion temporal: never a real melee threat on its own — its aura slows the player
     // while they're near it, which is what turns everything else in the room dangerous again.
     id: "temporalElite",
     behavior: "temporalDistort",
@@ -473,6 +473,25 @@ export const ENEMIES = [
     bulletDamage: 7,
     auraRadius: 130,
     shape: "diamond",
+  },
+  {
+    // The bounty hunter: not part of any floor's normal pool — spawned directly by the
+    // mid-warp interception event between room 3 and room 4 on floors 1, 3 and 5 (see
+    // bountyhunter.js). Base numbers here are the floor 1 encounter; run.js scales health,
+    // damage and turret count up for the floor 3 and 5 rematches.
+    id: "bountyHunter",
+    behavior: "bountyHunter",
+    health: 220,
+    speed: 50,
+    contactDamage: 14,
+    size: 20,
+    color: "#ffcf1a",
+    range: 260,
+    fireRate: 1,
+    bulletSpeed: 230,
+    bulletDamage: 10,
+    telegraph: 0.5,
+    shape: "triangle",
   },
 ];
 

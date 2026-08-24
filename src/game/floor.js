@@ -6,27 +6,48 @@
  * than merely unlikely.
  */
 
-import { FLOORS, ROOM_SEQUENCE } from "../data/floors.js";
+import { FLOORS, FLOOR_PLANS } from "../data/floors.js";
 
 /**
- * Builds the room type sequence for a floor. The sequence is fixed and identical on every
- * floor.
+ * Builds the room type sequence for a floor, and the parallel table saying which of those
+ * rooms pays out an ability reward on clear — see FLOOR_PLANS in data/floors.js for why the
+ * two are hand-tuned per floor rather than following one fixed pattern.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} floorIndex 1-based
- * @returns {string[]}
+ * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number}}
  */
 export function generateFloorPlan(rng, floorIndex) {
-  const plan = ROOM_SEQUENCE.slice();
-  if (floorIndex === 1) {
-    // Floor 1 drops the shop: a player with no gold yet would find an empty room confusing.
-    const shopAt = plan.indexOf("shop");
-    if (shopAt > 0) plan[shopAt] = "combat";
-    // And the altar: trading away max health is a real decision that wants a build worth
-    // protecting first, not the very first choice of the run.
-    const altarAt = plan.indexOf("altar");
-    if (altarAt > 0) plan[altarAt] = "combat";
+  const clamped = Math.min(Math.max(floorIndex, 1), FLOOR_PLANS.length);
+  const source = FLOOR_PLANS[clamped - 1];
+  const types = source.rooms.map((room) => room.type);
+  const rewards = source.rooms.map((room) => room.reward);
+
+  // Floor 2's altar has no fixed slot: it bumps one random room aside instead, so its own
+  // guaranteed reward is never in a predictable place. Whichever slot it lands on stops
+  // mattering for `rewards` — an altar always pays out through its own pedestal, never
+  // through the combat/elite reward gate this table drives.
+  if (source.altarRandom) {
+    const altarIndex = rng.int(0, types.length - 1);
+    types[altarIndex] = "altar";
   }
-  return plan;
+
+  types.push("boss");
+  // The boss slot's own reward is unconditional and handled entirely by
+  // BOSS_STRIKE_COMPLETE in run.js — this entry exists only so `rewards` stays the same
+  // length as `types`.
+  rewards.push(true);
+
+  // The comet event lands in exactly one combat room this floor, chosen now rather than left
+  // to a per-room roll — that is what guarantees "once per floor" instead of "usually once,
+  // sometimes zero, rarely two".
+  // 1-1 stays the player's one gentle first look at the loop — never a comet on top of it.
+  const combatIndices = types.reduce((acc, t, i) => {
+    if (t === "combat" && !(floorIndex === 1 && i === 0)) acc.push(i);
+    return acc;
+  }, /** @type {number[]} */ ([]));
+  const cometRoomIndex = combatIndices.length > 0 ? rng.pick(combatIndices) : -1;
+
+  return { types, rewards, cometRoomIndex };
 }
 
 /**

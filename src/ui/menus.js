@@ -8,7 +8,8 @@
 import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
-import { JUKEBOX_TRACKS } from "../data/balance.js";
+import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
+import { drawPlayerBody } from "../render/player_render.js";
 import { ENEMIES } from "../data/enemies.js";
 import { FLOORS } from "../data/floors.js";
 import {
@@ -123,6 +124,96 @@ export function buildLabScreen(save, actions) {
   return screen;
 }
 
+/**
+ * The ship-colour screen: the same row-of-small-buttons picker every other selection in the
+ * game already uses (the floor jump, room-type tests), just tinted per option instead of
+ * labelled — so it reads as part of the same UI language rather than a one-off widget. Locked
+ * colours (currently just pink) are left out of the row entirely until actually unlocked, the
+ * same "hidden, not shown-and-disabled" rule Modo Infinity's own menu button follows.
+ * @param {import('../core/storage.js').SaveData} save
+ * @param {{ onBack: () => void, onChange: () => void }} actions
+ * @returns {HTMLElement}
+ */
+export function buildShipColorScreen(save, actions) {
+  let rafId = 0;
+  const stopPreview = () => cancelAnimationFrame(rafId);
+  const { screen, body } = shell(t("shipColor"), () => {
+    stopPreview();
+    actions.onBack();
+  });
+
+  // A live preview: the same drawPlayerBody() the game itself draws with, just aimed at a
+  // small canvas instead of the arena — so a colour reads as this ship, not a flat swatch.
+  // Zoomed in well past its actual in-run size (see `size` below) since the point here is
+  // to see the hull clearly, not how big it looks mid-fight.
+  const previewWrap = document.createElement("div");
+  previewWrap.className = "color-preview";
+  const canvas = document.createElement("canvas");
+  canvas.width = 200;
+  canvas.height = 200;
+  previewWrap.append(canvas);
+  body.append(previewWrap);
+
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+  const previewPlayer = /** @type {any} */ ({
+    stats: { size: 32, weapon: "" },
+    mutations: [],
+    velocityX: 0,
+    velocityY: 0,
+  });
+  const renderPreview = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // `straight` held true: a fixed, always-nose-up pose reads far better here than whatever
+    // heading the last real flight happened to leave behind.
+    drawPlayerBody(ctx, previewPlayer, canvas.width / 2, canvas.height / 2, performance.now() / 1000, true);
+    rafId = requestAnimationFrame(renderPreview);
+  };
+  renderPreview();
+
+  const row = document.createElement("div");
+  row.className = "color-row";
+  body.append(row);
+
+  /** @type {{id: string, el: HTMLButtonElement}[]} */
+  const options = [];
+  const refresh = () => {
+    for (const { id, el } of options) {
+      el.classList.toggle("color-selected", save.shipColor === id);
+    }
+  };
+
+  for (const entry of SHIP_COLORS) {
+    const unlocked = !entry.locked || Boolean(entry.unlockFlag && save[entry.unlockFlag]);
+
+    const swatch = document.createElement("button");
+    if (unlocked) {
+      swatch.className = "btn btn-color-option";
+      swatch.style.borderColor = entry.hex;
+      swatch.style.background = `${entry.hex}2e`;
+      swatch.addEventListener("click", () => {
+        save.shipColor = entry.id;
+        applyShipColor(entry.id);
+        actions.onChange();
+        refresh();
+        // The preview reads COLORS.player live off the very next animation frame — no separate
+        // redraw call needed here.
+      });
+      options.push({ id: entry.id, el: swatch });
+    } else {
+      // A colour still to be unlocked (or, for the two `mystery` entries, still to even be
+      // decided) — shown as a real slot rather than hidden, so the picker itself is the thing
+      // that tells the player there's more to chase, not a wiki.
+      swatch.className = "btn btn-color-option color-mystery";
+      swatch.textContent = "?";
+      swatch.disabled = true;
+    }
+    row.append(swatch);
+  }
+  refresh();
+
+  return screen;
+}
+
 /** One boss per floor, in floor order — matches data/floors.js's `boss` field. */
 const TEST_BOSSES = [
   { floor: 1, label: "EL CENTINELA" },
@@ -144,9 +235,10 @@ const TEST_ROOMS = [
   { forceRoomType: "combat", forceRoomVariant: "mothershipSwarm", textKey: "testSwarm" },
   { forceRoomType: "combat", forceRoomVariant: "survival", textKey: "testSurvival" },
   { forceRoomType: "combat", forceRoomVariant: "minefield", textKey: "testMinefield" },
+  { forceRoomType: "combat", forceRoomVariant: "asteroidField", textKey: "testAsteroidField" },
 ];
 
-/** The six new élite archetypes (src/game/room.js's ELITE_ENEMY_IDS) — kept as a small local
+/** The six new elite archetypes (src/game/room.js's ELITE_ENEMY_IDS) — kept as a small local
  * copy so this screens module stays data-only rather than importing the game engine. */
 const ELITE_TEST_IDS = [
   "duoElite",
@@ -168,7 +260,7 @@ export function buildTestScreen(actions) {
   const { screen, body } = shell(t("testScreens"), actions.onBack);
 
   // Which phase the room tests below run on. Every combat type is worth seeing on every
-  // floor: the same élite room on floor 1 and on floor 5 are barely the same fight.
+  // floor: the same elite room on floor 1 and on floor 5 are barely the same fight.
   let selectedFloor = 1;
 
   const floorHeading = document.createElement("p");
@@ -222,7 +314,7 @@ export function buildTestScreen(actions) {
   }
   renderEnemyButtons();
 
-  // The six new élite archetypes never appear in a floor's own enemy pool — they only ever
+  // The six new elite archetypes never appear in a floor's own enemy pool — they only ever
   // arrive via a forced "eliteTest" room — so they get their own fixed row instead of joining
   // the floor-filtered list above.
   const elitesHeading = document.createElement("p");
@@ -351,7 +443,7 @@ export function buildCodexScreen(save, actions) {
     for (const ability of list) {
       const found = discovered.has(ability.id);
       const row = document.createElement("div");
-      row.className = found ? "row" : "row row-locked";
+      row.className = found ? "row row-clickable" : "row row-locked";
 
       const info = document.createElement("div");
       info.className = "row-info";
@@ -367,6 +459,59 @@ export function buildCodexScreen(save, actions) {
       info.append(name, desc);
       row.append(info);
       body.append(row);
+
+      // A discovered ability expands into its own detail card on tap — rarity, category,
+      // how far it stacks and whatever it builds on, on top of the one-line description
+      // already sitting in the row itself. Locked abilities have nothing to show yet.
+      if (found) {
+        let detail = /** @type {HTMLElement|null} */ (null);
+        row.addEventListener("click", () => {
+          if (detail) {
+            detail.remove();
+            detail = null;
+            return;
+          }
+          detail = document.createElement("div");
+          detail.className = "row-detail";
+
+          const rarityRow = document.createElement("div");
+          rarityRow.className = "row-detail-stat";
+          const rarityLabel = document.createElement("span");
+          rarityLabel.textContent = t(/** @type {any} */ (`rarity_${ability.rarity}`));
+          rarityLabel.style.color = RARITY_COLORS[ability.rarity];
+          rarityLabel.style.fontWeight = "700";
+          const catLabel = document.createElement("span");
+          catLabel.textContent = t(/** @type {any} */ (`cat_${ability.category}`));
+          rarityRow.append(rarityLabel, catLabel);
+          detail.append(rarityRow);
+
+          if (ability.maxStacks > 1) {
+            const stacksRow = document.createElement("div");
+            stacksRow.className = "row-detail-stat";
+            const stacksLabel = document.createElement("span");
+            stacksLabel.textContent = t("maxStacksLabel");
+            const stacksValue = document.createElement("span");
+            stacksValue.textContent = `x${ability.maxStacks}`;
+            stacksRow.append(stacksLabel, stacksValue);
+            detail.append(stacksRow);
+          }
+
+          if (ability.requires && ability.requires.length > 0) {
+            const reqRow = document.createElement("div");
+            reqRow.className = "row-detail-stat";
+            const reqLabel = document.createElement("span");
+            reqLabel.textContent = t("requiresLabel");
+            const reqValue = document.createElement("span");
+            reqValue.textContent = ability.requires
+              .map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id)
+              .join(", ");
+            reqRow.append(reqLabel, reqValue);
+            detail.append(reqRow);
+          }
+
+          row.after(detail);
+        });
+      }
     }
   }
 

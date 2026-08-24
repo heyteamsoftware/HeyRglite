@@ -81,7 +81,7 @@ const BASE_REVERB_SEND = 0.6;
 
 /**
  * How roomy every sound that sends to reverb feels, by the kind of room it's playing in —
- * combat and élite stay close and dry (a fight is not the moment for the room to sound huge),
+ * combat and elite stay close and dry (a fight is not the moment for the room to sound huge),
  * a boss arena opens up a little for its scale, and the decision rooms (treasure, shop, altar)
  * get the longest tail: nothing is chasing the player there, so the space gets to actually
  * sound like a space.
@@ -279,36 +279,39 @@ const KILL_VARIANTS = {
  * @type {Record<string, {type:OscillatorType, freq:number, freqTo:number, duration:number, gain:number}>}
  */
 const SHOOT_VARIANTS = {
-  default: { type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.09 },
-  shotgun: { type: "square", freq: 500, freqTo: 200, duration: 0.06, gain: 0.1 },
-  minigun: { type: "square", freq: 700, freqTo: 400, duration: 0.03, gain: 0.06 },
-  barrage: { type: "square", freq: 550, freqTo: 250, duration: 0.05, gain: 0.09 },
-  ricochet: { type: "square", freq: 650, freqTo: 350, duration: 0.04, gain: 0.08 },
-  arsenal: { type: "square", freq: 600, freqTo: 300, duration: 0.05, gain: 0.09 },
-  sniper: { type: "triangle", freq: 1400, freqTo: 700, duration: 0.09, gain: 0.13 },
-  focus: { type: "triangle", freq: 1600, freqTo: 900, duration: 0.07, gain: 0.12 },
-  tracer: { type: "triangle", freq: 1200, freqTo: 1600, duration: 0.04, gain: 0.07 },
-  laser: { type: "sine", freq: 900, freqTo: 850, duration: 0.05, gain: 0.06 },
-  prism: { type: "sine", freq: 950, freqTo: 900, duration: 0.05, gain: 0.06 },
-  railgun: { type: "sawtooth", freq: 1800, freqTo: 200, duration: 0.14, gain: 0.16 },
-  swarm: { type: "triangle", freq: 800, freqTo: 1100, duration: 0.05, gain: 0.07 },
-  chain: { type: "square", freq: 1000, freqTo: 1400, duration: 0.04, gain: 0.08 },
-  detonator: { type: "sawtooth", freq: 400, freqTo: 150, duration: 0.08, gain: 0.11 },
-  thorns: { type: "triangle", freq: 750, freqTo: 1000, duration: 0.05, gain: 0.08 },
-  boomerang: { type: "sine", freq: 500, freqTo: 700, duration: 0.06, gain: 0.09 },
-  drones: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.06 },
-  admiral: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.06 },
-  singularity: { type: "sine", freq: 150, freqTo: 80, duration: 0.12, gain: 0.14 },
-  overlord: { type: "sine", freq: 160, freqTo: 70, duration: 0.12, gain: 0.14 },
-  chronos: { type: "sine", freq: 200, freqTo: 120, duration: 0.1, gain: 0.12 },
-  whip: { type: "sawtooth", freq: 1000, freqTo: 300, duration: 0.05, gain: 0.13 },
-  mine: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.12 },
-  minefield: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.12 },
-  bulwark: { type: "square", freq: 300, freqTo: 150, duration: 0.08, gain: 0.11 },
-  doomsday: { type: "sawtooth", freq: 280, freqTo: 100, duration: 0.1, gain: 0.13 },
-  vampire: { type: "triangle", freq: 450, freqTo: 250, duration: 0.07, gain: 0.1 },
-  fusion: { type: "sine", freq: 1600, freqTo: 400, duration: 0.16, gain: 0.18 },
-  starlord: { type: "triangle", freq: 1300, freqTo: 1700, duration: 0.06, gain: 0.11 },
+  default: { type: "square", freq: 620, freqTo: 300, duration: 0.05, gain: 0.122 },
+  shotgun: { type: "square", freq: 500, freqTo: 200, duration: 0.06, gain: 0.135 },
+  minigun: { type: "square", freq: 700, freqTo: 400, duration: 0.03, gain: 0.081 },
+  barrage: { type: "square", freq: 550, freqTo: 250, duration: 0.05, gain: 0.122 },
+  ricochet: { type: "square", freq: 650, freqTo: 350, duration: 0.04, gain: 0.108 },
+  arsenal: { type: "square", freq: 600, freqTo: 300, duration: 0.05, gain: 0.122 },
+  sniper: { type: "triangle", freq: 1400, freqTo: 700, duration: 0.09, gain: 0.176 },
+  focus: { type: "triangle", freq: 1600, freqTo: 900, duration: 0.07, gain: 0.162 },
+  tracer: { type: "triangle", freq: 1200, freqTo: 1600, duration: 0.04, gain: 0.095 },
+  laser: { type: "sine", freq: 900, freqTo: 850, duration: 0.05, gain: 0.081 },
+  prism: { type: "sine", freq: 950, freqTo: 900, duration: 0.05, gain: 0.081 },
+  railgun: { type: "sawtooth", freq: 1800, freqTo: 200, duration: 0.14, gain: 0.216 },
+  swarm: { type: "triangle", freq: 800, freqTo: 1100, duration: 0.05, gain: 0.095 },
+  chain: { type: "square", freq: 1000, freqTo: 1400, duration: 0.04, gain: 0.108 },
+  detonator: { type: "sawtooth", freq: 400, freqTo: 150, duration: 0.08, gain: 0.149 },
+  thorns: { type: "triangle", freq: 750, freqTo: 1000, duration: 0.05, gain: 0.108 },
+  boomerang: { type: "sine", freq: 500, freqTo: 700, duration: 0.06, gain: 0.122 },
+  drones: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.081 },
+  admiral: { type: "square", freq: 900, freqTo: 600, duration: 0.03, gain: 0.081 },
+  singularity: { type: "sine", freq: 150, freqTo: 80, duration: 0.12, gain: 0.189 },
+  overlord: { type: "sine", freq: 160, freqTo: 70, duration: 0.12, gain: 0.189 },
+  chronos: { type: "sine", freq: 200, freqTo: 120, duration: 0.1, gain: 0.162 },
+  whip: { type: "sawtooth", freq: 1000, freqTo: 300, duration: 0.05, gain: 0.176 },
+  mine: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.162 },
+  minefield: { type: "square", freq: 250, freqTo: 120, duration: 0.09, gain: 0.162 },
+  bulwark: { type: "square", freq: 300, freqTo: 150, duration: 0.08, gain: 0.149 },
+  doomsday: { type: "sawtooth", freq: 280, freqTo: 100, duration: 0.1, gain: 0.176 },
+  vampire: { type: "triangle", freq: 450, freqTo: 250, duration: 0.07, gain: 0.135 },
+  fusion: { type: "sine", freq: 1600, freqTo: 400, duration: 0.16, gain: 0.22 },
+  starlord: { type: "triangle", freq: 1300, freqTo: 1700, duration: 0.06, gain: 0.149 },
+  // Was falling through to `default` — a heavy launcher deserves its own low, percussive
+  // report rather than the base gun's generic snap.
+  rocketeer: { type: "sawtooth", freq: 320, freqTo: 90, duration: 0.1, gain: 0.15 },
 };
 
 /**
@@ -329,8 +332,8 @@ export const sfx = {
   shootFor: (/** @type {string} */ weapon) => {
     tone(SHOOT_VARIANTS[weapon] ?? SHOOT_VARIANTS.default);
   },
-  hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.05 }),
-  crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.12 }),
+  hit: () => tone({ type: "triangle", freq: 340, freqTo: 180, duration: 0.045, gain: 0.07 }),
+  crit: () => tone({ type: "square", freq: 880, freqTo: 420, duration: 0.09, gain: 0.16 }),
   // A distinct death timbre per archetype, so a busy room doesn't read as one kill sound
   // repeated forty times. Grouped loosely by the enemy's own character rather than authored
   // one at a time: small/fast things get a bright, quick tick; heavy things get a lower,
@@ -363,6 +366,41 @@ export const sfx = {
   },
   dodge: () => tone({ type: "sine", freq: 900, freqTo: 1500, duration: 0.1, gain: 0.1 }),
   explosion: () => noise({ duration: 0.4, gain: 0.3, cutoff: 900, sweepTo: 120 }),
+  // A jet roar passing by — the ally squad's own engines the instant they launch, sustained
+  // and sweeping rather than a short pop, so it reads as something flying through rather than
+  // detonating. A bright noise sweep down in pitch (the doppler drop as it passes) layered
+  // over a low sustained rumble for the body of the roar.
+  jetPass: () => {
+    noise({ duration: 1.1, gain: 0.22, cutoff: 3200, sweepTo: 700, reverbAmount: 0.35 });
+    tone({
+      type: "sawtooth",
+      freq: 180,
+      freqTo: 90,
+      duration: 1.2,
+      attack: 0.08,
+      gain: 0.14,
+      reverbAmount: 0.3,
+    });
+  },
+  // A mid-weight step up from explosion() and down from bossDeath() — a mothership or the
+  // ally cruiser going down deserves more than the same pop a stray mine gets, but the boss
+  // still has to remain the single loudest thing in the game. Same layering recipe as
+  // finisherBoom/bossDeath (a sharp crack, a low rumble, a settling aftershock) just scaled
+  // to sit between them.
+  bigExplosion: () => {
+    noise({ duration: 0.18, gain: 0.28, cutoff: 2400, sweepTo: 160, reverbAmount: 0.78 });
+    noise({ duration: 0.7, gain: 0.2, cutoff: 550, sweepTo: 60, reverbAmount: 0.85 });
+    tone({
+      type: "sawtooth",
+      freq: 90,
+      freqTo: 40,
+      duration: 1.0,
+      attack: 0.015,
+      gain: 0.18,
+      reverbAmount: 0.8,
+    });
+    setTimeout(() => noise({ duration: 0.35, gain: 0.14, cutoff: 300, sweepTo: 55, reverbAmount: 0.85 }), 150);
+  },
   // The room-clearing kill: a punchier core hit plus a real convolution-reverb tail, so the
   // last enemy of a fight sounds like it detonated in the space, not just another kill noise.
   finisherBoom: () => {
@@ -842,7 +880,7 @@ function hasTrack() {
  * Kick detection
  *
  * An energy-based onset detector: the classic "instant energy vs. a decaying local average"
- * technique (after Frédéric Patin's beat-detection algorithm). It runs on the currently
+ * technique (after Frederic Patin's beat-detection algorithm). It runs on the currently
  * playing track's bass-band analyser, once per call, and needs nothing precomputed about the
  * track — it works on anything with an audible kick, which is why it can serve five very
  * different tempos and files without per-track tuning.
@@ -1007,6 +1045,21 @@ export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
  *   than guessing at a fixed delay that would drift out of sync with a longer or shorter line.
  * @param {number} [volume] overrides the default level for this one clip, 0..1.
  */
+/**
+ * Warms up one voice clip ahead of when it'll actually be needed — creates the element and
+ * starts it loading, same as preloadTrack() already does for music. A line that only ever
+ * gets its very first `new Audio()` at the exact moment it needs to play has no time to
+ * actually have the file ready; this gives it a head start instead.
+ * @param {string} url
+ */
+export function preloadVoice(url) {
+  if (voiceClips.has(url)) return;
+  const el = new Audio(url);
+  el.preload = "auto";
+  el.volume = VOICE_VOLUME;
+  voiceClips.set(url, el);
+}
+
 export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
   if (!enabled.sound) {
     onEnded?.();

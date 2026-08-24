@@ -89,6 +89,137 @@ function drawPauseButton(ctx) {
 }
 
 /**
+ * Draws the health bar: a red-to-green gradient fill (never a flat colour, so "how hurt am I"
+ * reads at a glance from the fill's own hue, not just its length), a smoothly animated fill
+ * level that eases toward the real value rather than snapping, and a brief flash — red on
+ * damage, green on heal — the instant the real value actually moves.
+ * @param {CanvasRenderingContext2D} ctx @param {import('../game/run.js').Run} run
+ * @param {number} left @param {number} right @param {number} barTop @param {number} barHeight
+ * @param {number} ratio the real, current health ratio
+ * @returns {number} the animated ratio actually drawn, in case a caller wants it
+ */
+function drawHealthBar(ctx, run, left, right, barTop, barHeight, ratio) {
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - (healthState.lastTime || now)) / 1000);
+  healthState.lastTime = now;
+
+  if (healthState.lastActual === null) healthState.lastActual = ratio;
+  if (ratio < healthState.lastActual - 0.0001) healthState.flash = { color: "damage", t: 0.35 };
+  else if (ratio > healthState.lastActual + 0.0001) healthState.flash = { color: "heal", t: 0.35 };
+  healthState.lastActual = ratio;
+
+  // Eases toward the real value instead of jumping there — a big hit visibly drains, a big
+  // heal visibly refills, rather than the bar teleporting to its new length.
+  healthState.display += (ratio - healthState.display) * Math.min(1, dt * 6);
+  if (Math.abs(healthState.display - ratio) < 0.002) healthState.display = ratio;
+
+  if (healthState.flash) {
+    healthState.flash.t -= dt;
+    if (healthState.flash.t <= 0) healthState.flash = null;
+  }
+
+  const width = right - left;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.fillRect(left, barTop, width, barHeight);
+
+  const filled = width * healthState.display;
+  if (filled > 0) {
+    // Fixed red-at-left, green-at-right gradient across the bar's own full width — the fill's
+    // own hue at its current length is what "how hurt am I" reads off, not a colour that would
+    // otherwise recompute every frame off the current ratio alone.
+    const gradient = ctx.createLinearGradient(left, 0, right, 0);
+    gradient.addColorStop(0, "#ff4d4d");
+    gradient.addColorStop(1, "#5dffa0");
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, barTop, filled, barHeight);
+    ctx.clip();
+    ctx.fillStyle = gradient;
+    ctx.fillRect(left, barTop, width, barHeight);
+    ctx.restore();
+  }
+
+  if (healthState.flash) {
+    const alpha = Math.max(0, healthState.flash.t / 0.35) * 0.55;
+    ctx.fillStyle =
+      healthState.flash.color === "damage"
+        ? `rgba(255, 60, 60, ${alpha.toFixed(2)})`
+        : `rgba(93, 255, 160, ${alpha.toFixed(2)})`;
+    ctx.fillRect(left, barTop, width, barHeight);
+  }
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left, barTop, width, barHeight);
+
+  return healthState.display;
+}
+
+/** Module-level so the health bar's animation survives across frames without the caller
+ *  having to thread any state through — reset per run isn't needed, since a fresh run's
+ *  first frame just eases in from whatever the last run ended on, unnoticeably fast. */
+const healthState = { display: 1, lastActual: /** @type {number|null} */ (null), flash: /** @type {{color:string,t:number}|null} */ (null), lastTime: 0 };
+
+/**
+ * Same treatment as the health bar, one size down: a thin strip just underneath it, blue
+ * rather than red-to-green since a shield isn't measured in "how hurt", animated fill and a
+ * flash on damage or recharge.
+ * @param {CanvasRenderingContext2D} ctx @param {import('../game/run.js').Run} run
+ * @param {number} left @param {number} right @param {number} barTop
+ * @returns {number} the bar's own bottom y, so the caller can lay out what comes next
+ */
+function drawShieldBar(ctx, run, left, right, barTop) {
+  const barHeight = 8;
+  const hasShield = run.player.stats.shieldMax > 0;
+  const ratio = hasShield ? clamp(run.player.shield / run.player.stats.shieldMax, 0, 1) : 0;
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - (shieldState.lastTime || now)) / 1000);
+  shieldState.lastTime = now;
+
+  if (shieldState.lastActual === null) shieldState.lastActual = ratio;
+  if (ratio < shieldState.lastActual - 0.0001) shieldState.flash = { color: "damage", t: 0.35 };
+  else if (ratio > shieldState.lastActual + 0.0001) shieldState.flash = { color: "heal", t: 0.35 };
+  shieldState.lastActual = ratio;
+
+  shieldState.display += (ratio - shieldState.display) * Math.min(1, dt * 6);
+  if (Math.abs(shieldState.display - ratio) < 0.002) shieldState.display = ratio;
+
+  if (shieldState.flash) {
+    shieldState.flash.t -= dt;
+    if (shieldState.flash.t <= 0) shieldState.flash = null;
+  }
+
+  const width = right - left;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+  ctx.fillRect(left, barTop, width, barHeight);
+  if (hasShield) {
+    ctx.fillStyle = "#5cc9ff";
+    ctx.fillRect(left, barTop, width * shieldState.display, barHeight);
+  } else {
+    // No shield on the current build at all — the strip stays in place empty, with its own
+    // label, rather than the whole layout shifting the instant one is picked up.
+    text(ctx, "SIN ESCUDOS", left + width / 2, barTop + barHeight / 2, 9, COLORS.muted, "center");
+  }
+
+  if (hasShield && shieldState.flash) {
+    const alpha = Math.max(0, shieldState.flash.t / 0.35) * 0.55;
+    ctx.fillStyle =
+      shieldState.flash.color === "damage"
+        ? "rgba(255, 60, 60, " + alpha.toFixed(2) + ")"
+        : "rgba(140, 220, 255, " + alpha.toFixed(2) + ")";
+    ctx.fillRect(left, barTop, width, barHeight);
+  }
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left, barTop, width, barHeight);
+
+  return barTop + barHeight;
+}
+
+const shieldState = { display: 1, lastActual: /** @type {number|null} */ (null), flash: /** @type {{color:string,t:number}|null} */ (null), lastTime: 0 };
+
+/**
  * @param {import('../game/run.js').Run} run
  * @param {boolean} [showPause] false once the run has already ended, so a dead run's frozen
  *   frame does not offer a pause that would no longer do anything.
@@ -100,48 +231,16 @@ export function renderHud(run, showPause = true) {
   const left = 16 + safe.left;
   const right = viewport.width - 16 - safe.right;
 
-  // Top row: position and planet on the left, gold and the pause button on the right — both
-  // the position and the pause button bigger than anything else up here, since this is the
-  // one line the player should be able to read at a glance mid-fight.
+  // Top row: position on the left, gold and the pause button on the right, and what kind of
+  // room this is dead centre — the one line the player should be able to read at a glance
+  // mid-fight, with the room-type callout given the most prominent spot on it rather than
+  // being tucked away under the bars.
   if (showPause) drawPauseButton(ctx);
   const position = run.tutorial ? "TUTORIAL" : `${run.floorIndex}-${run.roomIndex + 1}`;
   text(ctx, position, left, top + 6, 22, COLORS.text, "left");
-  if (run.room && !run.tutorial) {
-    // The floor's own name stands in for an actual planet name for now — a fixed roster of
-    // original planet names per floor is a planned follow-up, not yet written.
-    text(ctx, `Planeta ${run.room.floor.name}`, left + 62, top + 6, 13, COLORS.muted, "left");
-  }
   const goldRight = right - PAUSE_BUTTON.size - 20;
   text(ctx, `${run.gold}`, goldRight, top + 6, 14, "#ffc83d", "right");
 
-  // Health bar: the full width of the screen, always — the single most important line in the
-  // HUD gets the space to match, rather than sharing a corner with everything else.
-  const barTop = top + 30;
-  const barHeight = 20;
-  const ratio = clamp(run.player.health / run.player.stats.maxHealth, 0, 1);
-
-  ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
-  ctx.fillRect(left, barTop, right - left, barHeight);
-  ctx.fillStyle = ratio > 0.3 ? COLORS.ally : COLORS.hostile;
-  ctx.fillRect(left, barTop, (right - left) * ratio, barHeight);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(left, barTop, right - left, barHeight);
-
-  text(
-    ctx,
-    `${Math.ceil(run.player.health)}`,
-    left + (right - left) / 2,
-    barTop + barHeight / 2,
-    15,
-    "#000000",
-    "center",
-  );
-
-  // What kind of room this is — only when it's actually worth calling out (a plain combat
-  // room says nothing). Sits in the HUD strip below the bar, never inside the arena itself:
-  // the in-arena versions of this and the wave-pattern name were what the player asked to
-  // have removed, not the indicator altogether.
   if (run.room && !run.tutorial) {
     const label = run.room.rescue
       ? "RESCATA AL CRUCERO"
@@ -156,9 +255,32 @@ export function renderHud(run, showPause = true) {
         : run.room.special
           ? "#ff9a5c"
           : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
-      text(ctx, label, left, barTop + barHeight + 16, 12, color, "left");
+      text(ctx, label, left + (right - left) / 2, top + 6, 13, color, "center");
     }
   }
+
+  // Health bar: the full width of the screen, always — the single most important line in the
+  // HUD gets the space to match, rather than sharing a corner with everything else.
+  const barTop = top + 30;
+  const barHeight = 20;
+  const ratio = clamp(run.player.health / run.player.stats.maxHealth, 0, 1);
+  drawHealthBar(ctx, run, left, right, barTop, barHeight, ratio);
+
+  text(
+    ctx,
+    `${Math.ceil(run.player.health)}`,
+    left + (right - left) / 2,
+    barTop + barHeight / 2,
+    15,
+    "#000000",
+    "center",
+  );
+
+  // Shield bar: a thin strip just under the health bar, drawn every run regardless of whether
+  // the current build actually has a shield — a build with none just reads "SIN ESCUDOS" on
+  // it, so the space stays consistent rather than the layout shifting the instant one is
+  // picked up.
+  drawShieldBar(ctx, run, left, right, barTop + barHeight + 8);
 
   // Boss orb progress. A boss cannot be killed by shooting at all any more — only by
   // collecting every orb it sheds — so how many are still outstanding is the single most

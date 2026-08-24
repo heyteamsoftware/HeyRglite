@@ -20,6 +20,8 @@ import { pointSegmentDistanceSq } from "../core/math.js";
 import { arena } from "./arena.js";
 import { enemies, damageEnemy } from "./enemies.js";
 import { explode } from "./combat.js";
+import { asteroids, hitAsteroid } from "./asteroids.js";
+import { fieldAsteroids, hitFieldAsteroid } from "./asteroidfield.js";
 import { damageBoss } from "./bosses.js";
 import { PLAYER_BASE } from "../data/balance.js";
 
@@ -416,6 +418,29 @@ function updateBeams(run, dt) {
         if (damageEnemy(e, tick, false, enemy.x, enemy.y)) continue;
       }
       e++;
+    }
+
+    // A beam cuts through anything it crosses, asteroids included — a sweeping laser leaving
+    // rocks intact while it shreds everything else would be an odd exception to notice.
+    for (let a = 0; a < asteroids.count; ) {
+      const asteroid = asteroids.items[a];
+      const distSq = pointSegmentDistanceSq(asteroid.x, asteroid.y, b.x, b.y, b.endX, b.endY);
+      const hitRange = asteroid.radius + reachSq;
+      if (distSq <= hitRange * hitRange) {
+        hitAsteroid(a, run.rng);
+        continue;
+      }
+      a++;
+    }
+    for (let a = 0; a < fieldAsteroids.count; ) {
+      const asteroid = fieldAsteroids.items[a];
+      const distSq = pointSegmentDistanceSq(asteroid.x, asteroid.y, b.x, b.y, b.endX, b.endY);
+      const hitRange = asteroid.radius + reachSq;
+      if (distSq <= hitRange * hitRange) {
+        hitFieldAsteroid(a, run.rng);
+        continue;
+      }
+      a++;
     }
 
     const boss = run.room?.boss;

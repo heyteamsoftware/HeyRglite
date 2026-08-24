@@ -24,6 +24,13 @@ export function createPlayer() {
     prevY: center.y,
     velocityX: 0,
     velocityY: 0,
+    /** A physics impulse from a strong explosion, layered on top of ordinary movement and
+     * bled off by friction — see updatePlayer()'s own knockback step. */
+    knockX: 0,
+    knockY: 0,
+    /** Seconds since the current room was actually entered — feeds Andanada Inicial's own
+     * opening-window bonus. Reset by enterRoom() in run.js. */
+    roomTime: 0,
     /** Live stats. Always rebuilt by recalcStats(), never mutated piecemeal. */
     stats: createStats(),
     health: PLAYER_BASE.maxHealth,
@@ -58,9 +65,9 @@ export function createPlayer() {
      */
     aimX: 0,
     aimY: -1,
-    /** Movement multiplier from a nearby temporal-distortion élite. 1 outside any aura. */
+    /** Movement multiplier from a nearby temporal-distortion elite. 1 outside any aura. */
     auraSlow: 1,
-    /** El bufón's current speed share, 1 outside that ability. */
+    /** El bufon's current speed share, 1 outside that ability. */
     jesterSpeedMult: 1,
   };
 }
@@ -79,6 +86,7 @@ export function createPlayer() {
 export function updatePlayer(player, dt, autoTarget = null) {
   player.prevX = player.x;
   player.prevY = player.y;
+  player.roomTime += dt;
 
   let dirX = 0;
   let dirY = 0;
@@ -123,6 +131,19 @@ export function updatePlayer(player, dt, autoTarget = null) {
 
   player.x += player.velocityX * dt;
   player.y += player.velocityY * dt;
+
+  // A strong explosion's own shove — additive on top of ordinary movement, bled off by
+  // friction rather than steered anywhere. See combat.js's explode().
+  if (player.knockX !== 0 || player.knockY !== 0) {
+    player.x += player.knockX * dt;
+    player.y += player.knockY * dt;
+    const decay = Math.max(0, 1 - 8 * dt);
+    player.knockX *= decay;
+    player.knockY *= decay;
+    if (Math.abs(player.knockX) < 2) player.knockX = 0;
+    if (Math.abs(player.knockY) < 2) player.knockY = 0;
+  }
+
   confine(player, player.stats.size);
 
   if (player.invulnerableFor > 0) {
@@ -183,13 +204,18 @@ export function damageMultiplier(player, target, distance, enemyCount) {
   if (s.marksman > 0 && distance > 200) multiplier += s.marksman;
   if (s.crowdDamage > 0) multiplier += s.crowdDamage * enemyCount;
   if (s.duelist > 0 && enemyCount <= 1) multiplier += s.duelist;
+  // Andanada Inicial: a real opening window off the room's own clock, not a proxy off target
+  // health — the room's first OPENING_WINDOW seconds, whatever is actually being shot at.
+  if (s.firstStrike > 0 && player.roomTime <= OPENING_WINDOW) multiplier += s.firstStrike;
   if (target) {
     const ratio = target.health / Math.max(1, target.maxHealth);
-    if (s.firstStrike > 0 && ratio >= 0.99) multiplier += s.firstStrike;
     if (s.finisher > 0 && ratio <= 0.3) multiplier += s.finisher;
   }
   return multiplier;
 }
+
+/** How long into a room Andanada Inicial's own bonus stays up. */
+const OPENING_WINDOW = 20;
 
 /**
  * Applies damage through the full defensive chain: invulnerability, dodge, armour, shield,

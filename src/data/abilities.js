@@ -29,6 +29,8 @@
  * @property {boolean} [chaotic]  true for the "rainbow" pool — rendered with an animated
  *   rainbow border on the choice screen instead of its rarity colour (see card-chaotic in
  *   styles.css), since these behave unpredictably rather than being a fixed stat bump
+ * @property {boolean} [sparkle]  true for the one unique pink ability — rendered with its own
+ *   glittering border (see card-sparkle in styles.css) instead of the rarity colour
  */
 
 export const RARITY_WEIGHTS = { common: 60, rare: 26, epic: 11, legendary: 3 };
@@ -203,7 +205,7 @@ const PATTERNS = [
     apply: (s, n) => { s.sideShots += n; },
   }),
   ability({
-    id: "starburst", name: "Estrella", desc: "Más las cuatro diagonales",
+    id: "starburst", name: "Estrella", desc: "Mas las cuatro diagonales",
     category: "pattern", rarity: "epic", maxStacks: 1, requires: ["flanks"], mutation: "corona",
     apply: (s) => { s.diagonalShots += 1; },
   }),
@@ -672,7 +674,7 @@ const LEGENDARY = [
     },
   }),
   ability({
-    id: "wpn_mine", name: "Mina Sismica", desc: "Cargas lentas que detonan en area al tocar",
+    id: "wpn_mine", name: "Mina Sismica", desc: "Cargas lentas que detonan en area al pasar cerca de un enemigo",
     category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shell",
     apply: (s) => {
       s.weapon = "mine";
@@ -774,7 +776,9 @@ const ARSENAL = [
     id: "rocket_pod", name: "Lanzacohetes", desc: "Dispara cohetes guiados que estallan en area",
     category: "arsenal", rarity: "rare", maxStacks: 3, mutation: "cannons",
     apply: (s, n) => {
-      s.rockets = Math.max(s.rockets, n);
+      // Capped one rocket short of its own stack count — three stacks used to mean three
+      // rockets; now it tops out at two.
+      s.rockets = Math.max(s.rockets, Math.min(n, 2));
       s.rocketDamage += 20 * n;
       s.rocketRadius = Math.max(s.rocketRadius, 52);
       // Balance pass: a flat, one-time tax on the main gun for opening this system at all —
@@ -863,12 +867,11 @@ const ARSENAL = [
     apply: (s) => { s.beamDamage *= 2.4; s.beamWidth = Math.max(3, s.beamWidth * 0.4); },
   }),
   ability({
-    id: "arsenal_link", name: "Enlace de Arsenal", desc: "Cohetes, minas y haz, todo a la vez",
+    id: "arsenal_link", name: "Enlace de Arsenal", desc: "Cohetes y minas, todo a la vez",
     category: "arsenal", rarity: "epic", maxStacks: 1,
     apply: (s) => {
       s.rockets = Math.max(s.rockets, 1); s.rocketDamage += 16; s.rocketRadius = Math.max(s.rocketRadius, 48);
       s.mines = Math.max(s.mines, 1); s.mineDamage += 26;
-      s.beamDamage += 30; s.beamTime = Math.max(s.beamTime, 1.1); s.beamWidth = Math.max(s.beamWidth, 4);
     },
   }),
   ability({
@@ -1011,7 +1014,7 @@ const PANIC = [
 const COMPANIONS = [
   ability({
     id: "wingman", name: "Escolta", desc: "Un aliado te acompana 14 s en cada sala",
-    category: "companion", rarity: "rare", maxStacks: 3, mutation: "double",
+    category: "companion", rarity: "epic", maxStacks: 3, mutation: "double",
     apply: (s, n) => {
       s.companions = Math.max(s.companions, n);
       s.companionTime = Math.max(s.companionTime, 14);
@@ -1077,7 +1080,7 @@ const OFFENSIVE_2 = [
     apply: (s, n) => { s.damage *= 1 + 0.3 * n; s.pierce = Math.max(0, s.pierce - n); },
   }),
   ability({
-    id: "opening_volley", name: "Andanada Inicial", desc: "+150% de dmg durante los primeros 3 s de cada sala",
+    id: "opening_volley", name: "Andanada Inicial", desc: "+150% de dmg durante los primeros 20 s de cada sala",
     category: "offense", rarity: "epic", maxStacks: 2,
     apply: (s, n) => { s.firstStrike = (s.firstStrike ?? 0) + 0.75 * n; s.damage *= 1 + 0.08 * n; },
   }),
@@ -1157,7 +1160,7 @@ const OFFENSIVE_2 = [
 
 const PATTERNS_2 = [
   ability({
-    id: "spiral_shot", name: "Espiral", desc: "Más disparos laterales y diagonales",
+    id: "spiral_shot", name: "Espiral", desc: "Mas disparos laterales y diagonales",
     category: "pattern", rarity: "epic", maxStacks: 2, mutation: "corona",
     apply: (s, n) => { s.sideShots += n; s.diagonalShots += n; },
   }),
@@ -1177,7 +1180,7 @@ const PATTERNS_2 = [
     apply: (s) => { s.echo += 1; s.damage *= 1.15; },
   }),
   ability({
-    id: "seeker_rounds", name: "Munición Buscadora", desc: "Guiado fuerte y +1 perforacion",
+    id: "seeker_rounds", name: "Municion Buscadora", desc: "Guiado fuerte y +1 perforacion",
     category: "pattern", rarity: "epic", maxStacks: 2, mutation: "eye",
     apply: (s, n) => { s.homing = Math.min(0.95, s.homing + 0.35 * n); s.pierce += n; },
   }),
@@ -1187,7 +1190,7 @@ const PATTERNS_2 = [
     apply: (s, n) => { s.bounce += 3 * n; s.damage *= 1 + 0.12 * n; },
   }),
   ability({
-    id: "railgun_rounds", name: "Munición de Riel", desc: "Proyectiles muchisimo mas rapidos y perforantes",
+    id: "railgun_rounds", name: "Municion de Riel", desc: "Proyectiles muchisimo mas rapidos y perforantes",
     category: "pattern", rarity: "rare", maxStacks: 3,
     apply: (s, n) => { s.projectileSpeed *= 1 + 0.4 * n; s.pierce += n; },
   }),
@@ -1519,7 +1522,7 @@ const LEGENDARY_2 = [
 
 const CHAOTIC = [
   ability({
-    id: "chaos_damage", name: "Caos Cuántico",
+    id: "chaos_damage", name: "Caos Cuantico",
     desc: "Cada disparo hace entre 0.3x y 3x de daño al azar",
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     excludes: ["coinflip_damage"],
@@ -1527,13 +1530,13 @@ const CHAOTIC = [
   }),
   ability({
     id: "soul_swap", name: "Intercambio de Almas",
-    desc: "15% de posibilidades al matar de intercambiar tu posición con un enemigo vivo",
+    desc: "15% de posibilidades al matar de intercambiar tu posicion con un enemigo vivo",
     category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
     apply: (s) => { s.soulSwapChance = 0.15; },
   }),
   ability({
     id: "bullet_shield", name: "Escudo de Balas Orbital",
-    desc: "Tus balas giran en círculo a tu alrededor, formando un escudo que se mueve contigo",
+    desc: "Tus balas giran en circulo a tu alrededor, formando un escudo que se mueve contigo",
     category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true, mutation: "orbit",
     apply: (s) => {
       s.orbs += 5;
@@ -1549,14 +1552,14 @@ const CHAOTIC = [
     apply: (s) => { s.coinflipDamage = true; },
   }),
   ability({
-    id: "parasite", name: "Parásito",
+    id: "parasite", name: "Parasito",
     desc: "10% de posibilidades al matar de dejar una torreta de 2s en el sitio",
     category: "chaos", rarity: "rare", maxStacks: 1, chaotic: true,
     apply: (s) => { s.parasiteChance = 0.1; },
   }),
   ability({
-    id: "generous_curse", name: "Maldición Generosa",
-    desc: "Pierdes 1 de vida máxima por segundo, tu daño sube sin límite mientras dure",
+    id: "generous_curse", name: "Maldicion Generosa",
+    desc: "Pierdes 1 de vida maxima por segundo, tu daño sube sin limite mientras dure",
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     apply: (s) => { s.generousCurse = true; },
   }),
@@ -1569,39 +1572,45 @@ const CHAOTIC = [
   }),
   ability({
     id: "multiverse_choice", name: "Multiverso",
-    desc: "Cada elección de habilidad ofrece una 4ª opción prohibida: x3.5 de daño 1 sola sala",
+    desc: "Cada eleccion de habilidad ofrece una 4ª opcion prohibida: x3.5 de daño 1 sola sala",
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     apply: (s) => { s.multiverseChoice = true; },
   }),
   ability({
-    id: "jester_shuffle", name: "El Bufón",
-    desc: "Cada 15s baraja tu daño, cadencia y velocidad entre sí, sin cambiar el total",
+    id: "jester_shuffle", name: "El Bufon",
+    desc: "Cada 15s baraja tu daño, cadencia y velocidad entre si, sin cambiar el total",
     category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
     apply: (s) => { s.jesterShuffle = true; },
   }),
   ability({
     id: "anger_growth", name: "El Precio de la Ira",
-    desc: "Cuanta más gente hayas matado, más grande te haces y más daño haces",
+    desc: "Cuanta mas gente hayas matado, mas grande te haces y mas daño haces",
     category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
     apply: (s) => { s.angerGrowth = true; },
   }),
   ability({
-    id: "constellation", name: "Constelación",
-    desc: "Tus últimos disparos se conectan entre sí con una línea de daño continuo",
+    id: "constellation", name: "Constelacion",
+    desc: "Tus ultimos disparos se conectan entre si con una linea de daño continuo",
     category: "chaos", rarity: "rare", maxStacks: 1, chaotic: true,
     apply: (s) => { s.constellation = true; },
   }),
   ability({
     id: "eclipse_blackout", name: "Eclipse",
-    desc: "Cada 15s la pantalla se funde a negro 1s; todo lo que disparas ahí es crítico",
+    desc: "Cada 15s la pantalla se funde a negro 1s; todo lo que disparas ahi es critico",
     category: "chaos", rarity: "epic", maxStacks: 1, chaotic: true,
     apply: (s) => { s.eclipseBlackout = true; },
   }),
   ability({
     id: "soul_collector", name: "El Coleccionista de Almas",
-    desc: "Las almas de tus víctimas orbitan a tu alrededor; la 10ª detona limpiando la sala",
+    desc: "Las almas de tus victimas orbitan a tu alrededor; la 10ª detona limpiando la sala",
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     apply: (s) => { s.soulCollector = true; },
+  }),
+  ability({
+    id: "girlfriend_join", name: "Tu Novia Se Une A La Batalla",
+    desc: "Una nave aliada rosa e indestructible vuela y dispara por su cuenta; los enemigos la persiguen como a un objetivo mas",
+    category: "chaos", rarity: "legendary", maxStacks: 1, sparkle: true,
+    apply: (s) => { s.girlfriend = true; },
   }),
 ];
 

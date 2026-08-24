@@ -5,6 +5,7 @@
 
 import { LANGUAGES, t, setLanguage } from "../data/texts.js";
 import { RARITY_COLORS } from "../data/abilities.js";
+import { COLORS } from "../data/balance.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -83,12 +84,15 @@ export function showLanguageScreen(onPick) {
 
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
- * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null}} progress
- * @param {{ onPlay: () => void, onLab: () => void,
+ * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean}} progress
+ * @param {{ onPlay: () => void, onInfinityMode: () => void, onShipColor: () => void,
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
- *   onTestScreens?: () => void }} actions dev builds only: onTestScreens is absent in a
- *   production build, and its button is left out entirely rather than shown disabled
+ *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
+ *   onTestBounty?: () => void }} actions dev builds only: onTestScreens is absent in a
+ *   production build, and its button is left out entirely rather than shown disabled. Same
+ *   deal for onTestGirlfriend/onTestBounty — temporary, only wired while those two features
+ *   are still being tuned.
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
  *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} [testTools]
  *   optional floor/boss jump so every floor and boss can be reached directly instead of
@@ -114,6 +118,32 @@ export function showResumePrompt(actions) {
   present(screen);
 }
 
+/**
+ * Explains Modo Infinity before it starts: abilities are picked silently on the player's
+ * behalf, and nothing ever pauses the run to ask about anything, for its whole length.
+ * @param {{ onStart: () => void, onBack: () => void }} actions
+ */
+export function showInfinityIntroScreen(actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen";
+
+  const title = document.createElement("h1");
+  title.textContent = t("infinityIntroTitle");
+
+  const body = document.createElement("p");
+  body.className = "menu-subtitle";
+  body.style.whiteSpace = "pre-line";
+  body.textContent = t("infinityIntroBody");
+
+  screen.append(
+    title,
+    body,
+    button(t("infinityStart"), actions.onStart),
+    button(t("back"), actions.onBack),
+  );
+  present(screen);
+}
+
 export function showMenuScreen(progress, actions, testTools) {
   const screen = document.createElement("div");
   screen.className = "screen";
@@ -133,12 +163,29 @@ export function showMenuScreen(progress, actions, testTools) {
     document.createTextNode("ヘイルグライト"),
   );
 
-  screen.append(title, subtitle, button(t("play"), actions.onPlay));
+  const playRow = document.createElement("div");
+  playRow.className = "play-row";
+  const colorButton = document.createElement("button");
+  colorButton.className = "btn btn-color-swatch";
+  colorButton.style.borderColor = COLORS.player;
+  colorButton.style.background = `${COLORS.player}2e`;
+  colorButton.setAttribute("aria-label", t("shipColor"));
+  colorButton.addEventListener("click", actions.onShipColor);
+  playRow.append(button(t("play"), actions.onPlay), colorButton);
+  screen.append(title, subtitle, playRow);
+  // Hidden entirely, not shown-and-disabled, until a plain Arcade run has ended once — a
+  // brand-new player never even sees the option until they've played the normal game first.
+  if (progress.infinityUnlocked) screen.append(button(t("infinityMode"), actions.onInfinityMode));
+
+  // Temporary: two direct one-tap tests for the newest additions, so they don't have to be
+  // played up to for every check. Pulled the same way the old floor/boss jump was once these
+  // are no longer actively being tuned — see onTestScreens's own note just above this function.
+  if (actions.onTestGirlfriend) screen.append(button(t("testGirlfriend"), actions.onTestGirlfriend));
+  if (actions.onTestBounty) screen.append(button(t("testBountyDirect"), actions.onTestBounty));
 
   if (testTools) screen.append(floorPicker(testTools));
 
   screen.append(
-    button(t("lab"), actions.onLab),
     button(t("classes"), actions.onClasses),
     button(t("codex"), actions.onCodex),
     button(t("jukebox"), actions.onJukebox),
@@ -271,13 +318,13 @@ export function showChoiceScreen(options, state, actions, cruising = false) {
 
   for (const option of options) {
     const card = document.createElement("button");
-    card.className = option.chaotic ? "card card-chaotic" : "card";
+    card.className = option.sparkle ? "card card-sparkle" : option.chaotic ? "card card-chaotic" : "card";
     const accent = RARITY_COLORS[option.rarity] ?? "#b9c4d2";
-    if (!option.chaotic) card.style.borderColor = accent;
+    if (!option.chaotic && !option.sparkle) card.style.borderColor = accent;
 
     const name = document.createElement("span");
     name.className = "card-name";
-    if (!option.chaotic) name.style.color = accent;
+    if (!option.chaotic && !option.sparkle) name.style.color = accent;
     name.textContent = option.name;
 
     const desc = document.createElement("span");
@@ -295,6 +342,45 @@ export function showChoiceScreen(options, state, actions, cruising = false) {
     screen.append(button(`${t("reroll")} (${state.rerollsLeft})`, actions.onReroll));
   }
 
+  present(screen);
+}
+
+/**
+ * Shows what the room's reward *would* have been, then denies it — used when the rescue
+ * cruiser dies: the point is to make the loss concrete (these three, specifically, not just
+ * "no reward") rather than to offer a real pick, so every card is inert and there is one
+ * dismiss button instead of onPick/onReroll.
+ * @param {import('../data/abilities.js').Ability[]} options
+ * @param {string} reasonKey a TextKey naming why the reward was withheld
+ * @param {() => void} onContinue
+ */
+export function showDeniedRewardScreen(options, reasonKey, onContinue) {
+  const screen = document.createElement("div");
+  screen.className = "screen choice";
+
+  const title = document.createElement("h2");
+  title.className = "choice-title";
+  title.textContent = t(/** @type {any} */ (reasonKey));
+  screen.append(title);
+
+  for (const option of options) {
+    const card = document.createElement("div");
+    card.className = "card card-denied";
+    card.style.borderColor = RARITY_COLORS[option.rarity] ?? "#b9c4d2";
+
+    const name = document.createElement("span");
+    name.className = "card-name";
+    name.textContent = option.name;
+
+    const desc = document.createElement("span");
+    desc.className = "card-desc";
+    desc.textContent = option.desc;
+
+    card.append(name, desc);
+    screen.append(card);
+  }
+
+  screen.append(button(t("continueLabel"), () => guard(onContinue)));
   present(screen);
 }
 

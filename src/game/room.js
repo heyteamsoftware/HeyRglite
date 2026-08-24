@@ -16,6 +16,7 @@ import { arena } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
 import { resetMissiles } from "./missiles.js";
 import { resetAsteroids } from "./asteroids.js";
+import { resetAsteroidField, updateAsteroidField } from "./asteroidfield.js";
 import { createCruiser } from "./cruiser.js";
 import { createBoss } from "./bosses.js";
 import { timeToBeat } from "../core/rhythm.js";
@@ -39,6 +40,13 @@ const RESCUE_CHANCE = 0.06;
 const SURVIVAL_CHANCE = 0.05;
 /** Chance of a minefield room: an ordinary combat room with a static hazard field on top. */
 const MINEFIELD_CHANCE = 0.06;
+/** Chance of an asteroid field room: no ordinary enemy wave pool at all, just the field itself
+ *  — watching everything in it collide with everything else turned out to be the whole draw,
+ *  and a wave of enemies only got in the way of it. */
+const ASTEROID_FIELD_CHANCE = 0.05;
+/** How long an asteroid field room's own clock runs — same shape as survival's own timer-based
+ *  clear, since there's no enemy wave pool here to exhaust instead. */
+const ASTEROID_FIELD_DURATION = 30;
 /** How long a survival room's clock runs. */
 export const SURVIVAL_DURATION = 32;
 /** High enough that a survival room's clock always runs out before the wave pool does. */
@@ -53,9 +61,9 @@ const MOTHERSHIP_SWARM_CHANCE = 0.25;
 /** Seconds after a room opens before any mothership (mini, full or swarm) actually arrives. */
 const MOTHERSHIP_SPAWN_DELAY = 10;
 
-/** Same beat of normal combat before an élite room's own named threat drops in. */
+/** Same beat of normal combat before an elite room's own named threat drops in. */
 const ELITE_SPAWN_DELAY = 10;
-/** The six new élite archetypes, floor 3 and up only — one per élite room, on top of its usual mothership. */
+/** The six new elite archetypes, floor 3 and up only — one per elite room, on top of its usual mothership. */
 export const ELITE_ENEMY_IDS = [
   "duoElite",
   "summonerElite",
@@ -109,7 +117,7 @@ function pointOnPerimeter(t, leftLen, topLen, rightLen) {
   return { side: "right", fx: 1, fy: t / rightLen };
 }
 
-/** How long an élite room blares its warning before its doors start unlocking. */
+/** How long an elite room blares its warning before its doors start unlocking. */
 const ELITE_ALARM_DURATION = 2.4;
 
 /**
@@ -141,7 +149,7 @@ export const BOSS_INTRO_DURATION = 4.3;
  * Builds a room.
  * @param {import('../data/floors.js').FloorData} floor
  * @param {number} roomIndex 0-based position within the floor
- * @param {string} type room type from ROOM_SEQUENCE
+ * @param {string} type room type — see FLOOR_PLANS in data/floors.js
  * @param {import('../core/rng.js').Rng} rng
  * @param {string} [forceVariant] development only: forces a combat room's sub-roll —
  *   'special' | 'rescue' | 'mothershipSwarm' — instead of leaving it to chance, so that
@@ -159,13 +167,14 @@ export function createRoom(
   resetDashers();
   resetMissiles();
   resetAsteroids();
+  resetAsteroidField();
   // Uncollected gold does not follow the player between rooms; it is a reason to sweep the
   // arena before leaving.
   clearPickups();
 
   // Floor 1 opens on two doors, not one — the opening room still gets a slightly gentler
   // wave (see startWave), but never a single-spawn trickle. Every other room jumps straight
-  // to the full spread: six simultaneous spawn points, twelve in an élite room.
+  // to the full spread: six simultaneous spawn points, twelve in an elite room.
   const isOpeningRoom = floor.index === 1 && roomIndex === 0;
   // No fixed anchors and no door shape drawn at all: any point along the top, left or right
   // edge can spawn an enemy, which then walks in from just inside the arena boundary. Never
@@ -191,9 +200,13 @@ export function createRoom(
   // An ordinary combat room with a static hazard field laid over it — same waves, same
   // wave budget, just mines to dodge on top.
   let minefield = false;
-  // Test-menu only: drops one named élite in immediately, on top of an otherwise normal
+  // A combat room where huge, splitting asteroids never stop arriving from every side, on top
+  // of a lighter-than-usual enemy wave pool — the actual objective is clearing the field, not
+  // the enemies. See asteroidfield.js for the rocks themselves.
+  let asteroidField = false;
+  // Test-menu only: drops one named elite in immediately, on top of an otherwise normal
   // combat room, so each of the six can be looked at on its own without waiting on the
-  // élite-room roll.
+  // elite-room roll.
   let eliteTestId = "";
 
   if (forceVariant && type === "combat") {
@@ -205,6 +218,8 @@ export function createRoom(
       survival = true;
     } else if (forceVariant === "minefield") {
       minefield = true;
+    } else if (forceVariant === "asteroidField") {
+      asteroidField = true;
     } else if (forceVariant === "eliteTest") {
       eliteTestId = forceEnemyId && ELITE_ENEMY_IDS.includes(forceEnemyId) ? forceEnemyId : ELITE_ENEMY_IDS[0];
     } else if (forceVariant === "mothershipSwarm") {
@@ -235,6 +250,12 @@ export function createRoom(
     }
     if (
       !rescue && !survival && !minefield &&
+      type === "combat" && !isOpeningRoom && rng.chance(ASTEROID_FIELD_CHANCE)
+    ) {
+      asteroidField = true;
+    }
+    if (
+      !rescue && !survival && !minefield && !asteroidField &&
       type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)
     ) {
       const candidates = floor.enemies.filter((id) => id !== "sentry");
@@ -285,12 +306,12 @@ export function createRoom(
     isExit: true,
   };
 
-  // An élite room no longer piles on an extra wave on top of its bigger ones — the tripled
+  // An elite room no longer piles on an extra wave on top of its bigger ones — the tripled
   // per-wave headcount below is already the entire point of the difficulty spike. A mothership
   // swarm room skips the wave pool entirely — a minefield room keeps the normal wave pool, the
   // mines are just laid over it.
   const waveCount =
-    type === "boss" || mothershipSwarm
+    type === "boss" || mothershipSwarm || asteroidField
       ? 0
       : survival
         ? SURVIVAL_WAVE_COUNT
@@ -315,6 +336,10 @@ export function createRoom(
     minefield,
     /** @type {{x:number,y:number,radius:number}[]} */
     mines: minefield ? buildMinefield(rng) : [],
+    /** True for the asteroid field room — see asteroidfield.js for the rocks, updateRoom()
+     * for what keeps them coming, and scene.js for the render. */
+    asteroidField,
+    asteroidFieldTimer: ASTEROID_FIELD_DURATION,
     waveCount,
     waveIndex: 0,
     /** Enemies spawned by the current wave, used to decide when the next one starts. */
@@ -324,7 +349,7 @@ export function createRoom(
     pending: [],
     /** Seconds before the first wave, so the player can read the room. */
     startDelay: 0.8,
-    /** Countdown for the élite security-alarm intro; 0 for every other room type. */
+    /** Countdown for the elite security-alarm intro; 0 for every other room type. */
     alarmTime: isElite ? ELITE_ALARM_DURATION : 0,
     alarmDuration: isElite ? ELITE_ALARM_DURATION : 0,
     /** Countdown before the boss actually starts acting — 0 for every other room type. */
@@ -337,7 +362,7 @@ export function createRoom(
     specialEnemyId,
     /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Motherships not yet arrived. */
     mothershipSpawns: [],
-    /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Élites not yet arrived. */
+    /** @type {{enemyId:string, x:number, y:number, timer:number}[]} Elites not yet arrived. */
     eliteSpawns: [],
     /** The soundtrack this room plays, and the tempo everything in it is timed against. */
     track: pickRoomTrack(floor, roomIndex, type, rng),
@@ -351,8 +376,11 @@ export function createRoom(
     rescue,
     /** @type {ReturnType<typeof createCruiser>|null} The allied ship, only in a rescue room. */
     cruiser: rescue
-      ? createCruiser(arena.left + arena.width * 0.5 - 70, arena.top + arena.height * 0.35)
+      ? createCruiser(arena.left - 130, arena.top + arena.height * 0.42, "rescue")
       : null,
+    /** @type {ReturnType<typeof createCruiser>[]} The on-demand squadron, called in by
+     * triggerCruiserSupport() from the rare violet orb — empty until then. */
+    cruiserSquad: [],
     /** True for the 3-mothership swarm room — see the titan-trigger check in `updateRoom()`. */
     mothershipSwarm,
     /** Set once the titan has been queued, so its arrival is only ever triggered the one time. */
@@ -362,7 +390,7 @@ export function createRoom(
   // Non-combat rooms open immediately; they have nothing to clear.
   if (room.state === "cleared") room.exit.open = true;
 
-  // The mothership stands apart from the wave budget entirely: an élite room always gets the
+  // The mothership stands apart from the wave budget entirely: an elite room always gets the
   // full one, and a plain combat room has a smaller chance of a weaker one instead. Neither
   // arrives at room start — both queue up and only actually spawn MOTHERSHIP_SPAWN_DELAY
   // seconds in, giving the player a beat of normal combat before a UFO shows up overhead.
@@ -444,6 +472,12 @@ function buildMinefield(rng) {
  * @param {number} dt
  */
 export function updateRoom(room, rng, dt) {
+  // New rocks stop arriving the instant the room clears, same as every other room's own
+  // hazards do — but this runs ahead of the fighting-only guard below regardless, since
+  // whatever is already in flight still finishes drifting through rather than freezing in
+  // place mid-air the moment the last enemy dies.
+  if (room.asteroidField) updateAsteroidField(rng, dt, room.state === "fighting");
+
   if (room.state !== "fighting") return;
 
   // Mothership arrivals run on their own clock, independent of the alarm, the wave scheduler
@@ -457,7 +491,7 @@ export function updateRoom(room, rng, dt) {
     room.mothershipSpawns.splice(i, 1);
   }
 
-  // Same idea, same independent clock, for an élite room's named threat.
+  // Same idea, same independent clock, for an elite room's named threat.
   for (let i = room.eliteSpawns.length - 1; i >= 0; i--) {
     const spawn = room.eliteSpawns[i];
     spawn.timer -= dt;
@@ -486,7 +520,27 @@ export function updateRoom(room, rng, dt) {
     }
   }
 
-  // The élite alarm holds the whole wave scheduler back while it plays, so the player gets a
+  // Rescata al crucero: the wave pool is no longer the win condition at all — the crucero
+  // limping all the way across from the left edge to the right is. It clears the instant that
+  // happens, whatever is still on screen, exactly like survival's own clock does above. If it
+  // gets destroyed first instead, this simply never fires and the room falls through to the
+  // ordinary wave-clear below, which still runs the whole time as the fallback way out.
+  if (room.rescue && room.cruiser?.crossed) {
+    clearRoom(room);
+    return;
+  }
+
+  // The asteroid field room has no enemy wave pool to clear at all any more — its own clock
+  // is the only win condition, same shape as survival's own timer above.
+  if (room.asteroidField) {
+    room.asteroidFieldTimer -= dt;
+    if (room.asteroidFieldTimer <= 0) {
+      clearRoom(room);
+      return;
+    }
+  }
+
+  // The elite alarm holds the whole wave scheduler back while it plays, so the player gets a
   // beat to brace before anything can come through.
   if (room.alarmTime > 0) {
     room.alarmTime = Math.max(0, room.alarmTime - dt);
@@ -511,7 +565,13 @@ export function updateRoom(room, rng, dt) {
 
     const door = room.doors[spawn.doorIndex];
     const point = spawnPointFor(door);
-    spawnEnemy(spawn.enemyId, point.x, point.y, room.floor.healthScale);
+    const outside = outsideSpawnPoint(door);
+    const enemy = spawnEnemy(spawn.enemyId, outside.x, outside.y, room.floor.healthScale);
+    if (enemy) {
+      enemy.entering = true;
+      enemy.enterTargetX = point.x;
+      enemy.enterTargetY = point.y;
+    }
     room.pending.splice(i, 1);
   }
 
@@ -544,7 +604,14 @@ export function updateRoom(room, rng, dt) {
     return;
   }
 
-  if (remaining === 0) clearRoom(room);
+  // A rescue room's own wave pool running dry is not a win any more — only the crucero
+  // actually finishing its crossing is (see the check above). The one exception is the
+  // crucero already being destroyed: then there is nothing left to wait on, and clearing the
+  // room the ordinary way is what lets the player leave rather than being stuck in an empty
+  // room forever.
+  if (remaining === 0 && !room.asteroidField && (!room.rescue || room.cruiser?.destroyed)) {
+    clearRoom(room);
+  }
 }
 
 /**
@@ -585,9 +652,9 @@ function waveSize(room) {
     return Math.round(Math.min(12, (2 + room.waveIndex) * 2) * room.waveScale);
   }
   const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
-  // Élite keeps its own already-tuned "200% more than a normal wave" multiplier applied to
+  // Elite keeps its own already-tuned "200% more than a normal wave" multiplier applied to
   // the *undoubled* base — stacking the general x2 on top of that as well would compound to
-  // 6x instead of the intended 3x, which is what blew a single élite room's total headcount
+  // 6x instead of the intended 3x, which is what blew a single elite room's total headcount
   // out past what the room's alarm-then-fight structure can actually clear in time.
   const capped = room.type === "elite" ? Math.min(60, base * 3) : Math.min(40, base * 2);
   return Math.round(capped * room.waveScale);
@@ -623,6 +690,23 @@ function countSentries(room) {
   return n;
 }
 
+/** 1-1 stays a melee-first introduction — at most this many shooters on screen at once, across
+ *  every wave, so the player's very first room never turns into a bullet-hell before they've
+ *  even learned to dodge. */
+const MAX_OPENING_ROOM_SHOOTERS = 2;
+
+/** Shooters (fireRate > 0) already alive or already queued this room, across every wave so far. */
+function countShooters(room) {
+  let n = 0;
+  for (let i = 0; i < enemies.count; i++) {
+    if ((ENEMIES_BY_ID.get(enemies.items[i].id)?.fireRate ?? 0) > 0) n++;
+  }
+  for (const p of room.pending) {
+    if ((ENEMIES_BY_ID.get(p.enemyId)?.fireRate ?? 0) > 0) n++;
+  }
+  return n;
+}
+
 /** Queues one wave's worth of telegraphed spawns. */
 function startWave(room, rng) {
   room.waveIndex++;
@@ -645,7 +729,7 @@ function startWave(room, rng) {
   // the wave's normal headcount, not part of the tally. That exemption is uncapped by design,
   // so a second, hard ceiling on total bodies exists purely as a safety valve — without it a
   // run of bad luck could stack group spawns without limit, which is what turned a couple of
-  // élite rooms into fights the simulator could never actually finish.
+  // elite rooms into fights the simulator could never actually finish.
   const bodyCap = Math.max(count * 2, 40);
   let spawned = 0;
   let bodies = 0;
@@ -658,6 +742,17 @@ function startWave(room, rng) {
     if (enemyId === "sentry" && countSentries(room) >= MAX_SENTRIES_PER_ROOM) {
       for (let retry = 0; retry < 6 && enemyId === "sentry"; retry++) enemyId = pickWaveEnemy(floor, rng);
       if (enemyId === "sentry") enemyId = floor.enemies.find((id) => id !== "sentry") ?? enemyId;
+    }
+    // 1-1 only: once its own shooter cap is hit, every further pick is forced to a melee
+    // archetype instead — the room stays readable as a gentle first fight.
+    const isOpeningRoom = floor.index === 1 && room.roomIndex === 0;
+    if (
+      isOpeningRoom &&
+      (ENEMIES_BY_ID.get(enemyId)?.fireRate ?? 0) > 0 &&
+      countShooters(room) >= MAX_OPENING_ROOM_SHOOTERS
+    ) {
+      const melee = floor.enemies.find((id) => !(ENEMIES_BY_ID.get(id)?.fireRate ?? 0));
+      if (melee) enemyId = melee;
     }
     const groupSize = Math.max(1, Math.round(ENEMIES_BY_ID.get(enemyId)?.groupSize ?? 1));
     const doorIndex = Math.min(room.doors.length - 1, Math.max(0, slot.door));
@@ -690,9 +785,24 @@ function clearRoom(room) {
   emit(EVENTS.CLEAR_ROOM, { room });
 }
 
-/** The enemy appears exactly where its telegraphed spawn point is, just inside the wall. */
+/** The enemy's real destination once it's done entering: its telegraphed spawn point, just
+ * inside the wall — where every enemy used to appear directly before the walk-in existed. */
 function spawnPointFor(door) {
   return { x: door.x, y: door.y };
+}
+
+/** How far outside the grid a fresh spawn actually appears, before walking in to its door. */
+const OUTSIDE_SPAWN_DISTANCE = 60;
+
+/**
+ * Where an enemy actually materialises for a wave spawn: straight out from its door, clear of
+ * the grid entirely, so updateEnemies()'s "entering" walk-in has real distance to cover.
+ * @param {Door} door
+ */
+function outsideSpawnPoint(door) {
+  if (door.side === "left") return { x: door.x - OUTSIDE_SPAWN_DISTANCE, y: door.y };
+  if (door.side === "right") return { x: door.x + OUTSIDE_SPAWN_DISTANCE, y: door.y };
+  return { x: door.x, y: door.y - OUTSIDE_SPAWN_DISTANCE };
 }
 
 /**

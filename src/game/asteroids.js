@@ -16,18 +16,27 @@ import { damageBoss } from "./bosses.js";
 import { dropPickup } from "./pickups.js";
 import { emit, EVENTS } from "../core/events.js";
 
-/** Radius per tier, largest first. Splitting always steps down one tier. */
-const TIER_RADIUS = [26, 16, 9];
+/** Radius per tier, largest first: giant, large, medium, small. Splitting always steps down
+ *  one tier. Giant is a rare special spawn (see GIANT_CHANCE) — an ordinary spawn starts at
+ *  large, same size the game has always opened a lineage at. */
+const TIER_RADIUS = [40, 26, 16, 9];
+/** Tier index a lineage normally starts at — large, same size as before giants existed. */
+const NORMAL_TIER = 1;
 /** How much of a boss's max health a full-size asteroid takes off on contact, by tier. */
-const BOSS_HIT_FRACTION = [0.035, 0.022, 0.012];
+const BOSS_HIT_FRACTION = [0.05, 0.035, 0.022, 0.012];
+/** Only these two tiers ever drop anything on breaking — a giant is a spectacle, a small is
+ *  already down to its last gasp, neither pays out on its own. */
+const LOOT_TIERS = new Set([1, 2]);
 
 /** Roughly how often one drifts in, before snapping onto the beat grid via the caller. */
 const SPAWN_INTERVAL_RANGE = [22, 38];
+/** Chance any given scheduled spawn is the now-common giant, rather than the plain large size
+ *  that used to be the default before giants existed. */
+const GIANT_CHANCE = 0.7;
 
-/** Healing dropped the moment the original rock first cracks, and again once every last
- * fragment of it — root and all splits — is gone. Two separate small rewards, not one big one. */
-const METEOR_FIRST_BREAK_HEAL = 4;
-const METEOR_CLEARED_HEAL = 6;
+/** Healing dropped exactly once per meteor lineage — the first large-or-medium break, whatever
+ * breaks it — never again after, however many further pieces that lineage still splits into. */
+const METEOR_HEAL = 6;
 
 /** One break in twenty calls in the ally squad instead — checked on every single break, not
  *  just a lineage's last one, so it can come from cracking the original rock or any split.
@@ -71,12 +80,16 @@ let spawnTimer = SPAWN_INTERVAL_RANGE[0];
 let nextRootId = 1;
 /** Fragments still alive per meteor lineage. Reaching 0 is "the whole meteor is gone". */
 const lineageAlive = new Map();
+/** Lineages that have already paid out their one heal — every further break of the same
+ *  lineage skips it, however many pieces it still splits into. */
+const lineageHealGiven = new Set();
 
 /** Resets the drift scheduler and clears anything in flight. Call on every room entry. */
 export function resetAsteroids() {
   asteroids.clear();
   spawnTimer = SPAWN_INTERVAL_RANGE[0];
   lineageAlive.clear();
+  lineageHealGiven.clear();
 }
 
 /**
@@ -162,10 +175,13 @@ export function updateAsteroids(rng, dt, boss = null) {
   }
 }
 
-/** Spawns one large asteroid drifting in from a random edge, aimed roughly across the arena. */
+/** Spawns one asteroid drifting in from a random edge, aimed roughly across the arena — a
+ *  giant most of the time now, cascading through every tier on the way down; only sometimes
+ *  the plain large size that used to be the only option. */
 function spawnAsteroid(rng) {
   const side = rng.int(0, 3);
-  const radius = TIER_RADIUS[0];
+  const tier = rng.chance(GIANT_CHANCE) ? 0 : NORMAL_TIER;
+  const radius = TIER_RADIUS[tier];
   let x, y;
   if (side === 0) {
     x = arena.left - radius;
@@ -192,7 +208,7 @@ function spawnAsteroid(rng) {
   a.vx = Math.cos(angle) * speed;
   a.vy = Math.sin(angle) * speed;
   a.radius = radius;
-  a.tier = 0;
+  a.tier = tier;
   a.spin = rng.range(0, Math.PI * 2);
   a.spinSpeed = rng.range(-0.6, 0.6);
   a.seed = rng.range(0, 1000);
@@ -208,22 +224,30 @@ function spawnAsteroid(rng) {
  * right there the moment the whole thing — root and every split — is finally gone.
  * @param {ReturnType<typeof createAsteroid>} a
  * @param {import('../core/rng.js').Rng} rng
+ * @param {boolean} [dropsLoot] false for the player physically ramming it — that splits the
+ *   rock and hurts, same as it always has, but earns nothing. Only a shot pays out.
  */
-function destroyAsteroid(a, rng) {
+function destroyAsteroid(a, rng, dropsLoot = true) {
   const nextTier = a.tier + 1;
   let alive = (lineageAlive.get(a.rootId) ?? 1) - 1;
 
-  // The original rock cracking for the first time is its own small reward — a root asteroid
-  // exists exactly once per lineage, so this fires exactly once, whatever breaks it (a shot
-  // or an enemy blundering into it).
-  if (a.tier === 0) dropPickup("heal", a.x, a.y, METEOR_FIRST_BREAK_HEAL, rng.next);
+  // Only a large or medium piece ever pays out on breaking — a giant is too big to have
+  // cracked open yet, and a small piece is already down to its last gasp.
+  if (dropsLoot && LOOT_TIERS.has(a.tier)) {
+    // One heal per lineage, full stop — not one per break. The first qualifying break pays
+    // out; every later break of the same rock's own children does not.
+    if (!lineageHealGiven.has(a.rootId)) {
+      lineageHealGiven.add(a.rootId);
+      dropPickup("heal", a.x, a.y, METEOR_HEAL, rng.next);
+    }
 
-  // Any single break — root or fragment — has its own independent shot at calling the ally
-  // squad in, on top of whatever heal drop it also produces.
-  if (rng.chance(ALLY_CALL_CHANCE)) dropPickup("allyCall", a.x, a.y, 0, rng.next);
-  // A rarer, independent roll for the cruiser — checked separately rather than as a tier
-  // above the ally squad's own orb, so a single break can (rarely) offer both at once.
-  if (rng.chance(CRUISER_CALL_CHANCE)) dropPickup("cruiserCall", a.x, a.y, 0, rng.next);
+    // Any single qualifying break has its own independent shot at calling the ally squad in,
+    // on top of whatever heal drop it also produces.
+    if (rng.chance(ALLY_CALL_CHANCE)) dropPickup("allyCall", a.x, a.y, 0, rng.next);
+    // A rarer, independent roll for the cruiser — checked separately rather than as a tier
+    // above the ally squad's own orb, so a single break can (rarely) offer both at once.
+    if (rng.chance(CRUISER_CALL_CHANCE)) dropPickup("cruiserCall", a.x, a.y, 0, rng.next);
+  }
 
   if (nextTier < TIER_RADIUS.length) {
     const baseAngle = Math.atan2(a.vy, a.vx) || rng.range(0, Math.PI * 2);
@@ -248,7 +272,7 @@ function destroyAsteroid(a, rng) {
 
   if (alive <= 0) {
     lineageAlive.delete(a.rootId);
-    dropPickup("heal", a.x, a.y, METEOR_CLEARED_HEAL, rng.next);
+    lineageHealGiven.delete(a.rootId);
   } else {
     lineageAlive.set(a.rootId, alive);
   }
@@ -260,9 +284,35 @@ function destroyAsteroid(a, rng) {
  * logic.
  * @param {number} index index into the pool
  * @param {import('../core/rng.js').Rng} rng
+ * @param {boolean} [dropsLoot]
  */
-export function hitAsteroid(index, rng) {
+export function hitAsteroid(index, rng, dropsLoot = true) {
   const a = asteroids.items[index];
-  destroyAsteroid(a, rng);
+  destroyAsteroid(a, rng, dropsLoot);
   asteroids.release(index);
+}
+
+/** How far outside an asteroid's own radius a tap still lands on it — a real fingertip is
+ *  much fatter than the crosshair a shot needs. */
+const TAP_HIT_PADDING = 22;
+
+/**
+ * A direct finger tap on an asteroid: the same break a shot would cause, loot included, since
+ * this is a deliberate hit rather than an incidental ram. Called from the presentation layer's
+ * tap handler, so the RNG stays entirely inside the run passed in.
+ * @param {import('./run.js').Run} run @param {number} x @param {number} y
+ * @returns {boolean} whether a tap actually landed on one
+ */
+export function tapAsteroidAt(run, x, y) {
+  for (let i = 0; i < asteroids.count; i++) {
+    const a = asteroids.items[i];
+    const reach = a.radius + TAP_HIT_PADDING;
+    const dx = a.x - x;
+    const dy = a.y - y;
+    if (dx * dx + dy * dy <= reach * reach) {
+      hitAsteroid(i, run.rng);
+      return true;
+    }
+  }
+  return false;
 }

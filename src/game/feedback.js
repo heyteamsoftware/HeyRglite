@@ -268,7 +268,7 @@ export function attachFeedback(run) {
     fragment(x, y, color ?? COLORS.hostile, r * 1.8);
     lingeringSmoke(x, y, 10, r * 0.8);
     addGridImpulse(x, y, 74, 380, 1);
-    sfx.explosion();
+    sfx.bigExplosion();
     setTimeout(() => shockwave(x, y, r * 2.4, "#fff3c4"), 110);
     setTimeout(() => shockwave(x, y, r * 3.2, color ?? COLORS.hostile), 230);
     addShake(10);
@@ -308,20 +308,31 @@ export function attachFeedback(run) {
     // The wing is inbound. The voice line lands here, on the call itself, rather than on the
     // detonation — so it plays over the run-in instead of on top of the explosion.
     playVoice("audio/vo/cavalry_coming.mp3");
+    sfx.jetPass();
     addShake(6);
   });
 
   on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
-    // The squad's own line, the instant they've actually stopped — not the moment the
-    // player picked up the orb, which would talk over their own entrance. This is the
-    // room-clearing bombing run, so "bombers coming" is the literal truth here.
+    // The squad's own line, the instant the pass actually launches — neither wing ever stops
+    // to be "arrived at" any more, so this fires on the call itself now, same as the strike
+    // wing's own line above.
     playVoice("audio/vo/bombers_coming.mp3");
+    sfx.jetPass();
   });
 
   on(EVENTS.CRUISER_CALL, () => {
     // The call itself — the cruiser's own "we need help" (cruiser_help.mp3) still plays once
     // it actually shows up, chained after this in the scripted rescue room's own announcer.
     playVoice("audio/vo/battle_cruiser_coming.mp3");
+  });
+
+  on(EVENTS.COMET_INCOMING, () => {
+    // The warning line's own visual pulse carries the telegraph; this is the "brace" beat the
+    // instant it's actually about to cross, plus the sustained roar of it actually burning
+    // through the air for the crossing itself.
+    sfx.bigExplosion();
+    sfx.jetPass();
+    addShake(8);
   });
 
   on(EVENTS.MINE_DETONATE, ({ x, y }) => {
@@ -356,7 +367,7 @@ export function attachFeedback(run) {
     burst(x, y, 36, "#fff3c4", { speed: 260, size: 3.6, life: 0.6 });
     lingeringSmoke(x, y, 12, 8);
     addGridImpulse(x, y, 80, 450, 1);
-    sfx.explosion();
+    sfx.bigExplosion();
     setTimeout(() => shockwave(x, y, 90, "#fff3c4"), 110);
     setTimeout(() => shockwave(x, y, 120, COLORS.ally), 230);
     addShake(9);
@@ -473,9 +484,14 @@ export function attachFeedback(run) {
     vibrateThrottled("reflect", 5, 90);
   });
 
+  // The escort's own line only actually plays one call in three — every room saying it, room
+  // after room for the whole run, wore thin fast. The sound and haptic cue still land every
+  // time; it's only the voice that's rationed.
+  let companionArrivals = 0;
   on(EVENTS.COMPANION_ARRIVE, () => {
     sfx.door();
-    playVoice("audio/vo/coming_help.mp3");
+    companionArrivals++;
+    if (companionArrivals % 3 === 1) playVoice("audio/vo/coming_help.mp3");
     vibrate(25);
   });
 
@@ -509,6 +525,13 @@ export function attachFeedback(run) {
     // past a certain point stops reading as danger and starts reading as background noise.
     heartbeatTimer = HEARTBEAT_PERIOD * (0.55 + ratio / HEARTBEAT_THRESHOLD * 0.45);
     sfx.heartbeat();
+  });
+
+  // The bounty hunter's own voice lines are played from main.js now, ducked under the music
+  // the same way the room announcer's own lines are — a quiet clip playing under this
+  // encounter's loud track was otherwise inaudible. Only the non-voice feedback stays here.
+  on(EVENTS.BOUNTY_HUNTER_ENCOUNTER, () => {
+    addShake(10);
   });
 
   // Presentation callbacks the simulation calls directly, for effects that need to be placed

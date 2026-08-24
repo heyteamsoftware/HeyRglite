@@ -56,21 +56,21 @@ export const MUSIC = {
    * The main menu's one and only track — nothing else in the run ever plays it. Started on
    * the title screen's first touch, before any run exists.
    */
-  mainMenuTrack: { bpm: 60, url: "audio/main_menu.mp3", name: "Estación Cero" },
+  mainMenuTrack: { bpm: 60, url: "audio/main_menu.mp3", name: "Estacion Cero" },
 
   /** Treasure, shop, altar and rest rooms: no fight, a decision to make. */
   pedestalTrack: { bpm: 10, url: "audio/10bpm_1.mp3", name: "Deriva Silenciosa" },
 
   /** Elite rooms draw one of these at random, each time — the same variety pool combat rooms use. */
   eliteTracks: [
-    { bpm: 70, url: "audio/70bpm_1.mp3", name: "Cinturón de Asteroides" },
+    { bpm: 70, url: "audio/70bpm_1.mp3", name: "Cinturon de Asteroides" },
     { bpm: 100, url: "audio/100bpm_ic.mp3", name: "Contacto Hostil" },
     { bpm: 190, url: "audio/190bpm_gr.mp3", name: "Gravedad Roja" },
     { bpm: 190, url: "audio/190bpm_pr.mp3", name: "Protocolo de Purga" },
     { bpm: 190, url: "audio/190bpm_pr2.mp3", name: "Protocolo de Purga II" },
-    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cúmulo Estelar" },
+    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cumulo Estelar" },
     { bpm: 150, url: "audio/150bpm_1.mp3", name: "Corona Solar" },
-    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colisión" },
+    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colision" },
   ],
 
   /** Every boss room, on every floor. The tempo jump is the announcement. */
@@ -79,22 +79,22 @@ export const MUSIC = {
   /** Regular combat rooms draw one of these at random, each time — the run's opening room included. */
   combatTracks: [
     { bpm: 100, url: "audio/100bpm_1.mp3", name: "Patrulla Fronteriza" },
-    { bpm: 170, url: "audio/170bpm_2.mp3", name: "Enjambre en Formación" },
-    { bpm: 170, url: "audio/170bpm_1.mp3", name: "Radiación de Fondo" },
+    { bpm: 170, url: "audio/170bpm_2.mp3", name: "Enjambre en Formacion" },
+    { bpm: 170, url: "audio/170bpm_1.mp3", name: "Radiacion de Fondo" },
     { bpm: 170, url: "audio/170bpm_3.mp3", name: "Nebulosa en Llamas" },
     { bpm: 100, url: "audio/100bpm_ic.mp3", name: "Contacto Hostil" },
     { bpm: 190, url: "audio/190bpm_gr.mp3", name: "Gravedad Roja" },
     { bpm: 190, url: "audio/190bpm_pr.mp3", name: "Protocolo de Purga" },
     { bpm: 190, url: "audio/190bpm_pr2.mp3", name: "Protocolo de Purga II" },
-    { bpm: 90, url: "audio/90bpm_1.mp3", name: "Marea Cósmica" },
+    { bpm: 90, url: "audio/90bpm_1.mp3", name: "Marea Cosmica" },
     { bpm: 110, url: "audio/110bpm_1.mp3", name: "Deriva Orbital" },
-    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cúmulo Estelar" },
+    { bpm: 120, url: "audio/120bpm_1.mp3", name: "Cumulo Estelar" },
     { bpm: 130, url: "audio/130bpm_1.mp3", name: "Horizonte de Sucesos" },
     { bpm: 140, url: "audio/140bpm_1.mp3", name: "Viento Solar" },
     { bpm: 150, url: "audio/150bpm_1.mp3", name: "Corona Solar" },
-    { bpm: 160, url: "audio/160bpm_1.mp3", name: "Fuga Hacia el Vacío" },
-    { bpm: 180, url: "audio/180bpm_1.mp3", name: "Alarma de Colisión" },
-    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colisión" },
+    { bpm: 160, url: "audio/160bpm_1.mp3", name: "Fuga Hacia el Vacio" },
+    { bpm: 180, url: "audio/180bpm_1.mp3", name: "Alarma de Colision" },
+    { bpm: 195, url: "audio/195bpm_1.mp3", name: "Vector de Colision" },
     { bpm: 205, url: "audio/205bpm_1.mp3", name: "Sobrecarga de Motores" },
   ],
 };
@@ -124,6 +124,44 @@ export const JUKEBOX_TRACKS = (() => {
   return list;
 })();
 
+/**
+ * The hull colours offered on the ship-colour screen next to "Arcade". Yellow (the game's
+ * original colour) is always first and always the default; every unflagged entry here is
+ * available from the very first launch. A `locked` entry stays a "?" square on the picker
+ * until `save[entry.unlockFlag]` is true — see onDeath() in main.js for pink's own unlock.
+ * The four `mystery` entries have no colour or unlock condition decided yet: they exist purely
+ * so the picker already shows there's more to come (and fills out a clean two rows of five),
+ * turning into real entries (a hex, a glow, an unlockFlag) the moment that's actually decided —
+ * nothing about the picker itself needs to change when that happens.
+ */
+export const SHIP_COLORS = [
+  { id: "yellow", hex: "#faff33", glow: "rgba(250, 255, 51, 0.4)" },
+  { id: "green", hex: "#2dffa0", glow: "rgba(45, 255, 160, 0.4)" },
+  { id: "blue", hex: "#4d8cff", glow: "rgba(77, 140, 255, 0.4)" },
+  { id: "violet", hex: "#b46bff", glow: "rgba(180, 107, 255, 0.4)" },
+  { id: "white", hex: "#f4f7fb", glow: "rgba(244, 247, 251, 0.4)" },
+  { id: "pink", hex: "#ff6edc", glow: "rgba(255, 110, 220, 0.4)", locked: true, unlockFlag: "pinkUnlocked" },
+  // No colour decided yet — hex/glow are placeholders never actually read, since the picker
+  // renders a "?" for any entry it can't resolve as unlocked rather than using these.
+  { id: "mystery_1", hex: "", glow: "", locked: true, mystery: true },
+  { id: "mystery_2", hex: "", glow: "", locked: true, mystery: true },
+  { id: "mystery_3", hex: "", glow: "", locked: true, mystery: true },
+  { id: "mystery_4", hex: "", glow: "", locked: true, mystery: true },
+];
+
+/**
+ * Applies a chosen hull colour to the shared palette every render function already reads
+ * `COLORS.player`/`COLORS.playerGlow` from live — nothing downstream needs its own copy or a
+ * prop threaded through, updating the shared object is enough to repaint everywhere at once.
+ * @param {string} id one of SHIP_COLORS' own ids; anything unrecognised falls back to the
+ *   first (yellow, the default).
+ */
+export function applyShipColor(id) {
+  const entry = SHIP_COLORS.find((c) => c.id === id) ?? SHIP_COLORS[0];
+  COLORS.player = entry.hex;
+  COLORS.playerGlow = entry.glow;
+}
+
 export const COLORS = {
   background: "#05060a",
   floor: "#0a0f18",
@@ -136,8 +174,8 @@ export const COLORS = {
    * every enemy hue, so the one shape that actually matters is unmistakable at a glance in
    * a crowded fight.
    */
-  player: "#faff33",
-  playerGlow: "rgba(250, 255, 51, 0.4)",
+  player: SHIP_COLORS[0].hex,
+  playerGlow: SHIP_COLORS[0].glow,
   hostile: "#ff6b3d",
   hostileGlow: "rgba(255, 107, 61, 0.35)",
   /**

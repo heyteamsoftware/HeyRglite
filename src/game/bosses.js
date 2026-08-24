@@ -312,18 +312,24 @@ export function updateBoss(boss, run, dt) {
     boss.orbsDropped++;
     const shield = boss.shields.find((s) => s.alive);
     if (shield) shield.alive = false;
-    dropBossOrb(boss, run, false);
+    dropBossOrb(boss, run);
   }
 
   // The final phase running out does not kill it — it switches it off. It stops attacking,
-  // stops moving and stops being a valid target, and lays down the golden orb that actually
-  // ends the fight. A boss standing there inert with one bright thing to go and pick up is a
-  // much clearer "you have won this, go and take it" than a corpse would be.
+  // stops moving and stops being a valid target. The golden orb used to be a pickup left for
+  // the player to go and collect, but a boss room stalling forever with one unreached orb
+  // somewhere off-screen was a real bug, not just a rare QA edge case — so the win condition
+  // and the reward it always carried are both granted directly the instant the boss switches
+  // off, rather than gated on physically reaching a pickup.
   if (!boss.deactivated && boss.phase >= boss.phaseCount && boss.health <= 1) {
     boss.deactivated = true;
     boss.hazards.length = 0;
     boss.orbsDropped++;
-    dropBossOrb(boss, run, true);
+    // No flat heal on top any more — every orb already heals its own share on pickup (see
+    // collect() in pickups.js); this last one just completes the set the same way.
+    // Same event a physically-collected golden orb would have fired — this is what actually
+    // completes the set and starts the victory sequence (see the BOSS_ORB handler in run.js).
+    emit(EVENTS.BOSS_ORB, {});
     // Its death cry lands here, on being switched off — that is the moment the fight is
     // actually decided, not the later explosion, which is just the allies tidying up.
     emit(EVENTS.BOSS_DOWNED, { x: boss.x, y: boss.y });
@@ -354,24 +360,25 @@ export function updateBoss(boss, run, dt) {
 }
 
 /**
- * Lays down one of the orbs a boss pays out. Dropped a little way off the body rather than
- * under it, so a set never stacks into one indistinguishable pile.
+ * Lays down one of the orbs a boss pays out for finishing a phase (never the final one any
+ * more — see the deactivation branch above for why that one is a direct grant now instead of
+ * a pickup). Dropped a little way off the body rather than under it, so a set never stacks
+ * into one indistinguishable pile.
  * @param {Boss} boss @param {import('./run.js').Run} run
- * @param {boolean} golden the final orb, the one that ends the fight
  */
-function dropBossOrb(boss, run, golden) {
+function dropBossOrb(boss, run) {
   const angle = run.rng ? run.rng.range(0, TAU) : boss.orbsDropped * 2.4;
   const reach = boss.radius + 30;
   const orb = dropPickup(
     "bossOrb",
     boss.x + Math.cos(angle) * reach,
     boss.y + Math.sin(angle) * reach,
-    golden ? 1 : 0,
+    0,
     run.rng ? run.rng.next : Math.random,
   );
-  // Boss orbs are not scattered loot: they drift steadily to the middle of the arena so the
-  // player never has to fight a boss in a corner to reach one. `value` doubles as the golden
-  // flag — see drawPickups() in scene.js and the drift in updatePickups().
+  // Boss orbs are not scattered loot: they fly steadily toward the player so a boss fought
+  // into a corner never strands its own orbs somewhere awkward — see updatePickups()'s own
+  // bossOrb-specific homing.
   orb.vx = 0;
   orb.vy = 0;
   return orb;

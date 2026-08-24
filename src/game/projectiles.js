@@ -33,11 +33,17 @@ function createProjectile() {
     /** Enemies already hit, so a piercing shot cannot hit the same one twice. */
     hitList: /** @type {any[]} */ ([]),
     crit: false,
+    /** Effective-dt multiplier from a time-warp field, recomputed fresh every frame. 1 outside one. */
+    slow: 1,
     color: "#4de2ff",
     /** Per-shot blast radius on impact, 0 for an ordinary bullet. Distinct from the player's
      * own `explosionRadius` stat — used by sources (like the bomber-role companion) whose
-     * shots explode regardless of whether the run's build ever picked Detonación. */
+     * shots explode regardless of whether the run's build ever picked Detonacion. */
     blastRadius: 0,
+    /** Proximity-fuse sensing range, 0 for an ordinary bullet — a shot with this set counts an
+     * enemy as hit once it's merely this close, not only on a literal hitbox overlap. Mina
+     * Sismica's own slow charges are the only thing that sets it; see fireVolley(). */
+    proximityRadius: 0,
   };
 }
 
@@ -64,6 +70,8 @@ function resetProjectile(p) {
   p.crit = false;
   p.color = "#4de2ff";
   p.blastRadius = 0;
+  p.proximityRadius = 0;
+  p.slow = 1;
 }
 
 export const playerShots = createPool(createProjectile, resetProjectile, 128);
@@ -111,11 +119,12 @@ export function updateProjectiles(pool, dt, stats, targets) {
     p.prevX = p.x;
     p.prevY = p.y;
 
-    if (p.homing > 0 && targets) steer(p, targets, dt);
+    const effectiveDt = dt * p.slow;
+    if (p.homing > 0 && targets) steer(p, targets, effectiveDt);
 
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
+    p.x += p.vx * effectiveDt;
+    p.y += p.vy * effectiveDt;
+    p.life -= effectiveDt;
 
     if (p.bounce > 0) reflect(p);
 

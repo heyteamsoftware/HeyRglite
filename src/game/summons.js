@@ -56,7 +56,7 @@ export function createSummons() {
      */
     companions: [],
     /**
-     * Parásito's short-lived turrets, one dropped at each kill site the ability procs on.
+     * Parasito's short-lived turrets, one dropped at each kill site the ability procs on.
      * Pushed to directly by run.js's kill listener rather than reconciled from the stat
      * sheet — same reasoning as `companions`, just triggered by an event instead of a room.
      * @type {{x:number,y:number,life:number,cooldown:number}[]}
@@ -124,7 +124,7 @@ export function updateSummons(run, dt) {
 }
 
 /**
- * Parásito: a temporary turret at each kill site it procced on, firing at whatever is nearest
+ * Parasito: a temporary turret at each kill site it procced on, firing at whatever is nearest
  * until its short life runs out. Same fire loop as an ordinary turret, just planted rather
  * than carried, and removed instead of replanted once its life hits zero.
  * @param {import('./run.js').Run} run @param {Summons} summons
@@ -202,6 +202,13 @@ const COMPANION_HEAL_AMOUNT = 4;
 const COMPANION_HEAL_INTERVAL = 2.2;
 /** The bomber role trades rate of fire for a small burst radius on impact. */
 const COMPANION_BOMBER_RADIUS = 46;
+/** A companion's base damage is a real fraction of the player's own current gun damage, on
+ *  top of whatever flat companionDamage its own abilities have stacked — "escolta" reads as
+ *  flying a smaller copy of the player's own gun, not an independent flat number. */
+const COMPANION_DAMAGE_RATIO = 0.35;
+/** How close an enemy shot has to pass before a companion actually dodges it. */
+const COMPANION_DODGE_RADIUS = 70;
+const COMPANION_DODGE_STRENGTH = 46;
 
 /**
  * Where one escort holds station, by squad size — the shape itself changes rather than just
@@ -249,8 +256,26 @@ function updateCompanions(run, summons, s, dt) {
     }
 
     const slot = companionSlot(mate.slot, summons.companions.length, player);
-    mate.x += (slot.x - mate.x) * Math.min(1, dt * 4);
-    mate.y += (slot.y - mate.y) * Math.min(1, dt * 4);
+
+    // Evasive AI: nudged clear of any enemy shot passing close, so it reads as actually
+    // piloted — a real dodge reflex rather than gliding straight through incoming fire. Snaps
+    // back to formation the instant nothing nearby is a threat.
+    let dodgeX = 0;
+    let dodgeY = 0;
+    for (let si = 0; si < enemyShots.count; si++) {
+      const shot = enemyShots.items[si];
+      const sdx = mate.x - shot.x;
+      const sdy = mate.y - shot.y;
+      const distSq = sdx * sdx + sdy * sdy;
+      if (distSq < COMPANION_DODGE_RADIUS * COMPANION_DODGE_RADIUS) {
+        const dist = Math.sqrt(distSq) || 1;
+        dodgeX += (sdx / dist) * COMPANION_DODGE_STRENGTH;
+        dodgeY += (sdy / dist) * COMPANION_DODGE_STRENGTH;
+      }
+    }
+
+    mate.x += (slot.x + dodgeX - mate.x) * Math.min(1, dt * (dodgeX || dodgeY ? 8 : 4));
+    mate.y += (slot.y + dodgeY - mate.y) * Math.min(1, dt * (dodgeX || dodgeY ? 8 : 4));
 
     mate.cooldown -= dt;
     if (mate.cooldown > 0) continue;
@@ -274,6 +299,7 @@ function updateCompanions(run, summons, s, dt) {
     const dx = targetPos.x - mate.x;
     const dy = targetPos.y - mate.y;
     const distance = Math.hypot(dx, dy) || 1;
+    const companionDamage = s.companionDamage + s.damage * COMPANION_DAMAGE_RATIO;
 
     if (mate.role === "bomber") {
       // Slower and telegraph-free on purpose — a companion's own shot is already the
@@ -285,7 +311,7 @@ function updateCompanions(run, summons, s, dt) {
         mate.y,
         (dx / distance) * s.projectileSpeed * 0.7,
         (dy / distance) * s.projectileSpeed * 0.7,
-        s.companionDamage * 0.6,
+        companionDamage * 0.6,
         s.range / (s.projectileSpeed * 0.7),
         "#ff9d4d",
         s.projectileSize * 1.3,
@@ -304,7 +330,7 @@ function updateCompanions(run, summons, s, dt) {
       mate.y,
       (dx / distance) * s.projectileSpeed,
       (dy / distance) * s.projectileSpeed,
-      s.companionDamage,
+      companionDamage,
       s.range / s.projectileSpeed,
       "#ffd27e",
       s.projectileSize * 0.9,
@@ -322,6 +348,11 @@ function updateCompanions(run, summons, s, dt) {
  * a permanent freeze the moment a build carried both.
  */
 function updateTimeWarp(run, s, dt) {
+  // Enemy shots reset to full speed every frame regardless of whether the field is even up,
+  // so a build that drops the ability mid-run (or never had it) never leaves a shot stuck at
+  // whatever slow value it last carried.
+  for (let i = 0; i < enemyShots.count; i++) enemyShots.items[i].slow = 1;
+
   if (s.timeWarpRadius <= 0 || s.timeWarpStrength <= 0) return;
 
   const player = run.player;
@@ -332,6 +363,14 @@ function updateTimeWarp(run, s, dt) {
     e.slow = Math.min(e.slow, 1 - s.timeWarpStrength);
     // Refreshed continuously while they stand in it, so leaving the field is what ends it.
     e.slowTime = Math.max(e.slowTime, 0.3);
+  }
+
+  // Same field, same treatment, for enemy bullets — Cronos otherwise only slowed the ships
+  // that fired them and left every bullet already in flight moving at full speed through it.
+  for (let i = 0; i < enemyShots.count; i++) {
+    const shot = enemyShots.items[i];
+    if ((shot.x - player.x) ** 2 + (shot.y - player.y) ** 2 > radiusSq) continue;
+    shot.slow = 1 - s.timeWarpStrength;
   }
 }
 
