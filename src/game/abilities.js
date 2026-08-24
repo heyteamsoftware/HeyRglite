@@ -415,6 +415,22 @@ export function rerollEntireBuild(run) {
 }
 
 /**
+ * The name to actually show for an ability offer or purchase: plain the first time, "Name V2",
+ * "Name V3"... once the player already owns it and this is the next stack they're about to
+ * take. Never mutates the ability itself — every card, pedestal and shop shelf shares the same
+ * canonical `Ability` objects from data/abilities.js, so the level has to be computed fresh
+ * per offer rather than baked into the name once.
+ * @param {import('../data/abilities.js').Ability} ability
+ * @param {{id:string, stacks:number}[]} acquired
+ * @returns {string}
+ */
+export function abilityLevelName(ability, acquired) {
+  const owned = acquired.find((entry) => entry.id === ability.id);
+  const nextLevel = (owned?.stacks ?? 0) + 1;
+  return nextLevel > 1 ? `${ability.name} V${nextLevel}` : ability.name;
+}
+
+/**
  * Grants an ability, wiring up any hooks it declares.
  * @param {import('./run.js').Run} run
  * @param {string} id
@@ -461,6 +477,18 @@ export function rollChoices(run, count = run.player.stats.choiceCount, minRarity
   const RARITY_ORDER = ["common", "rare", "epic", "legendary"];
   const floorRarity = minRarity ? RARITY_ORDER.indexOf(minRarity) : -1;
 
+  // Everything the build already owns has ruled out, by its own `excludes`. An exclusion is a
+  // statement about a *pair* — "these two contradict each other" — so it has to hold whichever
+  // of the two was picked up first. Reading it from both directions here is what makes that
+  // true: declaring it on one side of the pair in data is enough, and the seven pairs that
+  // were only ever declared one-way (short/long barrel, tiny/titan, steady aim/momentum...)
+  // stop being takeable together depending on the order they happened to be offered in.
+  const ruledOut = new Set();
+  for (const entry of run.acquired) {
+    const held = ABILITIES_BY_ID.get(entry.id);
+    if (held) for (const id of held.excludes) ruledOut.add(id);
+  }
+
   const pool = ABILITIES.filter((ability) => {
     // The altar guarantees a rarity floor, which is what the player paid health for.
     if (floorRarity >= 0 && RARITY_ORDER.indexOf(ability.rarity) < floorRarity) return false;
@@ -468,6 +496,7 @@ export function rollChoices(run, count = run.player.stats.choiceCount, minRarity
     if (stacks >= ability.maxStacks) return false;
     if (ability.requires.some((id) => !owned.has(id))) return false;
     if (ability.excludes.some((id) => owned.has(id))) return false;
+    if (ruledOut.has(ability.id)) return false;
     // Weapon transforms are mutually exclusive: owning one removes the rest from the pool.
     if (ability.category === "legendary" && hasWeaponTransform(run)) return false;
     return true;

@@ -21,13 +21,26 @@ const ENCOUNTER_FLOORS = { 1: { canFlee: true }, 3: { canFlee: true }, 5: { canF
 const HUNTER_ENTRY_DELAY = 2;
 
 /**
+ * Which room-exit a floor's encounter actually fires on, decided once when the floor starts
+ * (see run.js's own call sites) rather than fixed to the same jump every time — the jump out
+ * of room 3 (index 2, into room 4) or out of room 4 (index 3, into room 5), never both on the
+ * same floor. -1 on any floor the bounty hunter doesn't visit at all.
+ * @param {import('../core/rng.js').Rng} rng @param {number} floorIndex
+ */
+export function pickBountyTriggerRoomIndex(rng, floorIndex) {
+  if (!Object.prototype.hasOwnProperty.call(ENCOUNTER_FLOORS, floorIndex)) return -1;
+  return rng.chance(0.5) ? 2 : 3;
+}
+
+/**
  * Whether this is the exact moment to intercept — checked from beginTransition() in run.js
- * right as the player leaves room 3 (index 2) for room 4.
+ * right as the player leaves whichever room this floor's own trigger picked (see
+ * pickBountyTriggerRoomIndex()).
  * @param {import('./run.js').Run} run
  */
 export function shouldInterceptForBountyHunter(run) {
   return (
-    run.roomIndex === 2 &&
+    run.roomIndex === run.bountyTriggerRoomIndex &&
     run.bountyHunterFiredOnFloor !== run.floorIndex &&
     Object.prototype.hasOwnProperty.call(ENCOUNTER_FLOORS, run.floorIndex)
   );

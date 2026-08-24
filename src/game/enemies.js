@@ -10,7 +10,7 @@ import { clamp, angleDelta, TAU } from "../core/math.js";
 import { rhythm, timeToBeat, quantiseToBeats } from "../core/rhythm.js";
 import { COLORS } from "../data/balance.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
-import { arena, confine } from "./arena.js";
+import { arena, arenaCenter, confine } from "./arena.js";
 import { enemyShots, fire, playerShots } from "./projectiles.js";
 import { nearestGoldPickup, eatPickup } from "./pickups.js";
 import { launchMissileFrom } from "./missiles.js";
@@ -45,6 +45,78 @@ const BOUNTY_SNIPER_DAMAGE_MULT = 3.2;
 /** How much the bounty hunter's own recurring shield flicker soaks while it's up — enough to
  *  matter for its one second, nowhere near the flee-threshold shield's own scale. */
 const BOUNTY_FLICKER_SHIELD = 40;
+
+/** The chainer's own tuning: how hard it hauls once latched, how long one latch holds before
+ *  it lets go on its own, and how long it spends backed off before it can latch again. */
+const CHAINER_PULL_FORCE = 320;
+const CHAINER_LATCH_TIME = 3.5;
+const CHAINER_COOLDOWN_TIME = 2;
+/** How long it holds at the opposite side of the arena, watching, before it commits to a
+ *  charge — randomised per individual so there's no fixed tell to count down to. */
+const CHAINER_WATCH_MIN = 10;
+const CHAINER_WATCH_MAX = 15;
+/** How much faster than its own base speed the locked-in charge itself runs. */
+const CHAINER_CHARGE_SPEED_MULT = 1.9;
+
+/** How many body segments the snake starts with — floor 5's own devourer boss uses the same
+ *  number for its serpent, so this reads as a real (if smaller) relative of it. */
+export const SNAKE_SEGMENT_COUNT = 5;
+
+/**
+ * Whether the room still has enemies queued or waves left to send. Owned by run.js, which is
+ * the only place that can see a room at all — set once per frame, right before updateEnemies()
+ * (same shape as the dasher scheduler's own module state just below). The snake is the one
+ * thing that reads it: "last one alive" has to mean the room is genuinely down to it, not
+ * merely that it arrived a beat before its own wave did — without this it spawned already
+ * enraged in every room whose first wave hadn't emerged yet.
+ */
+let reinforcementsPending = false;
+
+/** @param {boolean} pending */
+export function setReinforcementsPending(pending) {
+  reinforcementsPending = pending;
+}
+/** World-unit gap along the trail between one body segment and the next. Exported, along with
+ *  sampleSnakeTrail() below, so scene.js can place the segments the generic per-enemy render
+ *  pass doesn't cover (see drawSnakeBody() there) using the exact same continuous sampling. */
+export const SNAKE_SEGMENT_SPACING = 26;
+/** How far from the arena's centre the head is allowed to wander before its own heading gets
+ *  nudged back in, blended with its ordinary wobble rather than replacing it. */
+const SNAKE_ROAM_RADIUS_FACTOR = 0.42;
+/** Once it's the last living thing in the room: how hard it actually bites, how much faster
+ *  than its own base speed it commits, and how fast it can turn onto the player. */
+const SNAKE_ENRAGED_CONTACT_DAMAGE = 9;
+const SNAKE_ENRAGED_SPEED_MULT = 1.35;
+const SNAKE_ENRAGED_TURN_RATE = 2.6;
+/** Hard cap on recorded trail points — generous relative to what SNAKE_SEGMENT_COUNT could
+ *  ever need, just there so the array can't grow without bound. */
+const SNAKE_TRAIL_MAX_POINTS = 240;
+
+/**
+ * Walks the trail from the head (index 0) and interpolates the exact point `distance` world
+ * units behind it — real arc length, not a nearest recorded point, which is what keeps the
+ * body reading as one continuous curve instead of snapping between whichever points happen to
+ * be on record. A trail recorded every frame (see the "snake" behaviour) is what makes this
+ * actually smooth: with a point for every step the head took, no interpolation gap is ever
+ * wider than one frame's worth of travel.
+ * @param {{x:number,y:number}[]} trail @param {number} distance
+ * @returns {{x:number,y:number}|null}
+ */
+export function sampleSnakeTrail(trail, distance) {
+  if (trail.length === 0) return null;
+  let remaining = distance;
+  for (let i = 0; i < trail.length - 1; i++) {
+    const a = trail[i];
+    const b = trail[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y) || 0.0001;
+    if (remaining <= segLen) {
+      const t = remaining / segLen;
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    remaining -= segLen;
+  }
+  return trail[trail.length - 1];
+}
 
 /** How far the mothership hovers below the top wall. */
 const MOTHERSHIP_HOVER_Y = 70;
@@ -299,6 +371,23 @@ function createEnemy() {
      * own decaying angular velocity. */
     knockSpin: 0,
     knockSpinRate: 0,
+    /** The snake only: how many body segments remain (shrinks tail-first as it's damaged, see
+     * damageEnemy()'s own clamp) and how many it started with — 0 means "not yet spawned in",
+     * since the real count is set the instant spawnEnemy() actually creates one (see
+     * room.js's eliteSpawns processing). */
+    snakeSegments: 0,
+    snakeTotalSegments: 0,
+    /** True once it's the last living thing in the room — see the "snake" behaviour. Read by
+     * the renderer for the red enraged tint. */
+    snakeEnraged: false,
+    /** The snake only: the actual leading point that wanders the room — `e.x/e.y` themselves
+     * are the current *tail* position instead (the one hittable point), sampled off this
+     * trail a fixed number of points behind the head. */
+    snakeHeadX: 0,
+    snakeHeadY: 0,
+    snakeHeadAngle: 0,
+    /** @type {{x:number,y:number}[]} */
+    snakeTrail: [],
   };
 }
 
@@ -363,6 +452,15 @@ function resetEnemy(e) {
   e.knockY = 0;
   e.knockSpin = 0;
   e.knockSpinRate = 0;
+  e.snakeSegments = 0;
+  e.snakeTotalSegments = 0;
+  e.snakeEnraged = false;
+  e.snakeHeadX = 0;
+  e.snakeHeadY = 0;
+  e.snakeHeadAngle = 0;
+  // Reused in place rather than replaced, same reasoning as hitList — recycling a pooled
+  // enemy allocates nothing.
+  e.snakeTrail.length = 0;
 }
 
 export const enemies = createPool(createEnemy, resetEnemy, 128);
@@ -412,6 +510,25 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
       const angle = (i / data.escortCount) * Math.PI * 2;
       spawnEnemy(data.escortId, x + Math.cos(angle) * 60, y + Math.sin(angle) * 60, healthScale);
     }
+  }
+
+  // The snake's own segment count, set here rather than left to its first behaviour tick —
+  // every spawn path (the floor's guaranteed one, a themed special room, the test menu) goes
+  // through this one function, so this is the one place that's guaranteed to run before
+  // anything could possibly hit it.
+  if (id === "snake" && primary) {
+    primary.snakeTotalSegments = SNAKE_SEGMENT_COUNT;
+    primary.snakeSegments = SNAKE_SEGMENT_COUNT;
+    // health/maxHealth track the *currently exposed segment*, not the whole body — the data
+    // entry's own `health` is the combined total, split evenly here, so destroying all five
+    // costs exactly that total rather than the total plus four extra refills. Keeping
+    // maxHealth per-segment is also what makes the generic damage-reddening read right: the
+    // tail reddens as that one segment wears down and resets to full when the next is
+    // exposed, instead of the whole snake looking about-to-die from its first break onward.
+    primary.maxHealth /= SNAKE_SEGMENT_COUNT;
+    primary.health = primary.maxHealth;
+    primary.snakeHeadX = primary.x;
+    primary.snakeHeadY = primary.y;
   }
 
   return primary;
@@ -1495,6 +1612,228 @@ const BEHAVIORS = {
       }
     }
   },
+
+  /**
+   * The chainer: a fast tugboat that never fires a shot. It doesn't rush straight in — it
+   * first pulls back to roughly the opposite side of the arena from its target and just holds
+   * there, watching, for an unpredictable stretch (no fixed tell, so the player can't simply
+   * count down to it), then commits to one straight, locked-in charge. Connecting hooks it on,
+   * at which point it holds its own `range` as a latch distance and hauls a strong, continuous
+   * pull on the target's own knockback layer, the same one an explosion uses — real physics,
+   * not a scripted drag. The actual danger is never the chainer itself (light contact damage,
+   * no gun at all) — it's that everything *else* in the room gets a much easier hit while its
+   * target can barely fight the pull. Breaks off on its own after CHAINER_LATCH_TIME, backs off
+   * through a short cooldown, then returns to watching from a fresh distance — a real fight to
+   * shake off permanently, not an unbreakable grab.
+   */
+  chainer(e, target, dt) {
+    if (e.state === "chaining") {
+      e.stateTime -= dt;
+      const dx = target.x - e.x;
+      const dy = target.y - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      e.facing = Math.atan2(dy, dx);
+
+      // Holds its own latch distance rather than crowding all the way in — the chain is what
+      // does the pulling, so closing the last few units would just look like ordinary contact.
+      const holdError = dist - e.range;
+      if (Math.abs(holdError) > 4) {
+        const correction = holdError * 4;
+        e.x += (dx / dist) * correction * dt;
+        e.y += (dy / dist) * correction * dt;
+      }
+      e.vx = 0;
+      e.vy = 0;
+
+      // The chain itself: a real, continuous pull on the target's own knockback layer. Only
+      // the actual player carries one — latching onto the ally ship instead (see
+      // updateEnemies()'s own closer-of-the-two targeting) still holds and faces correctly,
+      // it just has nothing physical to haul on.
+      const knockTarget = /** @type {any} */ (target);
+      if (typeof knockTarget.knockX === "number") {
+        knockTarget.knockX += (-dx / dist) * CHAINER_PULL_FORCE * dt;
+        knockTarget.knockY += (-dy / dist) * CHAINER_PULL_FORCE * dt;
+      }
+
+      if (e.stateTime <= 0) {
+        e.state = "cooldown";
+        e.stateTime = CHAINER_COOLDOWN_TIME;
+      }
+      return;
+    }
+
+    if (e.state === "cooldown") {
+      e.stateTime -= dt;
+      // Backs off during the cooldown so re-latching isn't instant — the same steering its own
+      // charge uses, just aimed away.
+      const dx = e.x - target.x;
+      const dy = e.y - target.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      steerVelocity(e, (dx / dist) * e.speed, (dy / dist) * e.speed, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+      if (e.stateTime <= 0) e.state = "watching";
+      return;
+    }
+
+    if (e.state === "charging") {
+      // A locked, straight-line throw at wherever the target was the instant it committed —
+      // not a homing chase, so a player who breaks line of sight or dodges hard enough can
+      // actually make it whiff.
+      const dx = e.aimX - e.x;
+      const dy = e.aimY - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const chargeSpeed = e.speed * CHAINER_CHARGE_SPEED_MULT;
+      e.vx = (dx / dist) * chargeSpeed;
+      e.vy = (dy / dist) * chargeSpeed;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.facing = Math.atan2(e.vy, e.vx);
+
+      const distToTarget = Math.hypot(target.x - e.x, target.y - e.y);
+      if (distToTarget <= e.range + e.size) {
+        e.state = "chaining";
+        e.stateTime = CHAINER_LATCH_TIME;
+        return;
+      }
+      // Ran the whole length of its own throw without connecting — the charge has a real end,
+      // not an infinite beeline, so a dodge is worth something.
+      if (dist <= chargeSpeed * dt + 4) e.state = "watching";
+      return;
+    }
+
+    // "" (fresh spawn) or "watching": holds roughly the opposite side of the arena from the
+    // target, studying it, rather than announcing itself by charging on sight. The wait before
+    // it actually commits is different every time and unreadable from outside — derived from
+    // this individual's own spawn phase, not a synced clock every chainer shares.
+    if (e.state !== "watching") {
+      e.state = "watching";
+      e.stateTime =
+        CHAINER_WATCH_MIN +
+        (CHAINER_WATCH_MAX - CHAINER_WATCH_MIN) * Math.abs(Math.sin(e.phase * 12.9 + e.x * 0.013));
+    }
+    e.stateTime -= dt;
+    e.facing = Math.atan2(target.y - e.y, target.x - e.x);
+
+    const margin = e.size + 30;
+    const center = arenaCenter();
+    const wantedX = clamp(2 * center.x - target.x, arena.left + margin, arena.right - margin);
+    const wantedY = clamp(2 * center.y - target.y, arena.top + margin, arena.bottom - margin);
+    const dx = wantedX - e.x;
+    const dy = wantedY - e.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist > 6) {
+      steerVelocity(e, (dx / dist) * e.speed, (dy / dist) * e.speed, dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+    } else {
+      e.vx = 0;
+      e.vy = 0;
+    }
+
+    if (e.stateTime <= 0) {
+      e.state = "charging";
+      e.aimX = target.x;
+      e.aimY = target.y;
+    }
+  },
+
+  /**
+   * The snake: a small, harmless-looking cousin of floor 5's devourer, with the same "only the
+   * tail is ever hittable" rule the boss's serpent uses — enforced here by a custom clamp in
+   * damageEnemy() rather than the boss's own multi-part system, since this is one ordinary pool
+   * enemy, not a boss with its own units/parts arrays. `e.x/e.y` — and so every generic system
+   * that reads them (collision, contact damage, the standard per-enemy render pass) — are kept
+   * on the current *tail* position, not the head; the head is tracked separately in
+   * `snakeHeadX/Y` and only ever used to lay down the trail the visible body follows. Normally
+   * it never attacks and never even looks for the player, right up until it's the last thing
+   * left alive in the room — see `snakeEnraged` below.
+   */
+  snake(e, target, dt) {
+    e.stateTime += dt;
+    // The one time it actually cares who the player is: down to being the last living thing
+    // in the room, it stops wandering, turns hostile (see the red tint in scene.js) and comes
+    // straight for whoever it's chasing — a real fight rather than a target that can just be
+    // ignored right up until the room won't clear without it.
+    e.snakeEnraged = enemies.count === 1 && !reinforcementsPending;
+
+    if (e.snakeEnraged) {
+      const dx = target.x - e.snakeHeadX;
+      const dy = target.y - e.snakeHeadY;
+      const desired = Math.atan2(dy, dx);
+      let diff = desired - e.snakeHeadAngle;
+      while (diff > Math.PI) diff -= TAU;
+      while (diff < -Math.PI) diff += TAU;
+      e.snakeHeadAngle += clamp(diff, -SNAKE_ENRAGED_TURN_RATE * dt, SNAKE_ENRAGED_TURN_RATE * dt);
+      e.contactDamage = SNAKE_ENRAGED_CONTACT_DAMAGE;
+    } else {
+      // Serpentine wander: a slow, deterministic wobble on its own heading, nudged back toward
+      // the arena's centre only once it's wandered far enough out — never a snap correction, so
+      // the curve itself never reads as artificial.
+      e.snakeHeadAngle += Math.sin(e.stateTime * 0.7 + e.phase * 5) * 1.6 * dt;
+
+      const center = arenaCenter();
+      const dcx = center.x - e.snakeHeadX;
+      const dcy = center.y - e.snakeHeadY;
+      const roamRadius = Math.min(arena.width, arena.height) * SNAKE_ROAM_RADIUS_FACTOR;
+      if (dcx * dcx + dcy * dcy > roamRadius * roamRadius) {
+        const towardCenter = Math.atan2(dcy, dcx);
+        let diff = towardCenter - e.snakeHeadAngle;
+        while (diff > Math.PI) diff -= TAU;
+        while (diff < -Math.PI) diff += TAU;
+        e.snakeHeadAngle += clamp(diff, -1.4 * dt, 1.4 * dt);
+      }
+      e.contactDamage = 0;
+    }
+
+    const speed = e.speed * (e.snakeEnraged ? SNAKE_ENRAGED_SPEED_MULT : 1);
+    e.snakeHeadX += Math.cos(e.snakeHeadAngle) * speed * dt;
+    e.snakeHeadY += Math.sin(e.snakeHeadAngle) * speed * dt;
+
+    // A hard wall, not just the soft roam-radius nudge above: without this the head could
+    // still wander past the visible grid, which used to strand the tail — the one hittable
+    // ball, since it's what the generic per-enemy confine() clamps — right at the edge while
+    // the rest of the body (drawn straight off the trail, uncomforted) carried on past it.
+    // Bouncing the head itself off the wall keeps the whole body, tail included, always
+    // somewhere the player can actually reach.
+    const wallMargin = e.size + 16;
+    if (e.snakeHeadX < arena.left + wallMargin) {
+      e.snakeHeadX = arena.left + wallMargin;
+      e.snakeHeadAngle = Math.PI - e.snakeHeadAngle;
+    } else if (e.snakeHeadX > arena.right - wallMargin) {
+      e.snakeHeadX = arena.right - wallMargin;
+      e.snakeHeadAngle = Math.PI - e.snakeHeadAngle;
+    }
+    if (e.snakeHeadY < arena.top + wallMargin) {
+      e.snakeHeadY = arena.top + wallMargin;
+      e.snakeHeadAngle = -e.snakeHeadAngle;
+    } else if (e.snakeHeadY > arena.bottom - wallMargin) {
+      e.snakeHeadY = arena.bottom - wallMargin;
+      e.snakeHeadAngle = -e.snakeHeadAngle;
+    }
+
+    // A fresh trail point every single frame — a real recorded path, not a coarse one sampled
+    // every few units, which is what let the body freeze between points and then visibly jump
+    // to the next one. sampleSnakeTrail() below is what actually turns this into a smooth
+    // curve rather than a fixed spacing of the trail itself.
+    e.snakeTrail.unshift({ x: e.snakeHeadX, y: e.snakeHeadY });
+    if (e.snakeTrail.length > SNAKE_TRAIL_MAX_POINTS) e.snakeTrail.length = SNAKE_TRAIL_MAX_POINTS;
+
+    // The tail — the one point that's actually `e.x/e.y`, and so the one point every other
+    // enemy's own body actually collides against (see resolveBodyCollisions() in run.js) —
+    // sampled the current segment count behind the head, so it shortens the instant a segment
+    // is actually destroyed. Eased toward that sample rather than snapped onto it: a straight
+    // overwrite here would silently undo whatever push resolveBodyCollisions gave it last
+    // frame the moment another enemy leaned on it, which is exactly what let it sit inside
+    // other bodies instead of actually being solid.
+    const tailDistance = (e.snakeSegments - 1) * SNAKE_SEGMENT_SPACING;
+    const tail = sampleSnakeTrail(e.snakeTrail, tailDistance) ?? { x: e.snakeHeadX, y: e.snakeHeadY };
+    const followT = Math.min(1, 14 * dt);
+    e.x += (tail.x - e.x) * followT;
+    e.y += (tail.y - e.y) * followT;
+    e.facing = e.snakeHeadAngle;
+  },
 };
 
 /**
@@ -2041,6 +2380,20 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
     e.health = 1;
   }
 
+  // The snake's own tail-only rule: a killing blow on the current tail doesn't actually kill
+  // the whole thing while segments remain — it destroys that one segment and moves the
+  // exposed point one further up the body, refilling health by exactly one segment's share
+  // each time. A single very strong hit can still eat through more than one segment in the
+  // same blow — the `while` carries the overflow forward rather than capping it at one.
+  if (e.behavior === "snake" && e.snakeTotalSegments > 0) {
+    // maxHealth is one segment's own share, not the whole body's (see spawnEnemy) — so a
+    // refill of exactly maxHealth is what exposing the next segment costs.
+    while (e.health <= 0 && e.snakeSegments > 1) {
+      e.snakeSegments--;
+      e.health += e.maxHealth;
+    }
+  }
+
   e.flash = 0.06;
   // Regenerativo: any real hit resets its own cooldown, so a player who can't keep up their
   // dps never gets to out-heal it, but a hit-and-run playstyle still lets it recover.
@@ -2304,14 +2657,17 @@ export function updateDashers(target, floorIndex, rng, dt) {
     // movement, and both the sentry and every mothership stay predictable on purpose — a
     // wall-hugging turret or a hovering UFO suddenly teleport-bursting through the room would
     // break the read either way.
-    // The bounty hunter is excluded too — any dash outside its own chain-tug logic would let
-    // it snap out of orbit range or break the chain's own pull entirely.
+    // The bounty hunter, the chainer and the snake are excluded too — a generic dash would
+    // fight the chainer's own state machine (or the bounty's chain-tug) the same way it would
+    // yank the snake's own tail position away from wherever its trail actually says it is.
     if (
       !e.dashPhase &&
       e.speed > 0 &&
       e.behavior !== "sentry" &&
       e.behavior !== "mothership" &&
-      e.behavior !== "bountyHunter"
+      e.behavior !== "bountyHunter" &&
+      e.behavior !== "chainer" &&
+      e.behavior !== "snake"
     ) {
       eligible.push(e);
     }

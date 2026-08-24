@@ -172,6 +172,7 @@ export function shapeSides(shape) {
   if (shape === "ufo") return 8;
   if (shape === "maw") return 6;
   if (shape === "cross") return 12;
+  if (shape === "magnet") return 6;
   return POLY_SHAPES[shape]?.sides ?? 4;
 }
 
@@ -369,6 +370,56 @@ export function drawShape(ctx, shape, x, y, size, color, rotation = 0, solid = f
           edge,
         );
       }
+      break;
+    }
+    case "circle": {
+      // A plain ball — the snake's own body segments are nothing but these, chained together.
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, TAU);
+      ctx.fillStyle = hull;
+      ctx.fill();
+      if (!solid) {
+        ctx.strokeStyle = edge;
+        ctx.lineWidth = line;
+        ctx.stroke();
+        circle(ctx, x, y, size * 0.4, color);
+      }
+      break;
+    }
+    case "magnet": {
+      // A real horseshoe magnet: a U-shaped body with red and blue tipped poles at the open
+      // end — the mouth itself, not the hull's back, faces `rotation`, so the tips are
+      // whatever's actually being pulled (the chainer keeps `facing` aimed at its target the
+      // whole time it's watching, charging or latched — see the "chainer" behaviour).
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+      const outerR = size * 1.05;
+      const innerR = size * 0.55;
+      const gap = 0.95; // half-angle of the open mouth, in radians
+
+      ctx.beginPath();
+      ctx.arc(0, 0, outerR, gap, TAU - gap);
+      ctx.arc(0, 0, innerR, TAU - gap, gap, true);
+      ctx.closePath();
+      ctx.fillStyle = hull;
+      ctx.fill();
+      if (!solid) {
+        ctx.strokeStyle = edge;
+        ctx.lineWidth = line;
+        ctx.stroke();
+      }
+
+      // The two pole tips, one red one blue, at the open end of the U.
+      if (!solid) {
+        const tipR = (outerR + innerR) / 2;
+        const tipSize = (outerR - innerR) * 0.6;
+        for (const side of [-1, 1]) {
+          const a = side > 0 ? gap : -gap;
+          circle(ctx, Math.cos(a) * tipR, Math.sin(a) * tipR, tipSize, side > 0 ? "#ff4d4d" : "#4d8cff");
+        }
+      }
+      ctx.restore();
       break;
     }
     default:

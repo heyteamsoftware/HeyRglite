@@ -63,6 +63,8 @@ const MOTHERSHIP_SPAWN_DELAY = 10;
 
 /** Same beat of normal combat before an elite room's own named threat drops in. */
 const ELITE_SPAWN_DELAY = 10;
+/** How long the floor's one guaranteed snake waits before it actually arrives. */
+const SNAKE_SPAWN_DELAY = 3;
 /** The six new elite archetypes, floor 3 and up only — one per elite room, on top of its usual mothership. */
 export const ELITE_ENEMY_IDS = [
   "duoElite",
@@ -158,9 +160,12 @@ export const BOSS_INTRO_DURATION = 4.3;
  *   waveScaleFor() in run.js. 1 is the floor's own unmodified wave size.
  * @param {string} [forceEnemyId] development only: pins a forced 'special' room's enemy to
  *   this exact id instead of rolling one from the floor's own pool.
+ * @param {boolean} [spawnSnake] true for the one room this floor's own guaranteed snake was
+ *   assigned to — see run.snakeRoomIndex in run.js, picked once per floor the same way
+ *   cometRoomIndex is.
  */
 export function createRoom(
-  floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "",
+  floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "", spawnSnake = false,
 ) {
   clearEnemies();
   clearProjectiles();
@@ -233,7 +238,7 @@ export function createRoom(
         special = true;
         specialEnemyId = forceEnemyId;
       } else {
-        const candidates = floor.enemies.filter((id) => id !== "sentry");
+        const candidates = floor.enemies.filter((id) => id !== "sentry" && id !== "chainer");
         if (candidates.length > 0) {
           special = true;
           specialEnemyId = rng.pick(candidates);
@@ -258,7 +263,7 @@ export function createRoom(
       !rescue && !survival && !minefield && !asteroidField &&
       type === "combat" && !isOpeningRoom && rng.chance(SPECIAL_COMBAT_CHANCE)
     ) {
-      const candidates = floor.enemies.filter((id) => id !== "sentry");
+      const candidates = floor.enemies.filter((id) => id !== "sentry" && id !== "chainer");
       if (candidates.length > 0) {
         special = true;
         specialEnemyId = rng.pick(candidates);
@@ -439,6 +444,18 @@ export function createRoom(
     spawnEnemy(eliteTestId, arena.left + arena.width * 0.5, arena.top + 60, floor.healthScale);
   }
 
+  // The floor's one guaranteed snake — a real, once-per-floor encounter rather than a pool
+  // member that might never actually be rolled. Reuses the exact same delayed-spawn queue an
+  // elite room's own named threat uses, just for a plain, harmless-until-shot wanderer instead.
+  if (spawnSnake && type !== "boss") {
+    room.eliteSpawns.push({
+      enemyId: "snake",
+      x: arena.left + arena.width * 0.5,
+      y: arena.top + 50,
+      timer: SNAKE_SPAWN_DELAY,
+    });
+  }
+
   return room;
 }
 
@@ -468,10 +485,11 @@ function buildMinefield(rng) {
 /**
  * Advances the room by one step: telegraphs, spawns and wave progression.
  * @param {Room} room
+ * @param {import('./run.js').Run} run
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} dt
  */
-export function updateRoom(room, rng, dt) {
+export function updateRoom(room, run, rng, dt) {
   // New rocks stop arriving the instant the room clears, same as every other room's own
   // hazards do — but this runs ahead of the fighting-only guard below regardless, since
   // whatever is already in flight still finishes drifting through rather than freezing in
@@ -553,7 +571,7 @@ export function updateRoom(room, rng, dt) {
     // entirely through its own delayed-spawn queue) — without this guard the first wave
     // fired regardless of waveCount and threw a full wave's worth of `specialEnemyId` in on
     // top of the queued ships.
-    if (room.startDelay <= 0 && room.waveCount > 0) startWave(room, rng);
+    if (room.startDelay <= 0 && room.waveCount > 0) startWave(room, run, rng);
     return;
   }
 
@@ -581,7 +599,7 @@ export function updateRoom(room, rng, dt) {
   const remaining = enemies.count;
   if (room.waveIndex < room.waveCount) {
     if (remaining <= Math.floor(room.waveSize * NEXT_WAVE_THRESHOLD)) {
-      startWave(room, rng);
+      startWave(room, run, rng);
     }
     return;
   }
@@ -695,6 +713,12 @@ function countSentries(room) {
  *  even learned to dodge. */
 const MAX_OPENING_ROOM_SHOOTERS = 2;
 
+/** How many times a chainer is allowed to actually appear across a whole floor — not a
+ *  live-at-once count, a real total (see run.chainerFloorSpawns) — floors 1 and 2 once each,
+ *  floors 3 through 5 twice each. Finding one has to stay a real, occasional moment rather
+ *  than becoming a routine hazard every couple of rooms. */
+const CHAINER_FLOOR_LIMIT = [1, 1, 2, 2, 2];
+
 /** Shooters (fireRate > 0) already alive or already queued this room, across every wave so far. */
 function countShooters(room) {
   let n = 0;
@@ -707,8 +731,11 @@ function countShooters(room) {
   return n;
 }
 
-/** Queues one wave's worth of telegraphed spawns. */
-function startWave(room, rng) {
+/**
+ * Queues one wave's worth of telegraphed spawns.
+ * @param {Room} room @param {import('./run.js').Run} run @param {import('../core/rng.js').Rng} rng
+ */
+function startWave(room, run, rng) {
   room.waveIndex++;
   const floor = room.floor;
   const count = waveSize(room);
@@ -737,15 +764,25 @@ function startWave(room, rng) {
   while (spawned < count && bodies < bodyCap) {
     const slot = slots[i] ?? { beats: i * 2, door: i % room.doors.length };
     let enemyId = room.special ? room.specialEnemyId : pickWaveEnemy(floor, rng);
+    // 1-1 only: the player's one gentle first look at the loop — no shooter pile-up (see the
+    // cap below) and, on top of that, no chainer at all. Latching the very first fight is not
+    // the introduction this room is meant to be.
+    const isOpeningRoom = floor.index === 1 && room.roomIndex === 0;
     // A room this size can end up with sentries watching every wall at once — capped so a
     // couple of them stay a real, trackable threat instead of turning into a crossfire.
     if (enemyId === "sentry" && countSentries(room) >= MAX_SENTRIES_PER_ROOM) {
       for (let retry = 0; retry < 6 && enemyId === "sentry"; retry++) enemyId = pickWaveEnemy(floor, rng);
       if (enemyId === "sentry") enemyId = floor.enemies.find((id) => id !== "sentry") ?? enemyId;
     }
-    // 1-1 only: once its own shooter cap is hit, every further pick is forced to a melee
-    // archetype instead — the room stays readable as a gentle first fight.
-    const isOpeningRoom = floor.index === 1 && room.roomIndex === 0;
+    // A real per-floor budget, not a per-room one — see CHAINER_FLOOR_LIMIT's own doc. Every
+    // pick that actually sticks debits it immediately, so a kill-and-requeue in the same room
+    // can't spend more than the floor was ever meant to hand out.
+    if (enemyId === "chainer" && (isOpeningRoom || run.chainerFloorSpawns >= (CHAINER_FLOOR_LIMIT[floor.index - 1] ?? 2))) {
+      for (let retry = 0; retry < 6 && enemyId === "chainer"; retry++) enemyId = pickWaveEnemy(floor, rng);
+      if (enemyId === "chainer") enemyId = floor.enemies.find((id) => id !== "chainer") ?? enemyId;
+    } else if (enemyId === "chainer") {
+      run.chainerFloorSpawns++;
+    }
     if (
       isOpeningRoom &&
       (ENEMIES_BY_ID.get(enemyId)?.fireRate ?? 0) > 0 &&

@@ -417,6 +417,45 @@ export function buildClassScreen(save, actions) {
 }
 
 /**
+ * Builds the Codex detail card's real paragraph — a few full sentences on what an ability
+ * actually does, composed from its own data (its one-line desc, its category, how far it
+ * stacks, what it needs or excludes) rather than one hand-written blurb per ability. With 226
+ * of them, a template grounded in real fields stays accurate forever; hand-written flavour
+ * text would drift the moment any of those numbers changed.
+ * @param {import('../data/abilities.js').Ability} ability
+ * @returns {string}
+ */
+function describeAbility(ability) {
+  const sentences = [];
+
+  // The one-line desc already sitting in the row is the actual mechanic — the paragraph opens
+  // with it as a full sentence rather than paraphrasing it into something vaguer.
+  const desc = ability.desc.trim();
+  sentences.push(`${desc.charAt(0).toUpperCase()}${desc.slice(1)}${/[.!?]$/.test(desc) ? "" : "."}`);
+
+  sentences.push(t(/** @type {any} */ (`catDesc_${ability.category}`)));
+
+  if (ability.sparkle) {
+    sentences.push(t("abilitySparkleInfo"));
+  } else if (ability.maxStacks > 1) {
+    sentences.push(t("abilityStacksInfo").replace("{n}", String(ability.maxStacks)));
+  } else {
+    sentences.push(t("abilityOneTimeInfo"));
+  }
+
+  if (ability.requires && ability.requires.length > 0) {
+    const list = ability.requires.map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id).join(", ");
+    sentences.push(t("abilityRequiresInfo").replace("{list}", list));
+  }
+  if (ability.excludes && ability.excludes.length > 0) {
+    const list = ability.excludes.map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id).join(", ");
+    sentences.push(t("abilityExcludesInfo").replace("{list}", list));
+  }
+
+  return sentences.join(" ");
+}
+
+/**
  * The Codex: all 100 abilities, discovered ones revealed and the rest in silhouette.
  * @param {import('../core/storage.js').SaveData} save
  * @param {{ onBack: () => void }} actions
@@ -460,9 +499,11 @@ export function buildCodexScreen(save, actions) {
       row.append(info);
       body.append(row);
 
-      // A discovered ability expands into its own detail card on tap — rarity, category,
-      // how far it stacks and whatever it builds on, on top of the one-line description
-      // already sitting in the row itself. Locked abilities have nothing to show yet.
+      // A discovered ability expands into its own detail card on tap: a real paragraph
+      // explaining what it actually does (built from its own data — category, stacking,
+      // prerequisites — not just restating the one-line desc already in the row), followed
+      // by the rarity/category/stacks/requires stat rows. Locked abilities have nothing to
+      // show yet.
       if (found) {
         let detail = /** @type {HTMLElement|null} */ (null);
         row.addEventListener("click", () => {
@@ -473,6 +514,11 @@ export function buildCodexScreen(save, actions) {
           }
           detail = document.createElement("div");
           detail.className = "row-detail";
+
+          const paragraph = document.createElement("p");
+          paragraph.className = "row-detail-paragraph";
+          paragraph.textContent = describeAbility(ability);
+          detail.append(paragraph);
 
           const rarityRow = document.createElement("div");
           rarityRow.className = "row-detail-stat";

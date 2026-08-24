@@ -17,6 +17,7 @@ import {
   bountyHunterStillPresent,
   resolveBountyEncounter,
   getBountyHunter,
+  pickBountyTriggerRoomIndex,
   BOUNTY_RESTING_FY,
 } from "./bountyhunter.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
@@ -29,6 +30,7 @@ import {
   updateEnemies,
   updateDashers,
   resetDashers,
+  setReinforcementsPending,
   spawnEnemy,
   temporalAuraSlow,
   enemies,
@@ -46,6 +48,7 @@ import {
   recalcStats,
   acquireAbility,
   rollChoices,
+  abilityLevelName,
   FORBIDDEN_CHOICE,
   FORBIDDEN_DAMAGE_MULT,
 } from "./abilities.js";
@@ -263,6 +266,17 @@ export function createRun(
     /** Which floor the bounty hunter has already intercepted, so it never fires twice on the
      * same floor. -1 until the first encounter. */
     bountyHunterFiredOnFloor: -1,
+    /** Which room-exit this floor's encounter actually fires on — see
+     * pickBountyTriggerRoomIndex(). -1 on a floor with no encounter at all. */
+    bountyTriggerRoomIndex: -1,
+    /** How many chainers have actually spawned so far this floor — a real total, not just a
+     * live-at-once count, so the floor's own appearance budget (see CHAINER_FLOOR_LIMIT in
+     * room.js) can't be spent by killing one and having another queue right behind it. Reset
+     * every floor change. */
+    chainerFloorSpawns: 0,
+    /** Which room this floor's own guaranteed snake was assigned to — see
+     * generateFloorPlan()'s own snakeRoomIndex. -1 on floor 5, which never gets one. */
+    snakeRoomIndex: -1,
     /** What to resume once a bounty hunter encounter resolves — either the plain walkout
      * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
      * options rather than re-rolled after the fight. See bountyhunter.js. */
@@ -610,6 +624,9 @@ export function createRun(
   run.plan = applyForcedType(run, openingPlan.types);
   run.rewardPlan = openingPlan.rewards;
   run.cometRoomIndex = openingPlan.cometRoomIndex;
+  run.snakeRoomIndex = openingPlan.snakeRoomIndex;
+  run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(rng, run.floorIndex);
+  run.chainerFloorSpawns = 0;
   // Jumping straight to the boss for testing: every other room in the plan is simply
   // skipped, landing directly on the last slot, which is always the boss.
   if (startAtBoss) run.roomIndex = run.plan.length - 1;
@@ -829,8 +846,10 @@ function enterRoom(run) {
   // that fight to actually happen, so the punishment always overrides whatever this slot was
   // originally planned as.
   const type = run.bountyDragPending ? "combat" : (run.plan[run.roomIndex] ?? "combat");
+  const spawnSnake = run.roomIndex === run.snakeRoomIndex;
   run.room = createRoom(
     floor, run.roomIndex, type, run.rng, run.forceRoomVariant, waveScaleFor(run), run.forceEnemyId,
+    spawnSnake,
   );
 
   // Lost the chain tug-of-war one room ago: this is the room it dragged the player into —
@@ -1062,9 +1081,18 @@ function stockShop(run, room) {
     }
 
     item.abilityId = ability.id;
-    item.label = ability.name;
+    item.label = abilityLevelName(ability, run.acquired);
     item.rarity = ability.rarity;
     item.cost = Math.round((SHOP_PRICES[ability.rarity] ?? 30) * depth * discount);
+  }
+
+  // The very first shop a run ever sees (floor 1's, the only one that floor has) is many
+  // players' introduction to gold actually mattering — one priced entirely out of reach on
+  // sight, before they've had a chance to earn any, reads as broken rather than a real choice.
+  // Every later shop is left alone: by then gold has had rooms to accumulate.
+  if (room.floor.index === 1 && slots.every((item) => item.cost > run.gold)) {
+    const cheapest = slots.reduce((a, b) => (b.cost < a.cost ? b : a));
+    cheapest.cost = Math.min(cheapest.cost, run.gold);
   }
 }
 
@@ -1351,6 +1379,10 @@ const CHAIN_FORCE_BY_TIER = [340, 440, 560];
  *  held flat across tiers, so a harder pull is genuinely harder to resist rather than merely
  *  requiring the same fixed margin of effort every time. */
 const CHAIN_PLAYER_FORCE = 400;
+/** How much harder the pull hits while the player isn't actually countering it at all —
+ *  standing still or drifting toward the hunter reads as being reeled in for real, not the
+ *  same tug as someone leaning against it. */
+const CHAIN_IDLE_MULT = 1.7;
 /** How fast the hunter itself creeps toward the portal while the chain is up — this is what
  *  actually shortens the chain; even a perfect resist only cancels the pull toward the
  *  hunter, it can't stop the hunter's own advance. Scales with tier for the same reason the
@@ -1436,7 +1468,11 @@ function updateBountyChain(run, dt) {
     if (alignment > 0) counterForce = alignment * input.magnitude * CHAIN_PLAYER_FORCE;
   }
 
-  const net = Math.max(0, chainForce - counterForce);
+  let net = Math.max(0, chainForce - counterForce);
+  // Standing still — or drifting along with the pull instead of actually fighting it — has to
+  // read as genuinely being hauled in, not just matching the same force someone actively
+  // resisting feels. Only real counter-effort earns the weaker pull.
+  if (counterForce <= 0) net *= CHAIN_IDLE_MULT;
   player.knockX += towardHunterX * net * dt;
   player.knockY += towardHunterY * net * dt;
 
@@ -1482,6 +1518,8 @@ function updateBountyEncounter(run, dt) {
   run.player.auraSlow = temporalAuraSlow(run.player.x, run.player.y);
   updatePlayer(run.player, dt, null);
   updateDashers(run.player, run.floorIndex, run.rng, dt);
+  // Nothing is queued during a bounty encounter — there is no live room behind it at all.
+  setReinforcementsPending(false);
   updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
   updateGirlfriend(run, dt);
   updateBountyChain(run, dt);
@@ -1586,7 +1624,7 @@ export function updateRun(run, dt) {
     else updateBoss(run.room.boss, run, dt);
   }
   if (run.tutorial) updateTutorial(run, dt);
-  else if (run.room) updateRoom(run.room, run.rng, dt);
+  else if (run.room) updateRoom(run.room, run, run.rng, dt);
 
   // Minefield rooms carry no wave state at all — the only hazard is walking into a mine, so
   // that check lives here rather than in updateRoom (which never runs for a "cleared" room).
@@ -1597,6 +1635,12 @@ export function updateRun(run, dt) {
   // already in place by the time updateEnemies() decides whether to run its normal
   // behaviour or its dash burst this step.
   updateDashers(run.player, run.floorIndex, run.rng, dt);
+  // The room is the only thing that knows whether anything else is still coming — see the
+  // snake's own "last one alive" check, which must not fire merely because it happened to
+  // arrive before its own wave did.
+  setReinforcementsPending(
+    Boolean(run.room && (run.room.pending.length > 0 || run.room.waveIndex < run.room.waveCount)),
+  );
   updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
   updateGirlfriend(run, dt);
   updateMissiles(run, dt);
@@ -2015,6 +2059,9 @@ function advance(run) {
     run.plan = applyForcedType(run, nextPlan.types);
     run.rewardPlan = nextPlan.rewards;
     run.cometRoomIndex = nextPlan.cometRoomIndex;
+    run.snakeRoomIndex = nextPlan.snakeRoomIndex;
+    run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(run.rng, run.floorIndex);
+    run.chainerFloorSpawns = 0;
     run.comet = createCometState();
     // A whole floor just ended, not just a room — the presentation layer marks that with a
     // beat of silence before the next floor's track picks up.

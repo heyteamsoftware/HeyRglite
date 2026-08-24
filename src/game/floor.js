@@ -14,7 +14,7 @@ import { FLOORS, FLOOR_PLANS } from "../data/floors.js";
  * two are hand-tuned per floor rather than following one fixed pattern.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} floorIndex 1-based
- * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number}}
+ * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number, snakeRoomIndex: number}}
  */
 export function generateFloorPlan(rng, floorIndex) {
   const clamped = Math.min(Math.max(floorIndex, 1), FLOOR_PLANS.length);
@@ -47,7 +47,21 @@ export function generateFloorPlan(rng, floorIndex) {
   }, /** @type {number[]} */ ([]));
   const cometRoomIndex = combatIndices.length > 0 ? rng.pick(combatIndices) : -1;
 
-  return { types, rewards, cometRoomIndex };
+  // The snake: one guaranteed appearance per floor, floors 1 through 4 only, in any room that
+  // actually fights (combat or elite — a shop or altar never enters combat at all, so queuing
+  // it there would just be a wasted encounter). Picked the same "once, not left to chance" way
+  // the comet is, and independently of it — the two sharing a room is fine, they don't interact.
+  // Same 1-1 exemption as the comet: the player's first room stays a plain introduction.
+  let snakeRoomIndex = -1;
+  if (floorIndex <= 4) {
+    const fightIndices = types.reduce((acc, t, i) => {
+      if ((t === "combat" || t === "elite") && !(floorIndex === 1 && i === 0)) acc.push(i);
+      return acc;
+    }, /** @type {number[]} */ ([]));
+    snakeRoomIndex = fightIndices.length > 0 ? rng.pick(fightIndices) : -1;
+  }
+
+  return { types, rewards, cometRoomIndex, snakeRoomIndex };
 }
 
 /**

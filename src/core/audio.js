@@ -655,12 +655,6 @@ function getTrack(url) {
       entry.failed = true;
       entry.ready = false;
     });
-    // Only ever fires for the jukebox: every other listener leaves `el.loop` at its default
-    // `true`, which consumes the end of the track internally and never dispatches this event.
-    el.addEventListener("ended", () => {
-      if (currentUrl === url) jukeboxEndedHandler?.(url);
-    });
-
     tracks.set(url, entry);
     attachAnalyser(entry);
     return entry;
@@ -788,75 +782,6 @@ export function pauseTrack() {
     // Ignored.
   }
 }
-
-/** Called (if set) when the jukebox's currently playing, non-looping track finishes. */
-/** @type {((url:string) => void)|null} */
-let jukeboxEndedHandler = null;
-
-/** @param {((url:string) => void)|null} handler */
-export function setJukeboxEndedHandler(handler) {
-  jukeboxEndedHandler = handler;
-}
-
-/**
- * Plays one track for the standalone soundtrack jukebox.
- *
- * Deliberately bypasses the in-run music mute toggle (`enabled.music`): a player who muted
- * ambient combat music has not necessarily said they never want to hear the soundtrack, and a
- * jukebox screen that silently does nothing when tapped would just look broken. `loop` is
- * false only for playlist mode, so `ended` actually has something to fire for; standalone
- * plays loop, the same as every other track in the game, so picking one track just settles
- * into it until the player picks another.
- * @param {string} url @param {boolean} [loop]
- * @returns {boolean} whether the track is usable
- */
-export function playJukeboxTrack(url, loop = true) {
-  const entry = getTrack(url);
-  if (!entry || entry.failed) return false;
-
-  if (currentUrl && currentUrl !== url) {
-    try {
-      tracks.get(currentUrl)?.el?.pause();
-    } catch {
-      // Ignored.
-    }
-  }
-  currentUrl = url;
-  entry.el.loop = loop;
-  entry.el.volume = MUSIC.volume;
-  try {
-    entry.el.currentTime = 0;
-  } catch {
-    // Not yet seekable; it will simply start from wherever it can.
-  }
-  entry.el.play().catch(() => {});
-  jukeboxActive = true;
-  return true;
-}
-
-/**
- * Stops jukebox playback and restores the element's default looping behaviour, so it plays
- * normally again the next time gameplay (rather than the jukebox) picks it up.
- */
-export function stopJukebox() {
-  if (currentUrl) {
-    const entry = tracks.get(currentUrl);
-    if (entry?.el) {
-      entry.el.pause();
-      entry.el.loop = true;
-    }
-  }
-  jukeboxEndedHandler = null;
-  jukeboxActive = false;
-}
-
-/**
- * Whether the jukebox is the thing currently playing. Read directly by `suspendAudio()`
- * below: turning the screen off must still pause an actual run, but it must not cut off
- * someone who explicitly opened the jukebox to listen to something, which is the entire
- * point of that screen.
- */
-let jukeboxActive = false;
 
 /**
  * Current playback position in seconds, or undefined when the track is not actually

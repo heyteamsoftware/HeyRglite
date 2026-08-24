@@ -493,6 +493,38 @@ export const ENEMIES = [
     telegraph: 0.5,
     shape: "triangle",
   },
+  {
+    // The chainer: a tugboat, not a shooter. It never fires — it closes fast, latches on with
+    // its own chain, and hauls hard on whatever it caught, so the real threat is everything
+    // else in the room landing hits while the player can barely move. `range` doubles as its
+    // latch distance (see the "chainer" behaviour) rather than a fire range. Not part of any
+    // floor's normal random pool — see room.js's own concurrent-cap spawn logic for it.
+    id: "chainer",
+    behavior: "chainer",
+    health: 92,
+    speed: 240,
+    contactDamage: 5,
+    size: 13,
+    color: "#c9455c",
+    range: 46,
+    shape: "magnet",
+  },
+  {
+    // The snake: a small cousin of floor 5's own devourer, with the same "only the tail is
+    // ever hittable" rule — see the "snake" behaviour and its own custom clamp in
+    // damageEnemy() for how that's actually enforced on a single pool entry rather than the
+    // boss's own multi-part system. No head, no gun, no interest in the player at all: it
+    // just winds around the room. `health` is the combined total across every segment, not
+    // any one ball's own share.
+    id: "snake",
+    behavior: "snake",
+    health: 130,
+    speed: 130,
+    contactDamage: 0,
+    size: 12,
+    color: "#8a5cff",
+    shape: "circle",
+  },
 ];
 
 /** @type {Map<string, EnemyData>} */

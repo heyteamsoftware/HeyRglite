@@ -67,7 +67,7 @@ function drawTurrets(
 import { COLORS } from "../data/balance.js";
 import { arena } from "../game/arena.js";
 import { SURVIVAL_DURATION } from "../game/room.js";
-import { enemies } from "../game/enemies.js";
+import { enemies, SNAKE_SEGMENT_SPACING, sampleSnakeTrail } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
@@ -155,13 +155,17 @@ export function renderScene(run, alpha, hint) {
   // nowhere obvious to leave from, so its own green portal is drawn back in below.
   if (run.room?.type === "altar" && run.room.exit.open) drawAltarExit(ctx, run.room.exit, run.time);
   drawJoystick(ctx);
+  // The bounty hunter intercepts mid-jump, with the warp's own streak field standing in for
+  // the room — the old room's own mines, asteroids, allied ships and (see drawPedestals just
+  // below) any treasure/shop items still sitting unclaimed have no business still being
+  // visible over that backdrop, so none of them draw while it's up.
+  const inBountyWarp = run.warpMode === "bounty";
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
-  if (run.room) drawPedestals(ctx, run, run.time);
-  // The bounty hunter intercepts mid-jump, with the warp's own streak field standing in for
-  // the room — the old room's own mines, asteroids and allied ships have no business still
-  // being visible over that backdrop, so none of them draw while it's up.
-  const inBountyWarp = run.warpMode === "bounty";
+  // Left behind, not carried into the encounter: a room the bounty just interrupted mid-exit
+  // is gone the moment the warp starts, the same way its enemies and hazards already were —
+  // any pedestal it still had was never collected, and stays that way.
+  if (run.room && !inBountyWarp) drawPedestals(ctx, run, run.time);
   if (run.room?.minefield && !inBountyWarp) drawMines(ctx, run.room.mines, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
@@ -185,8 +189,10 @@ export function renderScene(run, alpha, hint) {
   // dodging. drawHintLabels() draws the same thing again after post-processing; see its call
   // site in main.js.
 
+  drawSnakeBody(ctx);
   drawEnemies(ctx, alpha);
   drawSummons(ctx, run);
+  drawChainerLinks(ctx, run);
   if (run.bossVictoryPhase === "orbit") drawBossOrbit(ctx, run);
   if (run.bountyDragActive) drawBountyChain(ctx, run);
   if (run.girlfriend.active) drawGirlfriend(ctx, run.girlfriend, run.time);
@@ -1727,6 +1733,73 @@ function drawAsteroidPool(ctx, pool) {
 }
 
 /**
+ * The snake's own body, minus its tail: the generic per-enemy render pass already draws one
+ * plain ball at `e.x/e.y`, which is kept pinned to the current tail (the one hittable point —
+ * see the "snake" behaviour in enemies.js). Everything ahead of that, up to the head, is purely
+ * decorative and drawn here, sampled off the same recorded trail the tail itself comes from.
+ * @param {CanvasRenderingContext2D} ctx
+ */
+function drawSnakeBody(ctx) {
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    if (e.behavior !== "snake" || e.snakeSegments <= 1) continue;
+    for (let seg = 0; seg < e.snakeSegments - 1; seg++) {
+      const p = sampleSnakeTrail(e.snakeTrail, seg * SNAKE_SEGMENT_SPACING);
+      if (!p) continue;
+      const bodyColor = e.flash > 0 ? "#ffffff" : e.snakeEnraged ? "#ff2d2d" : e.color;
+      circle(ctx, p.x, p.y, e.size * 0.92, lerpColor(bodyColor, "#05060a", 0.74));
+      ring(ctx, p.x, p.y, e.size * 0.92, lerpColor(bodyColor, "#ffffff", 0.28), 1.4);
+    }
+  }
+}
+
+/**
+ * Every live chainer currently latched on gets its own drawn chain to whichever it's actually
+ * hauling on — the player, or the ally ship if that's what was closer when it latched (see
+ * enemies.js's own closer-of-the-two targeting). A short, taut, slightly jittery link, since
+ * unlike the bounty hunter's own long haul this is a close, violent hold, not a slow reel-in.
+ * @param {CanvasRenderingContext2D} ctx @param {import('../game/run.js').Run} run
+ */
+function drawChainerLinks(ctx, run) {
+  const player = run.player;
+  const girlfriend = run.girlfriend;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    if (e.behavior !== "chainer" || e.state !== "chaining") continue;
+
+    // Whichever of the two is actually closer, same tie-break the enemy's own AI uses.
+    let tx = player.x;
+    let ty = player.y;
+    if (girlfriend.active) {
+      const dPlayer = (player.x - e.x) ** 2 + (player.y - e.y) ** 2;
+      const dGirl = (girlfriend.x - e.x) ** 2 + (girlfriend.y - e.y) ** 2;
+      if (dGirl < dPlayer) {
+        tx = girlfriend.x;
+        ty = girlfriend.y;
+      }
+    }
+
+    const dx = tx - e.x;
+    const dy = ty - e.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const jitter = Math.sin(performance.now() * 0.05 + i * 7) * 2.5;
+    const nx = -dy / dist;
+    const ny = dx / dist;
+
+    ctx.save();
+    ctx.strokeStyle = "#c9455c";
+    ctx.lineWidth = 2.4;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(e.x, e.y);
+    ctx.lineTo(e.x + dx * 0.5 + nx * jitter, e.y + dy * 0.5 + ny * jitter);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
  * The chain tug-of-war: the real, physical link is between the hunter and the player — it's
  * the hunter doing the dragging, walking itself toward a fixed green portal and towing the
  * player along behind on the chain the whole way. The portal never pulls on its own; it's only
@@ -2276,6 +2349,13 @@ function drawEnemies(ctx, alpha) {
       }
     }
 
+    // The snake's own enraged state: the last thing left alive turns hostile (see the
+    // "snake" behaviour in enemies.js), and reads as such — pure red, the same colour every
+    // other enemy only reaches right before it dies, but worn openly here as a warning instead.
+    if (!hit && e.behavior === "snake" && e.snakeEnraged) {
+      bodyColor = "#ff2d2d";
+    }
+
     // Poison: a pulsing green tint over whatever colour the body already is — including its
     // own damage-reddened one — plus the occasional rising bead, so the tick damage itself is
     // something to actually watch happen rather than a number quietly draining off health.
@@ -2325,8 +2405,11 @@ function drawEnemies(ctx, alpha) {
       ctx.restore();
     }
 
+    // The chainer and the snake are excluded too — the chainer's own watch-then-commit read
+    // depends on giving nothing away before it actually moves, and the snake has no engines
+    // to speak of, just a body winding through the room.
     const speed = Math.hypot(e.vx, e.vy);
-    if (speed > 12 && !hit && e.id !== "bountyHunter") {
+    if (speed > 12 && !hit && e.id !== "bountyHunter" && e.behavior !== "chainer" && e.behavior !== "snake") {
       const dirX = e.vx / speed;
       const dirY = e.vy / speed;
       const len = Math.min(e.size * 2.6, speed * 0.075);

@@ -784,6 +784,27 @@ function resolveEnemyShots(run) {
   const shots = enemyShots.items;
   for (let s = 0; s < enemyShots.count; ) {
     const shot = shots[s];
+
+    // Asteroids block enemy fire without taking any damage from it — real cover, not just
+    // scenery. Only the player's own shots (resolvePlayerShots, above) actually break one.
+    let blocked = false;
+    for (let a = 0; a < asteroids.count && !blocked; a++) {
+      const asteroid = asteroids.items[a];
+      const reach = asteroid.radius + shot.radius;
+      const distSq = pointSegmentDistanceSq(asteroid.x, asteroid.y, shot.prevX, shot.prevY, shot.x, shot.y);
+      if (distSq <= reach * reach) blocked = true;
+    }
+    for (let a = 0; a < fieldAsteroids.count && !blocked; a++) {
+      const asteroid = fieldAsteroids.items[a];
+      const reach = asteroid.radius + shot.radius;
+      const distSq = pointSegmentDistanceSq(asteroid.x, asteroid.y, shot.prevX, shot.prevY, shot.x, shot.y);
+      if (distSq <= reach * reach) blocked = true;
+    }
+    if (blocked) {
+      enemyShots.release(s);
+      continue;
+    }
+
     const reach = player.stats.size + shot.radius;
     // Enemy bullets are swept too: a fast boss projectile must never pass through the
     // player without being noticed.

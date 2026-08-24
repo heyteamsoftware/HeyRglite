@@ -23,6 +23,7 @@ import {
   enterTutorial,
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
+import { abilityLevelName } from "./game/abilities.js";
 import {
   renderScene,
   drawRoomAnnouncement,
@@ -443,21 +444,16 @@ function announceRoom(room, time) {
   }
   if (!clip) return;
 
-  // Held until the callback fires — see the music-gating check in update() — so the line
-  // always gets the room to itself, whatever its actual length turns out to be.
-  voiceSilenced = true;
+  // The narrator's own line — queued through playSequencedVoice() like everything else, but
+  // since a room's own intro is announced right as the room starts, in practice nothing else
+  // has had a chance to grab the mic first, so this is what makes the narrator "go first" in
+  // the vast majority of real cases.
   const isRescue = room.rescue;
-  playVoice(clip, () => {
+  playSequencedVoice(clip, () => {
     // The cruiser's own distress call, chained right after the room's own intro line rather
     // than played over it — "protege al crucero" first, then the crucero's own "we need
     // help", not both talking at once.
-    if (isRescue) {
-      playVoice("audio/vo/cruiser_help.mp3", () => {
-        voiceSilenced = false;
-      });
-    } else {
-      voiceSilenced = false;
-    }
+    if (isRescue) playSequencedVoice("audio/vo/cruiser_help.mp3");
   });
 }
 
@@ -465,14 +461,13 @@ function announceRoom(room, time) {
  * Plays one voice line with the music ducked out from under it for its whole length, same
  * treatment announceRoom()'s own lines get — without this a short, quiet clip playing under a
  * loud combat track is effectively inaudible, which is what was happening to every one of the
- * bounty hunter's own lines.
+ * bounty hunter's own lines. Routed through the same queue as the narrator: if a room's own
+ * intro line is still playing, this waits behind it rather than talking over it — the rule is
+ * the narrator always goes first, no exceptions, this included.
  * @param {string} clip
  */
 function playDuckedVoice(clip) {
-  voiceSilenced = true;
-  playVoice(clip, () => {
-    voiceSilenced = false;
-  });
+  playSequencedVoice(clip);
 }
 
 /** The banner's own state: what it says and when it started. Empty label means "not showing". */
@@ -563,6 +558,14 @@ function startRun(options = {}) {
   lastBossPhase = 0;
   musicSilenceTimer = 0;
   roomSilenced = false;
+  // The voice mic has to be handed back explicitly too. Dying or quitting mid-line leaves
+  // `voiceSilenced` true — its own release only ever comes from that clip's `onended`, which
+  // the new run has no reason to wait on — and that flag is what gates the music (see
+  // update()), so without this a run started at the wrong moment could play in total silence
+  // from beginning to end. The queue is dropped for the same reason: lines banked behind a
+  // line from the *last* run have no business talking over this one.
+  voiceSilenced = false;
+  voiceQueue.length = 0;
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
@@ -580,6 +583,9 @@ function startRun(options = {}) {
     // left it running right through the line. Pausing it outright, not just holding off the
     // next sync, is what actually gives the line a silent room to land in.
     pauseTrack();
+    // Not forced: the bounty hunter is a character, and the rule stands even here — the
+    // narrator always goes first. If a room's own announcer line is still playing, this
+    // queues behind it instead of cutting it off.
     playDuckedVoice(BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)]);
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
@@ -638,12 +644,22 @@ function startRun(options = {}) {
  */
 function presentChoice() {
   if (!run) return;
-  const cruising = run.choiceFromOrb;
+  const activeRun = run;
+  const cruising = activeRun.choiceFromOrb;
   choiceScreenOpen = true;
   release();
   if (!cruising) mode = "choosing";
+  // Every card gets its real level in its name — "V2", "V3"... — the instant it's already
+  // owned. Display-only copies handed straight to the screen, deliberately *not* written back
+  // into run.pendingChoices: that array is game state the run itself re-reads (the orb jump
+  // banks and restores it, autoChooseAbility picks from it), and a doctored name living there
+  // would both leak into those paths and re-suffix itself if this ever ran twice.
+  const cards = activeRun.pendingChoices.map((option) => ({
+    ...option,
+    name: abilityLevelName(option, activeRun.acquired),
+  }));
   showChoiceScreen(
-    run.pendingChoices,
+    cards,
     { rerollsLeft: run.rerollsLeft },
     {
       onPick: (id) => {
@@ -676,8 +692,12 @@ function presentChoice() {
  */
 function presentDeniedReward() {
   if (!run) return;
-  const options = run.deniedChoices;
-  const reason = run.deniedReason;
+  const activeRun = run;
+  const options = activeRun.deniedChoices.map((option) => ({
+    ...option,
+    name: abilityLevelName(option, activeRun.acquired),
+  }));
+  const reason = activeRun.deniedReason;
   choiceScreenOpen = true;
   release();
   mode = "choosing";
@@ -835,8 +855,47 @@ const BOSS_ENTRANCE_SILENCE = 0.6;
 let musicSilenceTimer = 0;
 /** True from a room's last kill until the player walks into the next room. Music stays off. */
 let roomSilenced = false;
-/** True while the announcer's own line is still playing. Music stays off until it ends. */
+/** True while a voice line — narrator or character — currently owns the mic. Music stays off
+ *  until it ends. */
 let voiceSilenced = false;
+/** Character lines that tried to play while the mic was already taken — the narrator's own
+ *  room-intro line always wins that race (see playSequencedVoice()), so anything that would
+ *  have talked over it waits here and plays right after, in the order it arrived. */
+/** @type {{clip:string, onDone?:() => void}[]} */
+const voiceQueue = [];
+
+/** Pops and plays whatever's next in the queue, or releases the mic if nothing's waiting. */
+function releaseOrAdvanceVoice() {
+  const next = voiceQueue.shift();
+  if (!next) {
+    voiceSilenced = false;
+    return;
+  }
+  playVoice(next.clip, () => {
+    next.onDone?.();
+    releaseOrAdvanceVoice();
+  });
+}
+
+/**
+ * The one door every voice line in the game goes through — narrator and character both. If
+ * the mic is free it plays immediately; if something else already has it, it queues instead of
+ * talking over it. Since the narrator's own room-intro line (see announceRoom()) is always the
+ * first thing to grab the mic for a given moment, everything else naturally waits its turn
+ * behind it rather than overlapping — narrator first, always, no exceptions.
+ * @param {string} clip @param {() => void} [onDone]
+ */
+function playSequencedVoice(clip, onDone) {
+  if (voiceSilenced) {
+    voiceQueue.push({ clip, onDone });
+    return;
+  }
+  voiceSilenced = true;
+  playVoice(clip, () => {
+    onDone?.();
+    releaseOrAdvanceVoice();
+  });
+}
 
 /**
  * Switches to a track and tells the beat clock its tempo.
@@ -1022,7 +1081,9 @@ function render(alpha) {
     // Every piece of text the player has to actually read mid-fight, redrawn crisp on top of
     // the now-bloomed frame — see drawPedestalLabels()/drawHintLabels()'s own comments in
     // scene.js for why these are a second pass instead of being part of the world itself.
-    if (run.room) drawPedestalLabels(ctx, run, run.time);
+    // Left out during a bounty warp for the same reason drawPedestals() itself is in scene.js
+    // — this text belongs to whatever room the interception just interrupted, not to it.
+    if (run.room && run.warpMode !== "bounty") drawPedestalLabels(ctx, run, run.time);
     drawHintLabels(ctx, run, hint);
 
     drawLowHealthVignette(ctx, run.player.health / run.player.stats.maxHealth);
