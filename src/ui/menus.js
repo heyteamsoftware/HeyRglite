@@ -10,6 +10,7 @@ import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
+import { drawPortrait } from "../render/portraits.js";
 import { ENEMIES } from "../data/enemies.js";
 import { FLOORS } from "../data/floors.js";
 import {
@@ -467,6 +468,39 @@ export function buildCodexScreen(save, actions) {
     actions.onBack,
   );
 
+  const tabs = document.createElement("div");
+  tabs.className = "codex-tabs";
+  const abilitiesTabBtn = button(t("codexTabAbilities"), () => showTab("abilities"), "btn codex-tab");
+  const loreTabBtn = button(t("codexTabLore"), () => showTab("lore"), "btn codex-tab");
+  tabs.append(abilitiesTabBtn, loreTabBtn);
+
+  const content = document.createElement("div");
+  content.className = "panel-body";
+  content.style.padding = "0";
+  content.style.width = "100%";
+
+  /** @param {'abilities'|'lore'} tab */
+  function showTab(tab) {
+    abilitiesTabBtn.classList.toggle("tab-active", tab === "abilities");
+    loreTabBtn.classList.toggle("tab-active", tab === "lore");
+    content.replaceChildren();
+    if (tab === "abilities") buildAbilitiesTab(content, discovered);
+    else buildLoreTab(content);
+  }
+
+  body.append(tabs, content);
+  showTab("abilities");
+
+  return screen;
+}
+
+/**
+ * The Codex's own "HABILIDADES" tab — every ability discovered so far, in silhouette until
+ * then. Pulled out of buildCodexScreen() so it can be rebuilt on demand each time the tab
+ * bar switches back to it, same as buildLoreTab() below.
+ * @param {HTMLElement} body @param {Set<string>} discovered
+ */
+function buildAbilitiesTab(body, discovered) {
   const byCategory = new Map();
   for (const ability of ABILITIES) {
     if (!byCategory.has(ability.category)) byCategory.set(ability.category, []);
@@ -560,8 +594,69 @@ export function buildCodexScreen(save, actions) {
       }
     }
   }
+}
 
-  return screen;
+/** Every named face the Lore tab shows, in the order they're introduced in the story text. */
+const LORE_CAST = ["rgplayer", "medical", "bounty", "gfplayer", "bomber", "cruiser", "mothership", "serpent"];
+
+/**
+ * The Codex's own "LORE" tab: the campaign's story up top, then one card per named
+ * character — portrait, role and a short bio — expanding into the fuller text on tap, the
+ * same reveal-on-click language the abilities tab already uses for its own detail cards.
+ * @param {HTMLElement} body
+ */
+function buildLoreTab(body) {
+  const intro = document.createElement("p");
+  intro.className = "lore-intro";
+  intro.textContent = t("loreStory");
+  body.append(intro);
+
+  const heading = document.createElement("h3");
+  heading.className = "codex-category";
+  heading.textContent = `${t("codexTabLore")}  (${LORE_CAST.length})`;
+  body.append(heading);
+
+  for (const id of LORE_CAST) {
+    const card = document.createElement("div");
+    card.className = "lore-card";
+
+    const portrait = document.createElement("canvas");
+    portrait.className = "lore-portrait";
+    portrait.width = 64;
+    portrait.height = 64;
+    const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
+    ctx.translate(32, 34);
+    drawPortrait(ctx, /** @type {any} */ (id));
+
+    const info = document.createElement("div");
+    info.className = "lore-card-info";
+    const name = document.createElement("span");
+    name.className = "lore-card-name";
+    name.textContent = t(/** @type {any} */ (`lore_${id}_name`));
+    const role = document.createElement("span");
+    role.className = "lore-card-role";
+    role.textContent = t(/** @type {any} */ (`lore_${id}_role`));
+    info.append(name, role);
+
+    card.append(portrait, info);
+    body.append(card);
+
+    let detail = /** @type {HTMLElement|null} */ (null);
+    card.addEventListener("click", () => {
+      if (detail) {
+        detail.remove();
+        detail = null;
+        return;
+      }
+      detail = document.createElement("div");
+      detail.className = "row-detail";
+      const paragraph = document.createElement("p");
+      paragraph.className = "row-detail-paragraph";
+      paragraph.textContent = t(/** @type {any} */ (`lore_${id}_bio`));
+      detail.append(paragraph);
+      card.after(detail);
+    });
+  }
 }
 
 /**

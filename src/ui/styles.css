@@ -521,6 +521,74 @@ body {
   text-align: left;
 }
 
+/* ---- Codex: Lore tab ---- */
+
+.codex-tabs {
+  display: flex;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.codex-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+.codex-tab.tab-active {
+  border-color: var(--ally);
+  color: var(--ally);
+  box-shadow: inset 0 0 0 1px rgba(77, 226, 255, 0.4);
+}
+
+.lore-intro {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: left;
+  white-space: pre-line;
+  margin-bottom: 0.2rem;
+}
+
+.lore-card {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 0.45rem;
+  cursor: pointer;
+}
+
+.lore-portrait {
+  flex-shrink: 0;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(93, 255, 190, 0.12) 0%, rgba(5, 6, 10, 0) 72%);
+}
+
+.lore-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.lore-card-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.lore-card-role {
+  font-size: 0.72rem;
+  color: var(--ally-dim);
+}
+
 .menu-status {
   font-size: 0.8rem;
   color: #ffd35c;

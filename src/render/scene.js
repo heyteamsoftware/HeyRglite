@@ -86,6 +86,7 @@ import { CRUISER_DEPART_DURATION } from "../game/cruiser.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm, currentBpm } from "../core/rhythm.js";
 import { drawHitRipples, smoke, burst, gridDisplacement, gridWell } from "./effects.js";
+import { drawPortrait } from "./portraits.js";
 import {
   square,
   circle,
@@ -523,43 +524,6 @@ const CHAR_CARD_WIDTH = 320;
 const CHAR_CARD_HEIGHT = 78;
 
 /**
- * One procedural bust per announcer portrait — drawn from the same primitives as everything
- * else in the game rather than an image asset, so a new one is just a new case here. Each is
- * sized to its own 56×56 box, centred at (0, 0).
- * @param {CanvasRenderingContext2D} ctx @param {string} kind
- */
-function drawAnnouncePortrait(ctx, kind) {
-  if (kind === "medical") {
-    // The medic ship's own palette, carried over to a face: a pale head under a green flight
-    // helmet, a glowing visor band, and the same cross badge the ship itself wears.
-    circle(ctx, 0, 4, 15, "#e7c9a9");
-    ctx.beginPath();
-    ctx.arc(0, -2, 17, Math.PI * 0.95, Math.PI * 2.05);
-    ctx.closePath();
-    ctx.fillStyle = "#1a8a4c";
-    ctx.fill();
-    ctx.strokeStyle = "#bdffd8";
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    withGlow(ctx, "rgba(120, 255, 190, 0.8)", 8, () => {
-      ctx.fillStyle = "#8dffce";
-      ctx.beginPath();
-      ctx.roundRect(-13, -6, 26, 8, 4);
-      ctx.fill();
-    });
-    withGlow(ctx, "rgba(220, 255, 235, 0.9)", 5, () => {
-      ctx.fillStyle = "#eafff2";
-      ctx.fillRect(-6, 14, 12, 3.6);
-      ctx.fillRect(-1.8, 9.4, 3.6, 12);
-    });
-    return;
-  }
-  // Fallback: a plain silhouette bust, so an announcer with no portrait case yet still shows
-  // something rather than a blank hole in the card.
-  circle(ctx, 0, 0, 17, "#3a4759");
-}
-
-/**
  * The visual-novel-style announcer card: a portrait and a line of dialogue in the same
  * bracket-cornered panel language the room-clear reward cards use, sliding in from the left
  * edge, holding long enough to read, then sliding back out. Triggered on demand by whichever
@@ -624,7 +588,8 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   ctx.fill();
   ctx.save();
   ctx.translate(portraitCx, portraitCy);
-  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawAnnouncePortrait(ctx, portrait));
+  ctx.scale(0.85, 0.85);
+  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawPortrait(ctx, portrait));
   ctx.restore();
 
   // The line itself, wrapped to the space left of the portrait.

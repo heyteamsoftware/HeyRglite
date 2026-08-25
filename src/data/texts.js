@@ -141,6 +141,43 @@ export const TEXTS = {
     rarity_legendary: "Legendaria",
     maxStacksLabel: "Nivel maximo",
     requiresLabel: "Requiere",
+
+    codexTabAbilities: "HABILIDADES",
+    codexTabLore: "LORE",
+    lore_rgplayer_name: "RGPLAYER",
+    lore_rgplayer_role: "El piloto — protagonista",
+    lore_rgplayer_bio:
+      "Ultimo piloto libre del convoy de la Franja Este tras la caida de Halcyon. No vuela por gloria: vuela porque cada colonia que el Enjambre alcanza deja de emitir. Su nave es vieja, tozuda y esta viva de puro milagro y tercquedad.",
+    lore_medical_name: "MEDICAL",
+    lore_medical_role: "La medico — aliada",
+    lore_medical_bio:
+      "Pilotaba un crucero-hospital requisado por el Enjambre. Desercion desde entonces: recorre las rutas de asteroides en una lanzadera de emergencia, respondiendo a cualquier baliza que capte, amiga o no. Nunca ha preguntado el bando de nadie a quien ha salvado.",
+    lore_bounty_name: "BOUNTY",
+    lore_bounty_role: "El cazador — rival",
+    lore_bounty_bio:
+      "Mercenario sin nombre conocido, contratado directamente por el General tras la fuga de RGPlayer de Halcyon. Cobra por la captura, no por la sangre, pero lleva ya tres contratos fallidos y esta dejando de importarle la diferencia.",
+    lore_gfplayer_name: "GFPLAYER",
+    lore_gfplayer_role: "La novia — aliada",
+    lore_gfplayer_bio:
+      "Copiloto de RGPlayer antes de la caida de Halcyon, separada de el en la evacuacion y dada por perdida durante semanas. Reaparecio pilotando sola, sin mas explicacion que una sonrisa y una nave tan terca como la de el. No se ha separado de su lado desde entonces.",
+    lore_bomber_name: "BOMBER",
+    lore_bomber_role: "Escolta rapida — aliados",
+    lore_bomber_bio:
+      "Clones de combate del viejo escuadron de RGPlayer, producidos en serie por los pocos talleres libres que quedan. Vuelan rapido, disparan fuerte y se gastan sin pensarlo dos veces: cada uno sabe que es prescindible, y por eso ninguno duda.",
+    lore_cruiser_name: "CRUISER",
+    lore_cruiser_role: "Escolta pesada — aliados",
+    lore_cruiser_bio:
+      "Restos de la milicia colonial, tripulando cascos blindados demasiado lentos para huir y demasiado tercos para rendirse. Donde el Enjambre ve un objetivo facil, la tripulacion del Cruiser ve una linea que no van a cruzar.",
+    lore_mothership_name: "GENERAL (NODRIZA)",
+    lore_mothership_role: "El Enjambre — antagonista",
+    lore_mothership_bio:
+      "El General no tiene rostro conocido: solo la nodriza que lo lleva, y el enjambre de cazas que vomita sobre cada colonia que decide que ya no merece existir. Puso precio a la cabeza de RGPlayer el dia que una de sus nodrizas cayo en Halcyon.",
+    lore_serpent_name: "GRAN SIERPE",
+    lore_serpent_role: "Titan errante — amenaza",
+    lore_serpent_bio:
+      "No sirve al General ni a nadie. Es mas vieja que el Enjambre, mas vieja que las colonias: una maquina-bestia que dormia en los cinturones de asteroides mucho antes de que ninguna de las dos partes de esta guerra aprendiera a volar. Ataca a quien entra en su territorio, sin distincion.",
+    loreStory:
+      "Halcyon cayo en una sola noche. El General envio una nodriza a silenciarla y RGPlayer, entonces solo un piloto mas del convoy, hizo lo que nadie esperaba: la derribo. Sobrevivio de milagro, perdio de vista a su copiloto en la evacuacion, y desde entonces vuela solo por lo que queda de la Franja Este, con un precio sobre la cabeza que no ha dejado de subir.\n\nEse precio trajo a Bounty. Contrato tras contrato, la caza se ha vuelto personal para los dos: uno defendiendo un territorio que ya no existe en ningun mapa, el otro persiguiendo una reputacion que empieza a pesarle mas que el dinero.\n\nNo esta solo. Medical no pregunta credenciales antes de curar, y ha aprendido a reconocer la nave de RGPlayer entre las balizas que responde. Los clones Bomber y los cascos Cruiser son lo que queda de una resistencia sin bandera, respondiendo desde asteroides y rutas muertas cuando alguien todavia transmite pidiendo ayuda.\n\nY entonces, sin explicacion ni aviso, GFPlayer volvio a aparecer en el radar. Viva. Volando. Sin dejarse alcanzar por nadie, ni por el Enjambre ni por las preguntas.\n\nMas alla de todo eso, indiferente a ambos bandos, la Gran Sierpe sigue enroscada en las rocas mas viejas de la Franja: un peligro que ninguno de los dos ejercitos ha conseguido reclamar ni derrotar. A veces la guerra del General es la menor de las dos amenazas.",
   },
   en: {
     title: "HeyRglite",
@@ -273,6 +310,43 @@ export const TEXTS = {
     rarity_legendary: "Legendary",
     maxStacksLabel: "Max level",
     requiresLabel: "Requires",
+
+    codexTabAbilities: "ABILITIES",
+    codexTabLore: "LORE",
+    lore_rgplayer_name: "RGPLAYER",
+    lore_rgplayer_role: "The pilot — protagonist",
+    lore_rgplayer_bio:
+      "The last free pilot of the Eastern Fringe convoy since Halcyon fell. He doesn't fly for glory: he flies because every colony the Swarm reaches goes quiet. His ship is old, stubborn, and alive out of sheer miracle and spite.",
+    lore_medical_name: "MEDICAL",
+    lore_medical_role: "The medic — ally",
+    lore_medical_bio:
+      "Once flew a hospital cruiser requisitioned by the Swarm. She's been a deserter ever since, running the asteroid lanes in an emergency shuttle, answering any beacon she picks up, friend or not. She's never once asked whose side someone was on before saving them.",
+    lore_bounty_name: "BOUNTY",
+    lore_bounty_role: "The hunter — rival",
+    lore_bounty_bio:
+      "An unnamed mercenary, hired directly by the General after RGPlayer's escape from Halcyon. Paid for the capture, not the kill — but three failed contracts in, the difference is starting not to matter to them any more.",
+    lore_gfplayer_name: "GFPLAYER",
+    lore_gfplayer_role: "The girlfriend — ally",
+    lore_gfplayer_bio:
+      "RGPlayer's co-pilot before Halcyon fell, separated from him in the evacuation and given up for lost for weeks. She reappeared flying solo, with no explanation beyond a smile and a ship as stubborn as his own. She hasn't left his side since.",
+    lore_bomber_name: "BOMBER",
+    lore_bomber_role: "Fast escort — allies",
+    lore_bomber_bio:
+      "Combat clones of RGPlayer's old squadron, mass-produced by whatever free workshops are still standing. They fly fast, hit hard, and burn out without a second thought — every one of them knows it's expendable, which is exactly why none of them hesitate.",
+    lore_cruiser_name: "CRUISER",
+    lore_cruiser_role: "Heavy escort — allies",
+    lore_cruiser_bio:
+      "What's left of the colonial militia, crewing hulls too slow to run and too stubborn to surrender. Where the Swarm sees an easy target, the Cruiser's crew sees a line they're not going to cross.",
+    lore_mothership_name: "THE GENERAL (MOTHERSHIP)",
+    lore_mothership_role: "The Swarm — antagonist",
+    lore_mothership_bio:
+      "The General has no known face — only the mothership that carries him, and the swarm of fighters it spills over every colony he decides no longer deserves to exist. He put a price on RGPlayer's head the day one of his motherships fell over Halcyon.",
+    lore_serpent_name: "GREAT SERPENT",
+    lore_serpent_role: "Wandering titan — threat",
+    lore_serpent_bio:
+      "It serves no one, not the General, not anyone. Older than the Swarm, older than the colonies — a machine-beast that slept in the asteroid belts long before either side of this war learned to fly. It strikes anyone who enters its territory, without distinction.",
+    loreStory:
+      "Halcyon fell in a single night. The General sent a mothership to silence it, and RGPlayer — back then just another pilot in the convoy — did what no one expected: he brought it down. He survived by pure miracle, lost sight of his co-pilot in the evacuation, and has flown alone ever since through whatever's left of the Eastern Fringe, a bounty on his head that hasn't stopped climbing.\n\nThat bounty is what brought Bounty. Contract after contract, the hunt has turned personal for both of them: one defending a territory that no longer exists on any map, the other chasing a reputation that's starting to weigh more than the money.\n\nHe isn't alone. Medical never asks for credentials before she patches someone up, and she's learned to recognise RGPlayer's ship among the beacons she answers. The Bomber clones and the Cruiser hulls are what's left of a resistance with no flag, answering from asteroids and dead lanes whenever someone out there is still transmitting for help.\n\nAnd then, with no warning and no explanation, GFPlayer showed up on the scope again. Alive. Flying. Uncatchable — by the Swarm, or by the questions.\n\nBeyond all of it, indifferent to both sides, the Great Serpent still coils around the oldest rocks in the Fringe — a danger neither army has ever managed to claim or defeat. Sometimes the General's war is the lesser of the two threats out here.",
   },
 };
 
