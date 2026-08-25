@@ -342,9 +342,6 @@ function enterMenu() {
         });
       },
       onShipColor: () => openPanel(buildShipColorScreen),
-      // Drops the four coloured comms-test orbs (bombers, cruiser, emergency call, medical)
-      // spread across the opening room, so each can be flown to and touched on its own.
-      onTestCommsBalls: () => startRun({ testCommsBalls: true }),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),

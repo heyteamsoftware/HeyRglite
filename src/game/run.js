@@ -1093,10 +1093,11 @@ function stockShop(run, room) {
   // The very first shop a run ever sees (floor 1's, the only one that floor has) is many
   // players' introduction to gold actually mattering — one priced entirely out of reach on
   // sight, before they've had a chance to earn any, reads as broken rather than a real choice.
+  // Every item is capped to whatever gold the player actually has, not just the cheapest one,
+  // so any of the three is a real option here — not just whichever happened to roll cheap.
   // Every later shop is left alone: by then gold has had rooms to accumulate.
-  if (room.floor.index === 1 && slots.every((item) => item.cost > run.gold)) {
-    const cheapest = slots.reduce((a, b) => (b.cost < a.cost ? b : a));
-    cheapest.cost = Math.min(cheapest.cost, run.gold);
+  if (room.floor.index === 1) {
+    for (const item of slots) item.cost = Math.min(item.cost, run.gold);
   }
 }
 
