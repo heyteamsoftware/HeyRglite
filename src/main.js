@@ -545,11 +545,17 @@ const SILENT_REPLY_DELAY = 1400;
  */
 function triggerCommunication(portrait, lineTextKey, clip, reply) {
   if (!run) return;
+  // Captured once, up front: the clip's `onended` (or the silent-reply timer) fires whenever
+  // the audio/timer actually resolves, which can land well after the player has quit this run
+  // and started a new one. Without pinning down which run asked for this exchange, `respond()`
+  // would fire against whatever `run` now points to — a brand new run getting a leftover
+  // player reply card the instant it starts, from a conversation it was never part of.
+  const askedBy = run;
   triggerCharacterAnnounce(portrait, t(/** @type {any} */ (lineTextKey)), run.time);
   const [replyClip, replyTextKey] =
     reply ?? PLAYER_REPLIES[Math.floor(Math.random() * PLAYER_REPLIES.length)];
   const respond = () => {
-    if (!run) return;
+    if (!run || run !== askedBy) return;
     triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (replyTextKey)), run.time);
     playSequencedVoice(replyClip);
   };
@@ -657,6 +663,9 @@ function startRun(options = {}) {
   voiceSilenced = false;
   voiceQueue.length = 0;
   bomberIntroShown = false;
+  // Belt and braces on top of triggerCommunication()'s own run-pinning: nothing from the last
+  // run's conversation should still be on screen the instant this one's first frame renders.
+  charAnnouncePortrait = "";
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
@@ -680,14 +689,17 @@ function startRun(options = {}) {
     // so the line doesn't crash in the instant the narrator's own line ends — it still queues
     // behind a longer narrator line if that hasn't finished by then.
     const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
-    setTimeout(
-      () =>
-        triggerCommunication("bounty", "bountyIncoming", bountyClip, [
-          "audio/vo/playervsbounty_youagain.mp3",
-          "playerVsBountyAgain",
-        ]),
-      5000,
-    );
+    // Pinned the same way triggerCommunication() itself pins the run its own reply chains off
+    // — this timer can fire well after the player has quit and started a new run, and without
+    // the check it would open a "bounty" conversation the new run never actually had.
+    const encounteredIn = run;
+    setTimeout(() => {
+      if (run !== encounteredIn) return;
+      triggerCommunication("bounty", "bountyIncoming", bountyClip, [
+        "audio/vo/playervsbounty_youagain.mp3",
+        "playerVsBountyAgain",
+      ]);
+    }, 5000);
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
