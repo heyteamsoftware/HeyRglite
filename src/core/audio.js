@@ -957,8 +957,8 @@ export function updateMusic(dt, floorIndex, bossFight, random) {
  */
 const voiceClips = new Map();
 
-/** Every voice clip's default level, before any per-call override. */
-const VOICE_VOLUME = 0.85;
+/** Every voice clip's default level, before any per-call override. Was 0.85 — dropped 20%. */
+const VOICE_VOLUME = 0.68;
 /** The boss's own spoken lines (battle chatter and its death cry) — 15% quieter than every
  *  other voice clip, including the announcer's own "BOSS FIGHT" intro line. */
 export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
