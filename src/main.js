@@ -28,7 +28,6 @@ import {
   enterTutorial,
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
-import { FLOORS } from "./data/floors.js";
 import { abilityLevelName } from "./game/abilities.js";
 import {
   renderScene,
@@ -93,7 +92,6 @@ import {
   showBuiltScreen,
   showResumePrompt,
   showInfinityIntroScreen,
-  showCommsTestScreen,
 } from "./ui/screens.js";
 import {
   buildClassScreen,
@@ -276,12 +274,13 @@ function enterMenu() {
   // main_menu.mp3 belongs to the menu alone — coming back here (death, quitting mid-run)
   // always returns to it, whatever the last room happened to be playing.
   applyTrack(MUSIC.mainMenuTrack);
-  // The "PROBAR PANTALLAS" screen stays pulled from the menu, by the same original request —
-  // `buildTestScreen()` is left in place rather than deleted, since it still works fine and
-  // costs nothing sitting unused. `onTestScreens` is simply omitted below —
-  // showMenuScreen()'s own `if (actions.onTestScreens)` check is what keeps that button off
-  // the menu. The floor/boss jump right below it, though, is back: every boss has to be
-  // reachable directly to test its own pre-fight transmission card.
+  // Every test-menu button — "PROBAR PANTALLAS", the floor/boss jump, the medic-ship and
+  // comms-test shortcuts — is pulled from the menu, by request. Their own screens/handlers
+  // (buildTestScreen(), showCommsTestScreen(), the floorPicker() UI) are left in place rather
+  // than deleted, since they still work fine and cost nothing sitting unused; this is only
+  // about what the menu itself offers. `onTestScreens` and the `testTools` argument are
+  // simply omitted below — showMenuScreen()'s own `if (actions.onTestScreens)` / `if
+  // (testTools)` checks are what keep those buttons off the menu.
 
   showMenuScreen(
     {
@@ -343,20 +342,6 @@ function enterMenu() {
         });
       },
       onShipColor: () => openPanel(buildShipColorScreen),
-      // Temporary: a direct one-tap test for the medic ship, so it doesn't have to be played
-      // up to via the real asteroid-drop roll for every check — same idea the old
-      // onTestGirlfriend/onTestChainer/onTestSnake buttons served while those were in tuning.
-      onTestMedic: () => startRun({ testMedic: true }),
-      // The floating-ball screen for previewing every character's own communication exchange.
-      onTestComms: () => {
-        showCommsTestScreen({
-          onBack: enterMenu,
-          onPick: (id) => {
-            if (id === "medical") startRun({ testMedic: true });
-            else startRun({ testCommsKind: /** @type {any} */ (id) });
-          },
-        });
-      },
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
@@ -372,22 +357,6 @@ function enterMenu() {
       // Opens Google's own leaderboard overlay — no in-app screen to build or maintain. A
       // silent no-op on a device with no Play Games account, or in a browser during dev.
       onLeaderboard: () => showLeaderboard(),
-    },
-    // The floor/boss jump, back on the menu — every boss (including floor 2's swarm, the
-    // General's own mothership) needs to be reachable directly to check its new pre-fight
-    // transmission card without playing all the way up to it first.
-    {
-      floorCount: FLOORS.length,
-      selectedFloor: testFloor,
-      bossMode: testBossMode,
-      onSelectFloor: (floor) => {
-        testFloor = floor;
-        enterMenu();
-      },
-      onToggleBoss: () => {
-        testBossMode = !testBossMode;
-        enterMenu();
-      },
     },
   );
 }

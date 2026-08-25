@@ -86,7 +86,7 @@ import { CRUISER_DEPART_DURATION } from "../game/cruiser.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { rhythm, currentBpm } from "../core/rhythm.js";
 import { drawHitRipples, smoke, burst, gridDisplacement, gridWell } from "./effects.js";
-import { drawPortrait } from "./portraits.js";
+import { drawPortraitSquare } from "./portraits.js";
 import {
   square,
   circle,
@@ -580,17 +580,15 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
     ctx.stroke();
   }
 
-  // The portrait, in its own smaller bracket-cornered box on the panel's left.
-  const portraitCx = x + 44;
+  // The portrait: a square, framed photo standing taller than the card itself — deliberately
+  // overflowing the panel's own top/bottom edge rather than sitting inset inside it, so it
+  // reads as something laid over the dialogue box, not an icon boxed into it.
+  const portraitSize = CHAR_CARD_HEIGHT + 28;
+  const portraitCx = x + 12 + portraitSize / 2;
   const portraitCy = y + CHAR_CARD_HEIGHT / 2;
-  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-  ctx.beginPath();
-  ctx.roundRect(portraitCx - 27, portraitCy - 27, 54, 54, 4);
-  ctx.fill();
   ctx.save();
   ctx.translate(portraitCx, portraitCy);
-  ctx.scale(0.85, 0.85);
-  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawPortrait(ctx, portrait));
+  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawPortraitSquare(ctx, portrait, portraitSize));
   ctx.restore();
 
   // The line itself, wrapped to the space left of the portrait.
@@ -598,7 +596,7 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   ctx.font = fontString("700", 15);
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const textX = portraitCx + 44;
+  const textX = portraitCx + portraitSize / 2 + 18;
   const maxWidth = x + cardWidth - 14 - textX;
   wrapText(ctx, message, textX, y + CHAR_CARD_HEIGHT / 2, maxWidth, 17);
 

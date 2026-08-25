@@ -54,6 +54,46 @@ export function preloadPortraits() {
 }
 
 /**
+ * The announcer card's own portrait style: a plain square crop with a bright frame around it,
+ * rather than drawPortrait()'s round bust icon — bigger, and meant to stand taller than the
+ * card's own text box so it reads as a framed photo the dialogue panel sits behind, not an
+ * icon inset into it. Falls back to the procedural bust (scaled to fill the same square) for
+ * any kind without a real image yet.
+ * @param {CanvasRenderingContext2D} ctx @param {PortraitKind|string} kind @param {number} size
+ */
+export function drawPortraitSquare(ctx, kind, size) {
+  const half = size / 2;
+  if (IMAGE_KINDS.has(kind)) {
+    const img = getPortraitImage(kind);
+    if (img.complete && img.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-half, -half, size, size);
+      ctx.clip();
+      ctx.drawImage(img, -half, -half, size, size);
+      ctx.restore();
+      ctx.strokeStyle = "#5dffbe";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-half, -half, size, size);
+      return;
+    }
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-half, -half, size, size);
+  ctx.clip();
+  // The procedural bust is drawn at its own native ~48-unit scale, centred the same way —
+  // scaling the whole square up to match keeps it filling the frame instead of floating
+  // small in the middle of it.
+  ctx.scale(size / 48, size / 48);
+  drawPortrait(ctx, kind);
+  ctx.restore();
+  ctx.strokeStyle = "#5dffbe";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-half, -half, size, size);
+}
+
+/**
  * For the DOM screens (the Codex's Lore tab, the comms test balls) that draw a portrait once
  * into a static `<canvas>` rather than every frame like the in-run announcer card does:
  * drawPortrait() falls back to the procedural bust on the very first call if the image asset
