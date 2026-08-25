@@ -11,7 +11,8 @@ export const LANGUAGES = [
 
 export const TEXTS = {
   es: {
-    title: "HALCYON: THE LAST BATTLE",
+    title: "HALCYON",
+    titleTagline: "THE LAST BATTLE",
     chooseLanguage: "Elige idioma",
     play: "ARCADE",
     shipColor: "COLOR",
@@ -243,7 +244,8 @@ export const TEXTS = {
     testComms: "TEST: COMUNICACIONES",
   },
   en: {
-    title: "HALCYON: THE LAST BATTLE",
+    title: "HALCYON",
+    titleTagline: "THE LAST BATTLE",
     chooseLanguage: "Choose language",
     play: "ARCADE",
     shipColor: "COLOR",

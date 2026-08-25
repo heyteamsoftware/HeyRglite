@@ -111,6 +111,17 @@ body {
   text-shadow: 0 0 24px rgba(77, 226, 255, 0.45);
 }
 
+.screen p.menu-tagline {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  line-height: 1;
+  color: var(--ally);
+  opacity: 0.7;
+  white-space: nowrap;
+  margin-top: -0.9rem;
+}
+
 .screen p.menu-subtitle {
   /* The game font has no CJK glyphs, so this deliberately falls through to the platform's
      own Japanese font instead of trying to force the stylised Latin face onto it. */
@@ -122,7 +133,7 @@ body {
   color: var(--ally);
   opacity: 0.75;
   text-shadow: 0 0 16px rgba(77, 226, 255, 0.35);
-  margin-top: -1rem;
+  margin-top: -0.3rem;
 }
 
 .screen p {

@@ -165,6 +165,10 @@ export function showMenuScreen(progress, actions, testTools) {
   const title = document.createElement("h1");
   title.textContent = t("title");
 
+  const tagline = document.createElement("p");
+  tagline.className = "menu-tagline";
+  tagline.textContent = t("titleTagline");
+
   // A small kanji/katakana subtitle under the wordmark — "the last battle" and the colony's
   // own name (Halcyon, transliterated) — purely decorative flavour text, not a translation
   // the language system needs to know about.
@@ -177,7 +181,7 @@ export function showMenuScreen(progress, actions, testTools) {
     document.createTextNode("ハルシオン"),
   );
 
-  screen.append(title, subtitle, shipHero(actions.onShipColor), statsStrip(progress));
+  screen.append(title, tagline, subtitle, shipHero(actions.onShipColor), statsStrip(progress));
 
   // The one filled button on the whole screen, in the hull's own colour: everything else here
   // is an outline, so what to tap to actually play reads before a single word is.
