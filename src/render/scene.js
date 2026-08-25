@@ -520,8 +520,9 @@ const CHAR_CARD_IN = 0.35;
 const CHAR_CARD_HOLD = 2.3;
 const CHAR_CARD_OUT = 0.4;
 const CHAR_CARD_TOTAL = CHAR_CARD_IN + CHAR_CARD_HOLD + CHAR_CARD_OUT;
-const CHAR_CARD_WIDTH = 320;
 const CHAR_CARD_HEIGHT = 78;
+/** Side margin the full-width card leaves on each edge. */
+const CHAR_CARD_MARGIN = 18;
 
 /**
  * The visual-novel-style announcer card: a portrait and a line of dialogue in the same
@@ -545,10 +546,10 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   // Eased rather than linear, so the slide has a bit of a settle to it instead of stopping dead.
   const eased = 1 - (1 - t) * (1 - t);
 
-  const margin = 18;
-  const baseX = margin;
+  const cardWidth = viewport.width - CHAR_CARD_MARGIN * 2;
+  const baseX = CHAR_CARD_MARGIN;
   const y = viewport.height - 128;
-  const x = baseX - CHAR_CARD_WIDTH * (1 - eased);
+  const x = baseX - cardWidth * (1 - eased);
 
   ctx.save();
   ctx.globalAlpha = eased;
@@ -557,7 +558,7 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   // reference mock uses rather than a plain rounded rect.
   ctx.fillStyle = "rgba(6, 20, 18, 0.92)";
   ctx.beginPath();
-  ctx.roundRect(x, y, CHAR_CARD_WIDTH, CHAR_CARD_HEIGHT, 6);
+  ctx.roundRect(x, y, cardWidth, CHAR_CARD_HEIGHT, 6);
   ctx.fill();
   ctx.strokeStyle = "rgba(93, 255, 190, 0.35)";
   ctx.lineWidth = 1.5;
@@ -568,9 +569,9 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   ctx.lineWidth = 2.4;
   for (const [cx, cy, dx, dy] of [
     [x, y, 1, 1],
-    [x + CHAR_CARD_WIDTH, y, -1, 1],
+    [x + cardWidth, y, -1, 1],
     [x, y + CHAR_CARD_HEIGHT, 1, -1],
-    [x + CHAR_CARD_WIDTH, y + CHAR_CARD_HEIGHT, -1, -1],
+    [x + cardWidth, y + CHAR_CARD_HEIGHT, -1, -1],
   ]) {
     ctx.beginPath();
     ctx.moveTo(cx, cy + bracket * dy);
@@ -598,7 +599,7 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   const textX = portraitCx + 44;
-  const maxWidth = x + CHAR_CARD_WIDTH - 14 - textX;
+  const maxWidth = x + cardWidth - 14 - textX;
   wrapText(ctx, message, textX, y + CHAR_CARD_HEIGHT / 2, maxWidth, 17);
 
   ctx.restore();
