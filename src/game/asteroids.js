@@ -47,6 +47,10 @@ const ALLY_CALL_CHANCE = 0.05;
  *  three-ship sweep, so it needs to feel like a genuine rare find, not a common top-up. */
 const CRUISER_CALL_CHANCE = 0.012;
 
+/** Rarer than the ally squad's orb but commoner than the cruiser's — a full heal-over-time
+ *  visit is a real boon, but not one every asteroid field should be expected to hand out. */
+const MEDIC_CALL_CHANCE = 0.02;
+
 /** Silhouettes get real variety: each asteroid rolls its own corner count and jaggedness. */
 const SHAPE_SIDES_RANGE = [6, 11];
 
@@ -247,6 +251,8 @@ function destroyAsteroid(a, rng, dropsLoot = true) {
     // A rarer, independent roll for the cruiser — checked separately rather than as a tier
     // above the ally squad's own orb, so a single break can (rarely) offer both at once.
     if (rng.chance(CRUISER_CALL_CHANCE)) dropPickup("cruiserCall", a.x, a.y, 0, rng.next);
+    // Same independent-roll treatment for the medic ship's own orb.
+    if (rng.chance(MEDIC_CALL_CHANCE)) dropPickup("medicCall", a.x, a.y, 0, rng.next);
   }
 
   if (nextTier < TIER_RADIUS.length) {

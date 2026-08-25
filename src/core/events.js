@@ -78,6 +78,8 @@ export const EVENTS = {
   ALLY_CALL: "onAllyCall",
   /** The rare violet orb an asteroid can drop has been collected — calls in the cruiser. */
   CRUISER_CALL: "onCruiserCall",
+  /** The rare green orb an asteroid can drop has been collected — calls in the medic ship. */
+  MEDIC_CALL: "onMedicCall",
   /** The ally squad has flown in and stopped, about to speak and then bomb. */
   ALLY_SQUAD_ARRIVE: "onAllySquadArrive",
   /** The ally squad's bombing run — the moment to clear the screen. */

@@ -196,6 +196,7 @@ export function renderScene(run, alpha, hint) {
   if (run.bossVictoryPhase === "orbit") drawBossOrbit(ctx, run);
   if (run.bountyDragActive) drawBountyChain(ctx, run);
   if (run.girlfriend.active) drawGirlfriend(ctx, run.girlfriend, run.time);
+  if (run.medicShip.active) drawMedicShip(ctx, run.medicShip, run.player, run.time);
   drawPlayer(ctx, run, alpha, run.time);
   // An orb jump's cruise leg holds `run.transition` at 0 for however long the player takes to
   // choose — it is still very much mid-jump, just not counting down. `inWarp` is the general
@@ -1341,6 +1342,20 @@ function drawPickups(ctx, alpha, time) {
       continue;
     }
 
+    if (p.kind === "medicCall") {
+      // Its own green, distinct from the plain heal cross's paler shade — this one calls in
+      // a whole ship, not a handful of HP.
+      const pulse = 0.85 + 0.15 * Math.sin(time * 3);
+      ring(ctx, x, y + bob, 13 * pulse, "rgba(70, 230, 140, 0.35)", 2);
+      withGlow(ctx, "rgba(70, 230, 140, 0.85)", 18, () => {
+        circle(ctx, x, y + bob, 8 * pulse, "#2fdc7f");
+      });
+      ctx.fillStyle = "#eafff2";
+      ctx.fillRect(x - 4, y + bob - 1.4, 8, 2.8);
+      ctx.fillRect(x - 1.4, y + bob - 4, 2.8, 8);
+      continue;
+    }
+
     if (p.kind === "cruiserCall") {
       // Its own hue too, and bigger than the ally-squad orb — this one calls in something a
       // whole size class larger, and it should look like it before it is even collected.
@@ -2101,6 +2116,65 @@ function drawGirlfriend(ctx, g, time) {
     const angle = time * 3 + g.x * 0.01;
     burst(g.x + Math.cos(angle) * half * 1.6, g.y + Math.sin(angle) * half * 1.6, 1, "#ffd6f5");
   }
+}
+
+/**
+ * The medic ship: a small green cross-hulled ally, chained to the player while it's actually
+ * healing. Same zig-zag chain language as the bounty hunter's own (see drawBountyChain), just
+ * calmer — green, thinner, and never taut, since nothing here is pulling against anything.
+ * @param {CanvasRenderingContext2D} ctx @param {ReturnType<typeof import('../game/medicship.js').createMedicShip>} m
+ * @param {any} player @param {number} time
+ */
+function drawMedicShip(ctx, m, player, time) {
+  if (m.phase === "attached") {
+    const dx = player.x - m.x;
+    const dy = player.y - m.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const links = Math.max(3, Math.round(dist / 22));
+    ctx.save();
+    ctx.strokeStyle = "rgba(70, 230, 140, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    for (let i = 1; i < links; i++) {
+      const t = i / links;
+      const px = m.x + dx * t;
+      const py = m.y + dy * t;
+      const side = i % 2 === 0 ? 1 : -1;
+      const wobble = Math.sin(time * 5 + i) * 2.5 * side;
+      const nx = -dy / dist;
+      const ny = dx / dist;
+      ctx.lineTo(px + nx * wobble, py + ny * wobble);
+    }
+    ctx.lineTo(player.x, player.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // A slow drip of green sparks off the chain — reads as "actively healing" at a glance.
+    if (Math.random() < 0.3) {
+      const t = Math.random();
+      burst(m.x + dx * t, m.y + dy * t, 1, "#5dffa0", { speed: 20, size: 1.6, life: 0.4 });
+    }
+  }
+
+  ctx.save();
+  ctx.translate(m.x, m.y);
+  ctx.rotate(m.facing + Math.PI / 2);
+  withGlow(ctx, "rgba(70, 230, 140, 0.7)", 14, () => {
+    // A rounded hull with the same plus-sign cross the heal pickup uses, so the ship reads as
+    // "the thing that heals you" on sight, before the chain even makes it obvious.
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 12, 0, 0, TAU);
+    ctx.fillStyle = "#1f9c56";
+    ctx.fill();
+    ctx.strokeStyle = "#bdffd8";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  });
+  ctx.fillStyle = "#eafff2";
+  ctx.fillRect(-5.5, -1.6, 11, 3.2);
+  ctx.fillRect(-1.6, -5.5, 3.2, 11);
+  ctx.restore();
 }
 
 function drawAllySquad(ctx, squad, time) {

@@ -41,6 +41,7 @@ import { updateAsteroids, resetAsteroids, asteroids } from "./asteroids.js";
 import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from "./cruiser.js";
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
+import { createMedicShip, triggerMedicShip, updateMedicShip } from "./medicship.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arena, arenaCenter, confine } from "./arena.js";
@@ -184,6 +185,8 @@ export function createRun(
     /** "Tu Novia Se Une A La Batalla": an indestructible ally ship, off until that unique
      * ability is picked — see girlfriend.js. */
     girlfriend: createGirlfriend(),
+    /** The rare green orb an asteroid can drop calls this in — see medicship.js. */
+    medicShip: createMedicShip(),
     weapon: {
       cooldown: 0,
       /** Queued repeat volleys from Burst and Echo. */
@@ -510,6 +513,7 @@ export function createRun(
   });
   on(EVENTS.ALLY_CALL, () => triggerAllySquad(run));
   on(EVENTS.CRUISER_CALL, () => triggerCruiserSupport(run));
+  on(EVENTS.MEDIC_CALL, () => triggerMedicShip(run));
 
   // The three chaotic abilities that trigger off a kill, all in one listener rather than
   // three: each checks its own flag first, so owning none of them costs nothing here.
@@ -1522,6 +1526,7 @@ function updateBountyEncounter(run, dt) {
   setReinforcementsPending(false);
   updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
   updateGirlfriend(run, dt);
+  updateMedicShip(run, dt);
   updateBountyChain(run, dt);
   resolveBodyCollisions(run);
   updateMissiles(run, dt);
@@ -1643,6 +1648,7 @@ export function updateRun(run, dt) {
   );
   updateEnemies(run.player, dt, run.girlfriend.active ? run.girlfriend : null);
   updateGirlfriend(run, dt);
+  updateMedicShip(run, dt);
   updateMissiles(run, dt);
   updateAsteroids(run.rng, dt, run.room?.boss ?? null);
   updateCruiser(run, dt);
