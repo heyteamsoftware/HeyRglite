@@ -768,6 +768,10 @@ function startWave(room, run, rng) {
     // cap below) and, on top of that, no chainer at all. Latching the very first fight is not
     // the introduction this room is meant to be.
     const isOpeningRoom = floor.index === 1 && room.roomIndex === 0;
+    // Planta 1 only: the snake's own guaranteed room never also rolls a chainer — one
+    // segmented-body hazard is plenty for a player still this early, and the two behaviors
+    // fighting each other for the same doors made the room read as chaotic rather than tense.
+    const isFloor1SnakeRoom = floor.index === 1 && room.roomIndex === run.snakeRoomIndex;
     // A room this size can end up with sentries watching every wall at once — capped so a
     // couple of them stay a real, trackable threat instead of turning into a crossfire.
     if (enemyId === "sentry" && countSentries(room) >= MAX_SENTRIES_PER_ROOM) {
@@ -777,7 +781,12 @@ function startWave(room, run, rng) {
     // A real per-floor budget, not a per-room one — see CHAINER_FLOOR_LIMIT's own doc. Every
     // pick that actually sticks debits it immediately, so a kill-and-requeue in the same room
     // can't spend more than the floor was ever meant to hand out.
-    if (enemyId === "chainer" && (isOpeningRoom || run.chainerFloorSpawns >= (CHAINER_FLOOR_LIMIT[floor.index - 1] ?? 2))) {
+    if (
+      enemyId === "chainer" &&
+      (isOpeningRoom ||
+        isFloor1SnakeRoom ||
+        run.chainerFloorSpawns >= (CHAINER_FLOOR_LIMIT[floor.index - 1] ?? 2))
+    ) {
       for (let retry = 0; retry < 6 && enemyId === "chainer"; retry++) enemyId = pickWaveEnemy(floor, rng);
       if (enemyId === "chainer") enemyId = floor.enemies.find((id) => id !== "chainer") ?? enemyId;
     } else if (enemyId === "chainer") {

@@ -585,8 +585,11 @@ function startRun(options = {}) {
     pauseTrack();
     // Not forced: the bounty hunter is a character, and the rule stands even here — the
     // narrator always goes first. If a room's own announcer line is still playing, this
-    // queues behind it instead of cutting it off.
-    playDuckedVoice(BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)]);
+    // queues behind it instead of cutting it off. A flat 5s real-time delay is layered on top
+    // so the line doesn't crash in the instant the narrator's own line ends — it still queues
+    // behind a longer narrator line if that hasn't finished by then.
+    const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
+    setTimeout(() => playDuckedVoice(bountyClip), 5000);
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
