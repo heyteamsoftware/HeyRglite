@@ -137,7 +137,7 @@ body {
   min-height: 3rem;
   padding: 0.85rem 1.75rem;
   font: inherit;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   color: var(--text);
@@ -234,7 +234,7 @@ body {
 .btn-play {
   min-width: 16rem;
   min-height: 3.4rem;
-  font-size: 1.2rem;
+  font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: 0.14em;
 }
