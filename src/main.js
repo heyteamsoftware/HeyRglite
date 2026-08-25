@@ -200,7 +200,15 @@ async function boot() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       release();
-      if (mode === "playing") enterPause();
+      // `!choiceScreenOpen` matters for the same reason bindBackButton()'s own isInRun check
+      // needs it — the orb jump's mid-flight choice deliberately leaves `mode` at `"playing"`
+      // (see presentChoice()) so the cruise keeps simulating underneath it. Without this,
+      // backgrounding would pause right over that live choice screen, wiping its buttons off
+      // the DOM; resuming would find `choiceScreenOpen` still true and nothing left on screen
+      // to make the choice with, stranding the run. rAF already stops firing while hidden, so
+      // skipping the pause here costs nothing — the screen just sits there, untouched, same as
+      // it would for an ordinary pedestal choice.
+      if (mode === "playing" && !choiceScreenOpen) enterPause();
       flushSave();
       suspendAudio();
     } else {
