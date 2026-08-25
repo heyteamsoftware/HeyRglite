@@ -314,13 +314,18 @@ export function createRoom(
   // An elite room no longer piles on an extra wave on top of its bigger ones — the tripled
   // per-wave headcount below is already the entire point of the difficulty spike. A mothership
   // swarm room skips the wave pool entirely — a minefield room keeps the normal wave pool, the
-  // mines are just laid over it.
+  // mines are just laid over it. An asteroid field keeps a real wave pool too, just a lighter
+  // one — the rocks are the room's main hazard, not the only thing in it, and clearing still
+  // runs off the timer (see the asteroidField exclusion at the "remaining === 0" check below)
+  // rather than off this count.
   const waveCount =
-    type === "boss" || mothershipSwarm || asteroidField
+    type === "boss" || mothershipSwarm
       ? 0
       : survival
         ? SURVIVAL_WAVE_COUNT
-        : rng.int(floor.waves[0], floor.waves[1]);
+        : asteroidField
+          ? Math.max(1, Math.round(rng.int(floor.waves[0], floor.waves[1]) * 0.5))
+          : rng.int(floor.waves[0], floor.waves[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;

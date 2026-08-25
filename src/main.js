@@ -17,6 +17,7 @@ import { updateArena, confine, arenaCenter } from "./game/arena.js";
 import { dropPickup } from "./game/pickups.js";
 import { activateGirlfriend } from "./game/girlfriend.js";
 import { triggerCruiserSupport } from "./game/cruiser.js";
+import { triggerAllySquad } from "./game/allies.js";
 import {
   createRun,
   updateRun,
@@ -469,10 +470,11 @@ function announceRoom(room, time) {
   // the vast majority of real cases.
   const isRescue = room.rescue;
   playSequencedVoice(clip, () => {
-    // The cruiser's own distress call, chained right after the room's own intro line rather
-    // than played over it — "protege al crucero" first, then the crucero's own "we need
-    // help", not both talking at once.
-    if (isRescue) playSequencedVoice("audio/vo/cruiser_help.mp3");
+    // The distress call itself, chained right after the room's own intro line rather than
+    // played over it — "protege al crucero" first, then the call for help, not both at once.
+    // Routed through the same communication card every other ally uses, bomber portrait and
+    // all, rather than a bare voice line with nothing on screen.
+    if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
   });
 }
 
@@ -504,9 +506,6 @@ function triggerAnnounceText(label, time) {
 let charAnnouncePortrait = "";
 let charAnnounceText = "";
 let charAnnounceStart = 0;
-/** Whether the bomber-role companion's own one-time introduction has already played this run —
- *  see the COMPANION_ARRIVE listener in startRun() for why this needs its own guard. */
-let bomberIntroShown = false;
 
 /**
  * Puts up the visual-novel-style announcer card: a portrait sliding in with a line of
@@ -538,18 +537,21 @@ const SILENT_REPLY_DELAY = 1400;
  * voice line right after. Mirrors the narrator-then-character ordering rule everywhere else in
  * this file: whoever arrives always speaks first, the player always answers second.
  * @param {string} portrait @param {string} lineTextKey @param {string} clip empty for a
- *   character with no arrival voice clip yet (bomber, cruiser) — the reply still follows, just
- *   after a flat delay instead of the clip's own `onended`.
+ *   character with no arrival voice clip of its own — the reply still follows, just after a
+ *   flat delay instead of the clip's own `onended`.
  * @param {[string,string]} [reply] a specific [clip, textKey] pair — bounty and the girlfriend
  *   each get one of their own rather than drawing from the generic pool above.
+ * @param {number} [replyDelayMs] a fixed real-time delay for the reply instead of chaining off
+ *   the line clip's own end — the bounty hunter's own encounter uses this so the reply lands
+ *   at a set 7s from the encounter, not whenever that particular line happens to finish.
  */
-function triggerCommunication(portrait, lineTextKey, clip, reply) {
+function triggerCommunication(portrait, lineTextKey, clip, reply, replyDelayMs) {
   if (!run) return;
-  // Captured once, up front: the clip's `onended` (or the silent-reply timer) fires whenever
-  // the audio/timer actually resolves, which can land well after the player has quit this run
-  // and started a new one. Without pinning down which run asked for this exchange, `respond()`
-  // would fire against whatever `run` now points to — a brand new run getting a leftover
-  // player reply card the instant it starts, from a conversation it was never part of.
+  // Captured once, up front: the clip's `onended` (or a timer) fires whenever the audio/timer
+  // actually resolves, which can land well after the player has quit this run and started a
+  // new one. Without pinning down which run asked for this exchange, `respond()` would fire
+  // against whatever `run` now points to — a brand new run getting a leftover player reply
+  // card the instant it starts, from a conversation it was never part of.
   const askedBy = run;
   triggerCharacterAnnounce(portrait, t(/** @type {any} */ (lineTextKey)), run.time);
   const [replyClip, replyTextKey] =
@@ -559,7 +561,8 @@ function triggerCommunication(portrait, lineTextKey, clip, reply) {
     triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (replyTextKey)), run.time);
     playSequencedVoice(replyClip);
   };
-  if (clip) playSequencedVoice(clip, respond);
+  if (replyDelayMs != null) setTimeout(respond, replyDelayMs);
+  else if (clip) playSequencedVoice(clip, respond);
   else setTimeout(respond, SILENT_REPLY_DELAY);
 }
 
@@ -630,6 +633,8 @@ function startRun(options = {}) {
   for (const [clip] of PLAYER_REPLIES) preloadVoice(clip);
   preloadVoice("audio/vo/playervsbounty_youagain.mp3");
   preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
+  preloadVoice("audio/vo/bombers_coming.mp3");
+  preloadVoice("audio/vo/battle_cruiser_coming.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -662,7 +667,6 @@ function startRun(options = {}) {
   // line from the *last* run have no business talking over this one.
   voiceSilenced = false;
   voiceQueue.length = 0;
-  bomberIntroShown = false;
   // Belt and braces on top of triggerCommunication()'s own run-pinning: nothing from the last
   // run's conversation should still be on screen the instant this one's first frame renders.
   charAnnouncePortrait = "";
@@ -695,10 +699,17 @@ function startRun(options = {}) {
     const encounteredIn = run;
     setTimeout(() => {
       if (run !== encounteredIn) return;
-      triggerCommunication("bounty", "bountyIncoming", bountyClip, [
-        "audio/vo/playervsbounty_youagain.mp3",
-        "playerVsBountyAgain",
-      ]);
+      // The reply is pinned to a flat 7s from the encounter (2s after this line itself
+      // starts), not chained off this particular clip's own length — some of the random
+      // bounty lines run long enough that waiting for them to finish pushed the reply out
+      // much further than intended.
+      triggerCommunication(
+        "bounty",
+        "bountyIncoming",
+        bountyClip,
+        ["audio/vo/playervsbounty_youagain.mp3", "playerVsBountyAgain"],
+        2000,
+      );
     }, 5000);
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
@@ -716,20 +727,20 @@ function startRun(options = {}) {
   // MEDIC_SHIP_ARRIVE's own doc) rather than the pickup, so the test-menu button gets the
   // same exchange too, not just a real asteroid drop.
   on(EVENTS.MEDIC_SHIP_ARRIVE, () => triggerCommunication("medical", "medicIncoming", "audio/vo/medical2.mp3"));
-  // The summoned cruiser squad has no arrival voice clip of its own yet — see
-  // triggerCommunication()'s own doc on what an empty clip does.
-  on(EVENTS.CRUISER_SQUAD_ARRIVE, () => triggerCommunication("cruiser", "cruiserIncoming", ""));
-  // The bomber-role companion has no arrival clip either, and — unlike every other ally here —
-  // COMPANION_ARRIVE fires on every single room a build still has companions in, not once per
-  // run. `bomberIntroShown` (reset in startRun()) is what keeps this a one-time introduction
-  // rather than a card popping up at the start of every room for the rest of the run.
-  on(EVENTS.COMPANION_ARRIVE, () => {
-    if (bomberIntroShown || !run) return;
-    if (run.summons.companions.some((c) => c.role === "bomber")) {
-      bomberIntroShown = true;
-      triggerCommunication("bomber", "bomberIncoming", "");
-    }
-  });
+  // The summoned cruiser squad — the violet orb's call-in, not the scripted rescue room's own
+  // ship. Reuses the existing "we need help" line that used to play unducked straight out of
+  // feedback.js's own CRUISER_CALL handler; it's routed through here instead now so it goes
+  // through the same narrator-first queue and gets the reply card too.
+  on(EVENTS.CRUISER_SQUAD_ARRIVE, () =>
+    triggerCommunication("cruiser", "cruiserIncoming", "audio/vo/battle_cruiser_coming.mp3"),
+  );
+  // The bomber squadron — the blue orb's three-ship sweep-and-bomb pass (see allies.js's own
+  // triggerAllySquad). Same deal as the cruiser above: "audio/vo/bombers_coming.mp3" used to
+  // play unducked out of feedback.js; moved here so it's ducked, queued behind the narrator,
+  // and gets the reply card.
+  on(EVENTS.ALLY_SQUAD_ARRIVE, () =>
+    triggerCommunication("bomber", "bomberIncoming", "audio/vo/bombers_coming.mp3"),
+  );
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();
@@ -778,7 +789,7 @@ function startRun(options = {}) {
       "playerVsBountyAgain",
     ]);
   } else if (testCommsKind === "bomber") {
-    triggerCommunication("bomber", "bomberIncoming", "");
+    triggerAllySquad(run);
   }
 
   save.stats.runs++;

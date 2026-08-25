@@ -313,17 +313,10 @@ export function attachFeedback(run) {
   });
 
   on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
-    // The squad's own line, the instant the pass actually launches — neither wing ever stops
-    // to be "arrived at" any more, so this fires on the call itself now, same as the strike
-    // wing's own line above.
-    playVoice("audio/vo/bombers_coming.mp3");
+    // The squad's own voice line has moved to main.js's own ALLY_SQUAD_ARRIVE handler, ducked
+    // and queued through the same narrator-first communication card every other ally uses —
+    // this unducked playVoice() call used to talk straight over whatever else was playing.
     sfx.jetPass();
-  });
-
-  on(EVENTS.CRUISER_CALL, () => {
-    // The call itself — the cruiser's own "we need help" (cruiser_help.mp3) still plays once
-    // it actually shows up, chained after this in the scripted rescue room's own announcer.
-    playVoice("audio/vo/battle_cruiser_coming.mp3");
   });
 
   on(EVENTS.COMET_INCOMING, () => {
