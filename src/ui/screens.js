@@ -89,11 +89,12 @@ export function showLanguageScreen(onPick) {
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
- *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void }} actions
+ *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void,
+ *   onTestMedic?: () => void }} actions
  *   dev builds only: onTestScreens is absent in a production build, and its button is left out
  *   entirely rather than shown disabled. Same deal for
- *   onTestGirlfriend/onTestBounty/onTestChainer/onTestSnake — temporary, only wired while
- *   those features are still being tuned.
+ *   onTestGirlfriend/onTestBounty/onTestChainer/onTestSnake/onTestMedic — temporary, only wired
+ *   while those features are still being tuned.
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
  *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} [testTools]
  *   optional floor/boss jump so every floor and boss can be reached directly instead of
@@ -185,6 +186,7 @@ export function showMenuScreen(progress, actions, testTools) {
   if (actions.onTestBounty) screen.append(button(t("testBountyDirect"), actions.onTestBounty));
   if (actions.onTestChainer) screen.append(button(t("testChainer"), actions.onTestChainer));
   if (actions.onTestSnake) screen.append(button(t("testSnake"), actions.onTestSnake));
+  if (actions.onTestMedic) screen.append(button(t("testMedic"), actions.onTestMedic));
 
   if (testTools) screen.append(floorPicker(testTools));
 

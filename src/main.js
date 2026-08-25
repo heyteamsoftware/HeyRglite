@@ -24,6 +24,7 @@ import {
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
 import { abilityLevelName } from "./game/abilities.js";
+import { triggerMedicShip } from "./game/medicship.js";
 import {
   renderScene,
   drawRoomAnnouncement,
@@ -334,6 +335,10 @@ function enterMenu() {
         });
       },
       onShipColor: () => openPanel(buildShipColorScreen),
+      // Temporary: a direct one-tap test for the medic ship, so it doesn't have to be played
+      // up to via the real asteroid-drop roll for every check — same idea the old
+      // onTestGirlfriend/onTestChainer/onTestSnake buttons served while those were in tuning.
+      onTestMedic: () => startRun({ testMedic: true }),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
@@ -506,7 +511,7 @@ function applySettings() {
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
- *   grantRandomAbilities?: number, infinity?: boolean }} [options]
+ *   grantRandomAbilities?: number, infinity?: boolean, testMedic?: boolean }} [options]
  */
 function startRun(options = {}) {
   const {
@@ -521,6 +526,9 @@ function startRun(options = {}) {
     // floor-five boss is not a test of the boss, it is a test of nothing. The test-menu boss
     // buttons pass this explicitly; the floor picker's own BOSS toggle gets it by default.
     grantRandomAbilities = startAtBoss ? 6 : 0,
+    // The medic-ship test button: calls it in the instant the run starts, rather than waiting
+    // on the real asteroid-drop roll.
+    testMedic = false,
   } = options;
 
   clearScreen();
@@ -535,6 +543,7 @@ function startRun(options = {}) {
   for (const clip of BOUNTY_INTRO_CLIPS) preloadVoice(clip);
   preloadVoice("audio/vo/bounty_hunter_death.mp3");
   preloadVoice("audio/vo/girlfriend_join.mp3");
+  preloadVoice("audio/vo/medical.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -554,6 +563,10 @@ function startRun(options = {}) {
   run.infinityMode = infinity;
   if (tutorial) enterTutorial(run);
   if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
+  if (testMedic) {
+    run.player.health = run.player.stats.maxHealth * 0.4;
+    triggerMedicShip(run);
+  }
   mode = "playing";
   lastBossPhase = 0;
   musicSilenceTimer = 0;
@@ -597,6 +610,10 @@ function startRun(options = {}) {
   // "Tu Novia Se Une A La Batalla": fires exactly once, the instant she actually drops in —
   // activateGirlfriend() itself is already guarded to never re-fire for the rest of the run.
   on(EVENTS.GIRLFRIEND_JOIN, () => playDuckedVoice("audio/vo/girlfriend_join.mp3"));
+  // The medic ship's own entrance line, ducked the same way every other ally-arrival cue is.
+  // Fires from triggerMedicShip() itself (see MEDIC_SHIP_ARRIVE's own doc) rather than the
+  // pickup, so the test-menu button gets the voice too, not just a real asteroid drop.
+  on(EVENTS.MEDIC_SHIP_ARRIVE, () => playDuckedVoice("audio/vo/medical.mp3"));
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();

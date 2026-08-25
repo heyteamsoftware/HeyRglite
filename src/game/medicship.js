@@ -8,6 +8,7 @@
 
 import { arena } from "./arena.js";
 import { clamp } from "../core/math.js";
+import { emit, EVENTS } from "../core/events.js";
 
 /** How fast it closes the distance on its way in. */
 const APPROACH_SPEED = 240;
@@ -55,6 +56,7 @@ export function triggerMedicShip(run) {
   m.prevX = m.x;
   m.prevY = m.y;
   m.facing = Math.atan2(player.y - m.y, player.x - m.x);
+  emit(EVENTS.MEDIC_SHIP_ARRIVE, {});
 }
 
 /**
