@@ -12,9 +12,18 @@ import { COLORS } from "../data/balance.js";
 /** @typedef {'rgplayer'|'medical'|'bounty'|'gfplayer'|'bomber'|'cruiser'|'mothership'|'serpent'} PortraitKind */
 
 /** Which kinds have a real image asset (see public/images/portraits/) rather than only the
- *  procedural bust below — the rest fall back to their hand-drawn case until art exists for
- *  them too. */
-const IMAGE_KINDS = new Set(["mothership", "serpent"]);
+ *  procedural bust below, which now only exists as the fallback while an image is still
+ *  loading (or for a kind added here before its own art exists). */
+const IMAGE_KINDS = new Set([
+  "rgplayer",
+  "medical",
+  "bounty",
+  "gfplayer",
+  "bomber",
+  "cruiser",
+  "mothership",
+  "serpent",
+]);
 /** @type {Map<string, HTMLImageElement>} */
 const imageCache = new Map();
 /** One-shot "the image is ready" subscribers per kind — see onPortraitReady() below. */

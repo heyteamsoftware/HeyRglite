@@ -495,15 +495,15 @@ function announceRoom(room, time) {
     // Routed through the same communication card every other ally uses, bomber portrait and
     // all, rather than a bare voice line with nothing on screen.
     if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
-    // Every boss fight — not just the General's own mothership — opens with the same
-    // encrypted taunt: the lore has him with no face of his own, only the mothership's
-    // signal, so it's his transmission riding in over whichever boss is actually on screen.
-    // No clip of its own; the cipher text carries it.
-    if (isBoss) {
-      triggerCommunication("mothership", "finalTransmission", "", [
-        "audio/vo/player_bigone.mp3",
-        "playerBigOne",
-      ]);
+    // Every boss fight gets the player's own reaction card — no card for the boss itself,
+    // just RGPlayer sizing up whatever just showed up.
+    if (isBoss && run) {
+      const askedBy = run;
+      setTimeout(() => {
+        if (!run || run !== askedBy) return;
+        triggerCharacterAnnounce("rgplayer", t("playerBigOne"), run.time);
+        playSequencedVoice("audio/vo/player_bigone.mp3");
+      }, SILENT_REPLY_DELAY);
     }
   });
 }
