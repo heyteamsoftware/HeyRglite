@@ -160,7 +160,11 @@ function detonate(run, x, y) {
 
   const player = run.player;
   const dist = Math.hypot(player.x - x, player.y - y);
-  if (dist <= MISSILE_BLAST_RADIUS + player.stats.size) {
+  // The same reflect field that turns enemy bullets around (see combat.js's resolveEnemyShots)
+  // deflects a rocket too — there's no bullet to send back as the player's own here, so it
+  // just takes no damage from the blast rather than being punished for something a shield is
+  // supposed to stop.
+  if (dist <= MISSILE_BLAST_RADIUS + player.stats.size && player.reflectFor <= 0) {
     hurtPlayer(run, MISSILE_DAMAGE, x, y);
   }
 }

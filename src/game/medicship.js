@@ -1,9 +1,12 @@
 /**
  * The medic ship: a small green cross-shaped ally that an asteroid can rarely drop as a
- * pickup. Once called in, it flies straight at the player from off the arena's edge,
- * latches on with a chain the instant it arrives, and regenerates health at a flat rate
- * until the player is topped back up to full — then lets go and jumps out through the top
- * of the screen, the same interstellar-exit the bounty hunter uses when it flees.
+ * pickup. Once called in, it flies straight at the player from off the arena's edge, latches
+ * on with a long chain the instant it arrives, and regenerates health at a flat rate until the
+ * player is topped back up to full — then lets go and jumps out through the top of the screen,
+ * the same interstellar-exit the bounty hunter uses when it flees. While it's attached it
+ * orbits the player at the chain's own length, trailing a green streak that doubles as the
+ * player's shield: incoming fire (and the reflect mechanic already covers this) bounces off
+ * instead of landing, and homing rockets are deflected outright rather than detonating.
  */
 
 import { arena } from "./arena.js";
@@ -17,12 +20,17 @@ const CAPTURE_DISTANCE = 26;
 /** Flat health per second while attached — not a percentage, so it means the same thing at
  *  any max-health build. */
 const HEAL_RATE = 5;
-/** Where it hovers once latched on, relative to the player — behind and slightly above, so
- *  its own chain is never drawn straight through the player's own sprite. */
-const HOVER_OFFSET_X = -26;
-const HOVER_OFFSET_Y = -18;
+/** How far out it orbits once latched on — the chain's own real length. Long enough to read
+ *  as a proper protective escort rather than a thing glued to the player's hull. */
+export const ORBIT_RADIUS = 68;
+/** Radians/second it circles the player at while attached. */
+const ORBIT_SPEED = 2.4;
 /** The exit itself is a hard vertical dash off the top, not a lingering drift. */
 const LEAVE_SPEED = 420;
+/** Refreshed every attached frame rather than set once — see updateMedicShip()'s own note on
+ *  why a short, continuously-renewed window reads as a steady field rather than a single
+ *  reflected shot. */
+const SHIELD_REFRESH = 0.15;
 
 export function createMedicShip() {
   return {
@@ -34,6 +42,8 @@ export function createMedicShip() {
     prevX: 0,
     prevY: 0,
     facing: -Math.PI / 2,
+    /** Current angle around the player while orbiting — where the trail is drawn from. */
+    orbitAngle: 0,
   };
 }
 
@@ -76,6 +86,7 @@ export function updateMedicShip(run, dt) {
     m.facing = Math.atan2(dy, dx);
     if (dist <= CAPTURE_DISTANCE) {
       m.phase = "attached";
+      m.orbitAngle = Math.atan2(m.y - player.y, m.x - player.x);
     } else {
       m.x += (dx / dist) * APPROACH_SPEED * dt;
       m.y += (dy / dist) * APPROACH_SPEED * dt;
@@ -84,11 +95,20 @@ export function updateMedicShip(run, dt) {
   }
 
   if (m.phase === "attached") {
-    // Glued to a fixed offset off the player rather than steered toward it — the chain is
-    // short and the whole point is that it's latched on, not still flying formation.
-    m.x = player.x + HOVER_OFFSET_X;
-    m.y = player.y + HOVER_OFFSET_Y;
-    m.facing = -Math.PI / 2;
+    // Circles the player at the chain's full length rather than sitting at a fixed offset —
+    // the orbit is what makes the green trail read as a shield wrapped around the player
+    // instead of just a ship following along.
+    m.orbitAngle += ORBIT_SPEED * dt;
+    m.x = player.x + Math.cos(m.orbitAngle) * ORBIT_RADIUS;
+    m.y = player.y + Math.sin(m.orbitAngle) * ORBIT_RADIUS;
+    m.facing = m.orbitAngle + Math.PI / 2;
+
+    // A short, continuously-renewed window on the existing reflect field (see combat.js's
+    // resolveEnemyShots and player.js's own countdown) — every attached frame tops it back up
+    // to SHIELD_REFRESH before it can lapse, which is what turns "one reflected shot" into a
+    // steady shield for as long as the ship stays latched on.
+    player.reflectFor = Math.max(player.reflectFor, SHIELD_REFRESH);
+
     const maxHealth = player.stats.maxHealth;
     if (player.health < maxHealth) {
       player.health = Math.min(maxHealth, player.health + HEAL_RATE * dt);

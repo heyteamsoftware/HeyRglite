@@ -543,7 +543,7 @@ function startRun(options = {}) {
   for (const clip of BOUNTY_INTRO_CLIPS) preloadVoice(clip);
   preloadVoice("audio/vo/bounty_hunter_death.mp3");
   preloadVoice("audio/vo/girlfriend_join.mp3");
-  preloadVoice("audio/vo/medical.mp3");
+  preloadVoice("audio/vo/medical2.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -610,7 +610,7 @@ function startRun(options = {}) {
   // The medic ship's own entrance line, ducked the same way every other ally-arrival cue is.
   // Fires from triggerMedicShip() itself (see MEDIC_SHIP_ARRIVE's own doc) rather than the
   // pickup, so the test-menu button gets the voice too, not just a real asteroid drop.
-  on(EVENTS.MEDIC_SHIP_ARRIVE, () => playDuckedVoice("audio/vo/medical.mp3"));
+  on(EVENTS.MEDIC_SHIP_ARRIVE, () => playDuckedVoice("audio/vo/medical2.mp3"));
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();

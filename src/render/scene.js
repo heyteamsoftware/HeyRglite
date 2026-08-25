@@ -2155,6 +2155,34 @@ function drawMedicShip(ctx, m, player, time) {
       const t = Math.random();
       burst(m.x + dx * t, m.y + dy * t, 1, "#5dffa0", { speed: 20, size: 1.6, life: 0.4 });
     }
+
+    // The orbit's own trailing streak: a fading arc behind the ship's current position rather
+    // than a fixed ring, so the shield reads as something the ship is actively sweeping around
+    // the player, not a static prop sitting over them.
+    const trailSpan = 1.3;
+    const segments = 14;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (let i = 0; i < segments; i++) {
+      const t0 = i / segments;
+      const t1 = (i + 1) / segments;
+      const a0 = m.orbitAngle - trailSpan * t0;
+      const a1 = m.orbitAngle - trailSpan * t1;
+      ctx.globalAlpha = 0.45 * (1 - t0);
+      ctx.strokeStyle = "#46e68c";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, dist, a0, a1, true);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // The shield dome itself, over the player — a double ring that flexes gently, reading as
+    // a real barrier rather than a decal. Its own colour and pulse never touch the trail's own
+    // alpha loop, so the two stay legible as separate layers even when they overlap.
+    const shieldPulse = 0.9 + 0.1 * Math.sin(time * 6);
+    ring(ctx, player.x, player.y, player.stats.size + 14 * shieldPulse, "rgba(93, 255, 160, 0.28)", 2);
+    ring(ctx, player.x, player.y, player.stats.size + 9, "rgba(93, 255, 160, 0.4)", 1.4);
   }
 
   // A slow halo pulse behind the hull — the same "something benevolent is here" read the heal
