@@ -78,7 +78,7 @@ export function showLanguageScreen(onPick) {
   screen.className = "screen";
 
   const title = document.createElement("h1");
-  title.textContent = "HeyRglite";
+  title.textContent = "HALCYON: THE LAST BATTLE";
   const prompt = document.createElement("p");
   prompt.textContent = "Elige idioma · Choose language";
   screen.append(title, prompt);
@@ -165,16 +165,16 @@ export function showMenuScreen(progress, actions, testTools) {
   const title = document.createElement("h1");
   title.textContent = t("title");
 
-  // A small kanji/katakana subtitle under the wordmark — "galaxy war chronicle" and the
-  // game's own name transliterated — purely decorative flavour text, not a translation the
-  // language system needs to know about.
+  // A small kanji/katakana subtitle under the wordmark — "the last battle" and the colony's
+  // own name (Halcyon, transliterated) — purely decorative flavour text, not a translation
+  // the language system needs to know about.
   const subtitle = document.createElement("p");
   subtitle.className = "menu-subtitle";
   subtitle.lang = "ja";
   subtitle.append(
-    document.createTextNode("銀河戦記"),
+    document.createTextNode("最後の戦い"),
     document.createElement("br"),
-    document.createTextNode("ヘイルグライト"),
+    document.createTextNode("ハルシオン"),
   );
 
   screen.append(title, subtitle, shipHero(actions.onShipColor), statsStrip(progress));

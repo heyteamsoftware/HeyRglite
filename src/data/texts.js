@@ -11,7 +11,7 @@ export const LANGUAGES = [
 
 export const TEXTS = {
   es: {
-    title: "HeyRglite",
+    title: "HALCYON: THE LAST BATTLE",
     chooseLanguage: "Elige idioma",
     play: "ARCADE",
     shipColor: "COLOR",
@@ -243,7 +243,7 @@ export const TEXTS = {
     testComms: "TEST: COMUNICACIONES",
   },
   en: {
-    title: "HeyRglite",
+    title: "HALCYON: THE LAST BATTLE",
     chooseLanguage: "Choose language",
     play: "ARCADE",
     shipColor: "COLOR",
