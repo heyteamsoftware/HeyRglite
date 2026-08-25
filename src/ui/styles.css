@@ -170,7 +170,15 @@ body {
   transform: translateY(-50%);
   margin-left: 0.6rem;
   min-width: 3.4rem;
-  padding: 0.85rem 1rem;
+  padding: 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.color-swatch-ship {
+  width: 2.6rem;
+  height: 2.6rem;
 }
 
 /* ---- Ability choice ---- */

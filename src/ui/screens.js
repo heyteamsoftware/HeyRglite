@@ -7,6 +7,7 @@ import { LANGUAGES, t, setLanguage } from "../data/texts.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { COLORS } from "../data/balance.js";
 import { drawPortrait } from "../render/portraits.js";
+import { drawPlayerBody } from "../render/player_render.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -173,6 +174,22 @@ export function showMenuScreen(progress, actions, testTools) {
   colorButton.style.borderColor = COLORS.player;
   colorButton.style.background = `${COLORS.player}2e`;
   colorButton.setAttribute("aria-label", t("shipColor"));
+  // A real replica of the current hull, in the current colour, rather than a flat swatch —
+  // the same drawPlayerBody() the ship-color screen's own preview uses (see buildShipColorScreen
+  // in menus.js), just smaller and static: nothing here needs to move to make the point.
+  const shipPreview = document.createElement("canvas");
+  shipPreview.className = "color-swatch-ship";
+  shipPreview.width = 64;
+  shipPreview.height = 64;
+  colorButton.append(shipPreview);
+  const previewCtx = /** @type {CanvasRenderingContext2D} */ (shipPreview.getContext("2d"));
+  const previewPlayer = /** @type {any} */ ({
+    stats: { size: 15, weapon: "" },
+    mutations: [],
+    velocityX: 0,
+    velocityY: 0,
+  });
+  drawPlayerBody(previewCtx, previewPlayer, shipPreview.width / 2, shipPreview.height / 2, 0, true);
   colorButton.addEventListener("click", actions.onShipColor);
   playRow.append(button(t("play"), actions.onPlay), colorButton);
   screen.append(title, subtitle, playRow);
