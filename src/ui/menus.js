@@ -606,11 +606,6 @@ const LORE_CAST = ["rgplayer", "medical", "bounty", "gfplayer", "bomber", "cruis
  * @param {HTMLElement} body
  */
 function buildLoreTab(body) {
-  const intro = document.createElement("p");
-  intro.className = "lore-intro";
-  intro.textContent = t("loreStory");
-  body.append(intro);
-
   const heading = document.createElement("h3");
   heading.className = "codex-category";
   heading.textContent = `${t("codexTabLore")}  (${LORE_CAST.length})`;
