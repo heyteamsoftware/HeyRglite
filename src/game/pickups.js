@@ -50,7 +50,8 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' | 'medicCall' | 'bossOrb'
+ * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' | 'medicCall' |
+ *   'emergencyCall' | 'bossOrb'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -102,7 +103,7 @@ export function updatePickups(run, dt) {
       // hold to fall back on if a piece is still short of the ship when it ends).
       p.vx += (dx / distance) * 1200 * dt;
       p.vy += (dy / distance) * 1200 * dt;
-    } else if (p.kind !== "medicCall" && distance < magnet) {
+    } else if (p.kind !== "medicCall" && p.kind !== "emergencyCall" && distance < magnet) {
       // The medic ship's own orb stays put — walking over it is a deliberate choice, not
       // something the magnet stat should just do for the player from across the room.
       // Pull accelerates as it closes, so collection feels decisive rather than gradual.
@@ -168,6 +169,11 @@ function collect(run, p) {
     emit(EVENTS.CRUISER_CALL, {});
   } else if (p.kind === "medicCall") {
     emit(EVENTS.MEDIC_CALL, {});
+  } else if (p.kind === "emergencyCall") {
+    // Test-menu only: every other pickup here calls in a ship or a ship squad, but the
+    // "protect the allies" distress call itself is normally just a line the rescue room's
+    // own announcer plays — this gives the comms-test screen something to touch for it.
+    emit(EVENTS.EMERGENCY_CALL, {});
   } else if (p.kind === "bossOrb") {
     const healed = Math.min(BOSS_ORB_HEAL, run.player.stats.maxHealth - run.player.health);
     run.player.health += healed;

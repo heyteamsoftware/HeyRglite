@@ -342,6 +342,9 @@ function enterMenu() {
         });
       },
       onShipColor: () => openPanel(buildShipColorScreen),
+      // Drops the four coloured comms-test orbs (bombers, cruiser, emergency call, medical)
+      // spread across the opening room, so each can be flown to and touched on its own.
+      onTestCommsBalls: () => startRun({ testCommsBalls: true }),
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
@@ -592,7 +595,7 @@ function applySettings() {
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
  *   grantRandomAbilities?: number, infinity?: boolean, testMedic?: boolean,
- *   testCommsKind?: 'girlfriend'|'bounty'|'bomber'|'cruiser' }} [options]
+ *   testCommsKind?: 'girlfriend'|'bounty'|'bomber'|'cruiser', testCommsBalls?: boolean }} [options]
  */
 function startRun(options = {}) {
   const {
@@ -614,6 +617,11 @@ function startRun(options = {}) {
     // starts and every listener is wired up. Medical reuses testMedic above instead of this,
     // since it already exists and drops the real orb.
     testCommsKind = "",
+    // Drops four coloured pickups spread across the arena — bombers, cruiser, the "protect
+    // the allies" distress call, and medical — each the real orb its own real trigger drops,
+    // so flying to one and touching it exercises the exact same collection path as a genuine
+    // run rather than skipping straight to the result.
+    testCommsBalls = false,
   } = options;
 
   clearScreen();
@@ -727,6 +735,11 @@ function startRun(options = {}) {
   // MEDIC_SHIP_ARRIVE's own doc) rather than the pickup, so the test-menu button gets the
   // same exchange too, not just a real asteroid drop.
   on(EVENTS.MEDIC_SHIP_ARRIVE, () => triggerCommunication("medical", "medicIncoming", "audio/vo/medical2.mp3"));
+  // Test-menu only: the same distress call the rescue room's own announcer already plays (see
+  // announceRoom()'s isRescue branch), reachable standalone from the comms-test screen's orb.
+  on(EVENTS.EMERGENCY_CALL, () =>
+    triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3"),
+  );
   // The summoned cruiser squad — the violet orb's call-in, not the scripted rescue room's own
   // ship. Reuses the existing "we need help" line that used to play unducked straight out of
   // feedback.js's own CRUISER_CALL handler; it's routed through here instead now so it goes
@@ -779,6 +792,15 @@ function startRun(options = {}) {
     // than skipping straight to the ship.
     const center = arenaCenter();
     dropPickup("medicCall", center.x, center.y, 0, Math.random);
+  }
+  if (testCommsBalls) {
+    // Same reasoning as testMedic above — the real orbs, just four of them spread across the
+    // arena so each is its own deliberate flight rather than one stack in the middle.
+    const center = arenaCenter();
+    dropPickup("allyCall", center.x - 120, center.y - 90, 0, Math.random);
+    dropPickup("cruiserCall", center.x + 120, center.y - 90, 0, Math.random);
+    dropPickup("emergencyCall", center.x - 120, center.y + 90, 0, Math.random);
+    dropPickup("medicCall", center.x + 120, center.y + 90, 0, Math.random);
   }
   if (testCommsKind === "girlfriend") activateGirlfriend(run);
   else if (testCommsKind === "cruiser") triggerCruiserSupport(run);

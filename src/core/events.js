@@ -80,6 +80,9 @@ export const EVENTS = {
   CRUISER_CALL: "onCruiserCall",
   /** The rare green orb an asteroid can drop has been collected — calls in the medic ship. */
   MEDIC_CALL: "onMedicCall",
+  /** Test-menu only: the "protect the allies" distress call, normally just the rescue room's
+   *  own announcer line, triggered standalone for the comms-test screen's own orb. */
+  EMERGENCY_CALL: "onEmergencyCall",
   /** The medic ship has actually been called in — fires from triggerMedicShip() itself, not
    *  the pickup, so the test-menu button (which calls it directly) gets the same voice line. */
   MEDIC_SHIP_ARRIVE: "onMedicShipArrive",

@@ -91,7 +91,7 @@ export function showLanguageScreen(onPick) {
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
  *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void,
- *   onTestMedic?: () => void, onTestComms?: () => void }} actions
+ *   onTestMedic?: () => void, onTestComms?: () => void, onTestCommsBalls?: () => void }} actions
  *   dev builds only: onTestScreens is absent in a production build, and its button is left out
  *   entirely rather than shown disabled. Same deal for
  *   onTestGirlfriend/onTestBounty/onTestChainer/onTestSnake/onTestMedic — temporary, only wired
@@ -188,6 +188,9 @@ export function showMenuScreen(progress, actions, testTools) {
   if (actions.onTestChainer) screen.append(button(t("testChainer"), actions.onTestChainer));
   if (actions.onTestSnake) screen.append(button(t("testSnake"), actions.onTestSnake));
   if (actions.onTestMedic) screen.append(button(t("testMedic"), actions.onTestMedic));
+  if (actions.onTestCommsBalls) {
+    screen.append(button(t("testCommsBalls"), actions.onTestCommsBalls));
+  }
   if (actions.onTestComms) screen.append(button(t("testComms"), actions.onTestComms));
 
   if (testTools) screen.append(floorPicker(testTools));

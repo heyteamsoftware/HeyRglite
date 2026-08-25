@@ -1464,6 +1464,18 @@ function drawPickups(ctx, alpha, time) {
       continue;
     }
 
+    if (p.kind === "emergencyCall") {
+      // Test-menu only: a flare-orange pulse, distinct from every other pickup's own hue —
+      // reads as a distress beacon rather than a reward.
+      const pulse = 0.8 + 0.2 * Math.sin(time * 5);
+      ring(ctx, x, y + bob, 14 * pulse, "rgba(255, 140, 40, 0.4)", 2);
+      withGlow(ctx, "rgba(255, 140, 40, 0.9)", 20, () => {
+        circle(ctx, x, y + bob, 8 * pulse, "#ff8c28");
+      });
+      circle(ctx, x, y + bob, 3, "#fff3e0");
+      continue;
+    }
+
     if (p.kind === "cruiserCall") {
       // Its own hue too, and bigger than the ally-squad orb — this one calls in something a
       // whole size class larger, and it should look like it before it is even collected.
