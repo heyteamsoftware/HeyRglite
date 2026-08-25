@@ -10,7 +10,7 @@ import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
-import { drawPortrait, onPortraitReady } from "../render/portraits.js";
+import { drawPortraitSquare, onPortraitReady } from "../render/portraits.js";
 import { ENEMIES } from "../data/enemies.js";
 import { FLOORS } from "../data/floors.js";
 import {
@@ -597,7 +597,21 @@ function buildAbilitiesTab(body, discovered) {
 }
 
 /** Every named face the Lore tab shows, in the order they're introduced in the story text. */
-const LORE_CAST = ["rgplayer", "medical", "bounty", "gfplayer", "bomber", "cruiser", "mothership", "serpent"];
+const LORE_CAST = [
+  "rgplayer",
+  "medical",
+  "bounty",
+  "gfplayer",
+  "bomber",
+  "cruiser",
+  "mothership",
+  "serpent",
+  "sentinel",
+  "swarm",
+  "mirror",
+  "clockmaker",
+  "devourer",
+];
 
 /**
  * The Codex's own "LORE" tab: the campaign's story up top, then one card per named
@@ -620,14 +634,14 @@ function buildLoreTab(body) {
     portrait.width = 64;
     portrait.height = 64;
     const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
-    ctx.translate(32, 34);
-    drawPortrait(ctx, /** @type {any} */ (id));
+    ctx.translate(32, 32);
+    drawPortraitSquare(ctx, /** @type {any} */ (id), 60);
     // A real image asset can still be loading the first time this draws — see
     // onPortraitReady()'s own doc for why a static canvas needs this and the in-run announcer
     // card doesn't.
     onPortraitReady(id, () => {
-      ctx.clearRect(-32, -34, 64, 64);
-      drawPortrait(ctx, /** @type {any} */ (id));
+      ctx.clearRect(-32, -32, 64, 64);
+      drawPortraitSquare(ctx, /** @type {any} */ (id), 60);
     });
 
     const info = document.createElement("div");

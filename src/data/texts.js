@@ -203,6 +203,26 @@ export const TEXTS = {
     lore_serpent_role: "Titan errante — amenaza",
     lore_serpent_bio:
       "No sirve al General ni a nadie. Es mas vieja que el Enjambre, mas vieja que las colonias: una maquina-bestia que dormia en los cinturones de asteroides mucho antes de que ninguna de las dos partes de esta guerra aprendiera a volar. Ataca a quien entra en su territorio, sin distincion.",
+    lore_sentinel_name: "EL CENTINELA",
+    lore_sentinel_role: "Jefe de guardia — Piso 1",
+    lore_sentinel_bio:
+      "La primera nave que el Enjambre pone en el camino de cualquiera que se atreva a cruzar la Franja Este. No es la mas fuerte ni la mas lista: es la que decide si mereces que el General se moleste en mandar algo peor.",
+    lore_swarm_name: "EL ENJAMBRE",
+    lore_swarm_role: "Jefe — Piso 2 (nodriza del General)",
+    lore_swarm_bio:
+      "Una nodriza de guerra en toda regla, con su propio enjambre de cazas vomitando alrededor. La misma clase de nave que cayo sobre Halcyon, y la misma clase que RGPlayer derribo aquella noche.",
+    lore_mirror_name: "EL ESPEJO",
+    lore_mirror_role: "Jefe — Piso 3",
+    lore_mirror_bio:
+      "Un casco cristalino que devuelve cada disparo duplicado, como si la propia nave se negara a admitir que solo hay una. Nadie de la Franja Este sabe si es una tactica o una advertencia.",
+    lore_clockmaker_name: "EL RELOJERO",
+    lore_clockmaker_role: "Jefe — Piso 4",
+    lore_clockmaker_bio:
+      "Anillos de engranajes girando alrededor de un nucleo que cuenta el tiempo hacia algo. Se mueve con una precision que ninguna otra nave del Enjambre se molesta en fingir.",
+    lore_devourer_name: "EL DEVORADOR",
+    lore_devourer_role: "Jefe final — Piso 5",
+    lore_devourer_bio:
+      "Lo ultimo que el Enjambre manda cuando ya no le quedan formas mas sutiles de detener a alguien. Una boca mecanica del tamaño de una colonia entera, y el final de la Franja Este si RGPlayer no la para aqui.",
 
     gfIncoming: "¡VINE A AYUDAR, TE QUIERO!",
     bomberIncoming: "¡REFUERZOS RÁPIDOS EN CAMINO!",
@@ -410,6 +430,26 @@ export const TEXTS = {
     lore_serpent_role: "Wandering titan — threat",
     lore_serpent_bio:
       "It serves no one, not the General, not anyone. Older than the Swarm, older than the colonies — a machine-beast that slept in the asteroid belts long before either side of this war learned to fly. It strikes anyone who enters its territory, without distinction.",
+    lore_sentinel_name: "THE SENTINEL",
+    lore_sentinel_role: "Guard boss — Floor 1",
+    lore_sentinel_bio:
+      "The first ship the Swarm puts in the path of anyone bold enough to cross the Eastern Fringe. Not the strongest or the smartest — just the one that decides whether you're worth the General bothering to send something worse.",
+    lore_swarm_name: "THE SWARM",
+    lore_swarm_role: "Boss — Floor 2 (the General's own mothership)",
+    lore_swarm_bio:
+      "A proper war mothership, its own swarm of fighters spilling out around it. The same class of ship that fell over Halcyon — and the same class RGPlayer brought down that night.",
+    lore_mirror_name: "THE MIRROR",
+    lore_mirror_role: "Boss — Floor 3",
+    lore_mirror_bio:
+      "A crystalline hull that throws every shot back doubled, as if the ship itself refuses to admit there's only one of it. No one in the Eastern Fringe knows if that's a tactic or a warning.",
+    lore_clockmaker_name: "THE CLOCKMAKER",
+    lore_clockmaker_role: "Boss — Floor 4",
+    lore_clockmaker_bio:
+      "Rings of gears turning around a core counting down to something. It moves with a precision no other Swarm ship bothers faking.",
+    lore_devourer_name: "THE DEVOURER",
+    lore_devourer_role: "Final boss — Floor 5",
+    lore_devourer_bio:
+      "The last thing the Swarm sends once it's run out of subtler ways to stop someone. A mechanical maw the size of a whole colony — and the end of the Eastern Fringe if RGPlayer can't stop it here.",
 
     gfIncoming: "I CAME TO HELP, I LOVE YOU!",
     bomberIncoming: "FAST REINFORCEMENTS INBOUND!",

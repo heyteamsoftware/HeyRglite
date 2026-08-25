@@ -9,7 +9,8 @@
 import { circle, withGlow } from "./draw.js";
 import { COLORS } from "../data/balance.js";
 
-/** @typedef {'rgplayer'|'medical'|'bounty'|'gfplayer'|'bomber'|'cruiser'|'mothership'|'serpent'} PortraitKind */
+/** @typedef {'rgplayer'|'medical'|'bounty'|'gfplayer'|'bomber'|'cruiser'|'mothership'|'serpent'|
+ *   'sentinel'|'swarm'|'mirror'|'clockmaker'|'devourer'} PortraitKind */
 
 /** Which kinds have a real image asset (see public/images/portraits/) rather than only the
  *  procedural bust below, which now only exists as the fallback while an image is still
@@ -23,6 +24,11 @@ const IMAGE_KINDS = new Set([
   "cruiser",
   "mothership",
   "serpent",
+  "sentinel",
+  "swarm",
+  "mirror",
+  "clockmaker",
+  "devourer",
 ]);
 /** @type {Map<string, HTMLImageElement>} */
 const imageCache = new Map();
