@@ -1114,10 +1114,133 @@ function drawMenuPlanet(ctx, time, seed, homeX, homeY, radius, color) {
   ctx.restore();
 }
 
+/** @type {{x:number,y:number,driftX:number,driftY:number,size:number,twinkle:number}[]|null} */
+let swarmDots = null;
+
+/** Builds the menu's own distant-swarm layer once — a scatter of faint red points drifting
+ *  very slowly, the same red the in-game swarm/mothership dots use, but far enough back (tiny,
+ *  dim, unhurried) to read as a threat still out on the horizon rather than an active fight. */
+function buildSwarmDots() {
+  const list = [];
+  let seed = 4177;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed % 1000) / 1000;
+  };
+  for (let i = 0; i < 22; i++) {
+    const angle = rand() * TAU;
+    const speed = 0.004 + rand() * 0.006;
+    list.push({
+      x: rand(),
+      y: rand(),
+      driftX: Math.cos(angle) * speed,
+      driftY: Math.sin(angle) * speed,
+      size: 1 + rand() * 1.6,
+      twinkle: rand() * TAU,
+    });
+  }
+  return list;
+}
+
 /**
- * The whole main-menu backdrop: a full-screen scrolling grid and two slow planets, on their
- * own free-running clock rather than any room's. Nothing here reads game state, so it is safe
- * to call before a run exists.
+ * The far-off swarm: small enough and dim enough to read as scenery, not a threat that's
+ * actually coming — this is the war the menu's own title screen is quietly set against.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawMenuSwarm(ctx, time) {
+  if (!swarmDots) swarmDots = buildSwarmDots();
+  const w = viewport.width;
+  const h = viewport.height;
+  ctx.save();
+  for (const dot of swarmDots) {
+    // Wrapped rather than bounced, same as the starfield's own drift — a field this sparse
+    // never needs to look like it's turning around.
+    const x = (((dot.x + dot.driftX * time) % 1) + 1) % 1;
+    const y = (((dot.y + dot.driftY * time) % 1) + 1) % 1;
+    const flicker = 0.5 + 0.5 * Math.sin(time * 1.4 + dot.twinkle);
+    ctx.globalAlpha = 0.12 + flicker * 0.1;
+    ctx.fillStyle = COLORS.hostile;
+    ctx.beginPath();
+    ctx.arc(x * w, y * h, dot.size, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Seconds between one flyby and the next, and how long the crossing itself takes. */
+const MENU_FLYBY_PERIOD = 17;
+const MENU_FLYBY_DURATION = 4.2;
+/** A throwaway player-shaped object, just real enough for drawPlayerBody() to read — same
+ *  minimal shape the ship-colour preview and the menu's own hero canvas already use. */
+const menuFlybyShip = /** @type {any} */ ({
+  stats: { size: 15, weapon: "" },
+  mutations: [],
+  velocityX: 0,
+  velocityY: 0,
+});
+
+/**
+ * The player's own hull, crossing the menu once every MENU_FLYBY_PERIOD seconds — the menu
+ * reads as "the space between runs" rather than a static poster. A long fading streak trails
+ * behind it the whole way, drawn first so the hull itself renders crisp on top.
+ * @param {CanvasRenderingContext2D} ctx @param {number} time
+ */
+function drawMenuFlyby(ctx, time) {
+  const phase = time % MENU_FLYBY_PERIOD;
+  if (phase > MENU_FLYBY_DURATION) return;
+  const t = phase / MENU_FLYBY_DURATION;
+
+  const w = viewport.width;
+  const h = viewport.height;
+  const margin = 90;
+  // A shallow diagonal, corner to corner, so the streak reads as a long pass rather than a
+  // ship darting straight across.
+  const startX = -margin;
+  const startY = h * 0.78;
+  const endX = w + margin;
+  const endY = h * 0.18;
+  const x = startX + (endX - startX) * t;
+  const y = startY + (endY - startY) * t;
+  const dirX = endX - startX;
+  const dirY = endY - startY;
+  const dirLen = Math.hypot(dirX, dirY) || 1;
+
+  // Fades in and out at both ends of the pass instead of popping on/off at the screen edge.
+  const edgeFade = Math.min(1, t * 8, (1 - t) * 8);
+
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const trailLen = 220;
+  const gradient = ctx.createLinearGradient(
+    x - (dirX / dirLen) * trailLen,
+    y - (dirY / dirLen) * trailLen,
+    x,
+    y,
+  );
+  gradient.addColorStop(0, "rgba(77, 226, 255, 0)");
+  gradient.addColorStop(1, `rgba(77, 226, 255, ${(0.5 * edgeFade).toFixed(3)})`);
+  ctx.strokeStyle = gradient;
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - (dirX / dirLen) * trailLen, y - (dirY / dirLen) * trailLen);
+  ctx.lineTo(x, y);
+  ctx.stroke();
+  ctx.restore();
+
+  menuFlybyShip.velocityX = dirX;
+  menuFlybyShip.velocityY = dirY;
+  ctx.save();
+  ctx.globalAlpha = edgeFade;
+  drawPlayerBody(ctx, menuFlybyShip, x, y, time, false);
+  ctx.restore();
+}
+
+/**
+ * The whole main-menu backdrop: a full-screen scrolling grid, two slow planets, a distant
+ * swarm and the player's own hull sweeping past every so often — all on their own free-running
+ * clock rather than any room's. Nothing here reads game state, so it is safe to call before a
+ * run exists.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
 export function drawMenuBackdrop(ctx, time) {
@@ -1126,6 +1249,7 @@ export function drawMenuBackdrop(ctx, time) {
 
   drawMenuPlanet(ctx, time, 0, w * 0.16, h * 0.24, Math.min(w, h) * 0.3, "#7fa8c9");
   drawMenuPlanet(ctx, time, 1, w * 0.88, h * 0.66, Math.min(w, h) * 0.2, "#c98f5f");
+  drawMenuSwarm(ctx, time);
 
   // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
   // on its own slow clock instead of a room's beat.
@@ -1146,6 +1270,8 @@ export function drawMenuBackdrop(ctx, time) {
   }
   ctx.stroke();
   ctx.restore();
+
+  drawMenuFlyby(ctx, time);
 }
 
 /**
