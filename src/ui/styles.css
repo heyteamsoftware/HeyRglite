@@ -153,32 +153,157 @@ body {
   border-color: var(--ally);
 }
 
-/* The main menu's own Play button. The colour swatch rides beside it as a floating accessory,
-   positioned absolutely rather than sharing the row's flex sizing — so Play itself keeps
-   exactly the same width and the same centred position every other menu button (Classes,
-   Codex...) already sits at, instead of the pair as a whole shifting left to make room. */
-.play-row {
-  position: relative;
-  display: flex;
-  justify-content: center;
+/* ---- Main menu ---- */
+
+/* Tighter than a plain .screen: the menu carries far more rows than any other screen (hero,
+   stats, two buttons, a tile grid), and the default 1.5rem rhythm pushed the last of them off
+   a short phone. Scrolls rather than clips if a device is shorter still. */
+.screen-menu {
+  gap: 0.85rem;
+  overflow-y: auto;
 }
 
-.btn-color-swatch {
-  position: absolute;
-  left: 100%;
-  top: 50%;
-  transform: translateY(-50%);
-  margin-left: 0.6rem;
-  min-width: 3.4rem;
-  padding: 0.6rem;
+/* The ship itself, as the menu's centrepiece — a bare button so the whole hull is the tap
+   target for the colour picker, with no pill drawn around it. */
+.menu-hero {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
 }
 
-.color-swatch-ship {
-  width: 2.6rem;
-  height: 2.6rem;
+.menu-hero-ship {
+  width: 7rem;
+  height: 7rem;
+}
+
+/* Sits over the hull's lower edge: without it, nothing says the ship is tappable at all. */
+.menu-hero-chip {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.15rem 0.6rem;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  background: rgba(5, 6, 10, 0.8);
+  border: 1px solid;
+  border-radius: 0.3rem;
+}
+
+.menu-stats {
+  display: flex;
+  gap: 0.4rem;
+  width: min(18rem, 86vw);
+}
+
+.menu-stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  padding: 0.35rem 0.2rem;
+  border: 1px solid rgba(77, 226, 255, 0.22);
+  border-radius: 0.4rem;
+}
+
+.menu-stat-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  /* Lined up as columns, not as words — three counters of different widths sitting side by
+     side otherwise jitter against each other every time one of them changes. */
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-stat-label {
+  font-size: 0.55rem;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+/* Deliberately the biggest thing on the screen after the ship. Its background and text colour
+   are set inline, from the hull colour the player actually picked. */
+.btn-play {
+  min-width: 16rem;
+  min-height: 3.4rem;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+/* Present but clearly the second option: violet rather than the menu's own cyan, and shorter
+   than everything above it. */
+.btn-infinity {
+  min-width: 16rem;
+  min-height: 2.5rem;
+  font-size: 0.9rem;
+  color: #b46bff;
+  background: rgba(180, 107, 255, 0.07);
+  border-color: #573a7a;
+}
+
+.btn-infinity:active {
+  background: rgba(180, 107, 255, 0.2);
+  border-color: #b46bff;
+}
+
+.menu-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+  width: min(18rem, 86vw);
+}
+
+.menu-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.5rem 0.25rem 0.45rem;
+  font: inherit;
+  color: var(--text);
+  background: rgba(77, 226, 255, 0.06);
+  border: 1px solid var(--ally-dim);
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.menu-tile:active {
+  background: rgba(77, 226, 255, 0.22);
+  border-color: var(--ally);
+}
+
+/* The signed-in name: a tile for layout's sake only, with nothing to press. */
+.menu-tile-quiet {
+  background: none;
+  border-color: rgba(139, 151, 168, 0.25);
+  cursor: default;
+}
+
+.menu-tile-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.menu-tile-label {
+  max-width: 100%;
+  font-size: 0.55rem;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- Ability choice ---- */

@@ -8,6 +8,7 @@ import { RARITY_COLORS } from "../data/abilities.js";
 import { COLORS } from "../data/balance.js";
 import { drawPortrait } from "../render/portraits.js";
 import { drawPlayerBody } from "../render/player_render.js";
+import { drawMenuIcon } from "../render/menuicons.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -34,6 +35,21 @@ function present(screen) {
 }
 
 /**
+ * Wraps a click handler in the input lockout above, so a tap that dismissed the previous
+ * screen cannot also activate whatever landed under the finger here.
+ * @param {() => void} onClick
+ */
+function guarded(onClick) {
+  return (/** @type {Event} */ event) => {
+    if (performance.now() - screenShownAt < INPUT_LOCKOUT_MS) {
+      event.preventDefault();
+      return;
+    }
+    onClick();
+  };
+}
+
+/**
  * @param {string} label
  * @param {() => void} onClick
  */
@@ -41,13 +57,7 @@ function button(label, onClick) {
   const el = document.createElement("button");
   el.className = "btn";
   el.textContent = label;
-  el.addEventListener("click", (event) => {
-    if (performance.now() - screenShownAt < INPUT_LOCKOUT_MS) {
-      event.preventDefault();
-      return;
-    }
-    onClick();
-  });
+  el.addEventListener("click", guarded(onClick));
   return el;
 }
 
@@ -150,7 +160,7 @@ export function showInfinityIntroScreen(actions) {
 
 export function showMenuScreen(progress, actions, testTools) {
   const screen = document.createElement("div");
-  screen.className = "screen";
+  screen.className = "screen screen-menu";
 
   const title = document.createElement("h1");
   title.textContent = t("title");
@@ -167,35 +177,23 @@ export function showMenuScreen(progress, actions, testTools) {
     document.createTextNode("ヘイルグライト"),
   );
 
-  const playRow = document.createElement("div");
-  playRow.className = "play-row";
-  const colorButton = document.createElement("button");
-  colorButton.className = "btn btn-color-swatch";
-  colorButton.style.borderColor = COLORS.player;
-  colorButton.style.background = `${COLORS.player}2e`;
-  colorButton.setAttribute("aria-label", t("shipColor"));
-  // A real replica of the current hull, in the current colour, rather than a flat swatch —
-  // the same drawPlayerBody() the ship-color screen's own preview uses (see buildShipColorScreen
-  // in menus.js), just smaller and static: nothing here needs to move to make the point.
-  const shipPreview = document.createElement("canvas");
-  shipPreview.className = "color-swatch-ship";
-  shipPreview.width = 64;
-  shipPreview.height = 64;
-  colorButton.append(shipPreview);
-  const previewCtx = /** @type {CanvasRenderingContext2D} */ (shipPreview.getContext("2d"));
-  const previewPlayer = /** @type {any} */ ({
-    stats: { size: 15, weapon: "" },
-    mutations: [],
-    velocityX: 0,
-    velocityY: 0,
-  });
-  drawPlayerBody(previewCtx, previewPlayer, shipPreview.width / 2, shipPreview.height / 2, 0, true);
-  colorButton.addEventListener("click", actions.onShipColor);
-  playRow.append(button(t("play"), actions.onPlay), colorButton);
-  screen.append(title, subtitle, playRow);
+  screen.append(title, subtitle, shipHero(actions.onShipColor), statsStrip(progress));
+
+  // The one filled button on the whole screen, in the hull's own colour: everything else here
+  // is an outline, so what to tap to actually play reads before a single word is.
+  const play = button(t("play"), actions.onPlay);
+  play.classList.add("btn-play");
+  play.style.background = COLORS.player;
+  play.style.borderColor = COLORS.player;
+  play.style.color = "#05060a";
+  screen.append(play);
   // Hidden entirely, not shown-and-disabled, until a plain Arcade run has ended once — a
   // brand-new player never even sees the option until they've played the normal game first.
-  if (progress.infinityUnlocked) screen.append(button(t("infinityMode"), actions.onInfinityMode));
+  if (progress.infinityUnlocked) {
+    const infinity = button(t("infinityMode"), actions.onInfinityMode);
+    infinity.classList.add("btn-infinity");
+    screen.append(infinity);
+  }
 
   // Temporary: two direct one-tap tests for the newest additions, so they don't have to be
   // played up to for every check. Pulled the same way the old floor/boss jump was once these
@@ -212,25 +210,150 @@ export function showMenuScreen(progress, actions, testTools) {
 
   if (testTools) screen.append(floorPicker(testTools));
 
-  screen.append(
-    button(t("classes"), actions.onClasses),
-    button(t("codex"), actions.onCodex),
-    button(t("jukebox"), actions.onJukebox),
-    button(t("leaderboard"), actions.onLeaderboard),
-    button(t("settings"), actions.onSettings),
-  );
+  screen.append(sectionTiles(progress, actions));
   if (actions.onTestScreens) screen.append(button(t("testScreens"), actions.onTestScreens));
   screen.append(versionTag());
-  // Absent entirely (not a "not signed in" placeholder) until Play Games sign-in actually
-  // resolves — most of the time that is near-instant, but showing nothing in the meantime
-  // beats showing something that reads as broken.
-  if (progress.playerName) {
-    const login = document.createElement("p");
-    login.className = "version-tag";
-    login.textContent = `${t("login")}: ${progress.playerName}`;
-    screen.append(login);
-  }
   present(screen);
+}
+
+/**
+ * The menu's centrepiece: the player's actual ship, flying in place in whatever colour they
+ * picked, and tappable to go and change it. The same drawPlayerBody() the game itself draws
+ * with — animated here rather than a still, since its engine flare is most of what makes the
+ * hull read as a ship instead of an icon.
+ * @param {() => void} onPick
+ */
+function shipHero(onPick) {
+  const hero = document.createElement("button");
+  hero.className = "menu-hero";
+  hero.setAttribute("aria-label", t("shipColor"));
+  hero.addEventListener("click", guarded(onPick));
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "menu-hero-ship";
+  canvas.width = 168;
+  canvas.height = 168;
+  hero.append(canvas);
+
+  const chip = document.createElement("span");
+  chip.className = "menu-hero-chip";
+  chip.textContent = t("shipColor");
+  chip.style.color = COLORS.player;
+  chip.style.borderColor = COLORS.player;
+  hero.append(chip);
+
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+  const previewPlayer = /** @type {any} */ ({
+    stats: { size: 26, weapon: "" },
+    mutations: [],
+    velocityX: 0,
+    velocityY: 0,
+  });
+  const frame = () => {
+    // Self-cancelling on detach: present() replaces the overlay's children wholesale on every
+    // navigation, so the canvas leaving the document is the signal this loop is done. Far
+    // harder to leak than wiring an explicit stop() into every possible way out of the menu —
+    // and there are several (play, every panel, the back button).
+    if (!canvas.isConnected) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // `straight` held true: a fixed nose-up pose, rather than whatever heading the last real
+    // flight happened to leave behind in velocityX/Y.
+    drawPlayerBody(ctx, previewPlayer, canvas.width / 2, canvas.height / 2, performance.now() / 1000, true);
+    requestAnimationFrame(frame);
+  };
+  // Deferred rather than called straight away: `present()` has not appended this screen yet at
+  // this point in the build, so an immediate first frame would find the canvas detached and
+  // stop the loop before it ever started.
+  requestAnimationFrame(frame);
+  return hero;
+}
+
+/**
+ * Career progress across every run so far. All three numbers were already being handed to this
+ * screen and simply never drawn — the menu knew the player had 1200 cores and a floor-4 best
+ * and said nothing about either.
+ * @param {{cores:number, bestFloor:number, wins:number}} progress
+ */
+function statsStrip(progress) {
+  const strip = document.createElement("div");
+  strip.className = "menu-stats";
+  /** @type {[number, string, string][]} */
+  const cells = [
+    [progress.cores, t("menuCores"), "#ffc83d"],
+    [progress.bestFloor, t("menuBestFloor"), COLORS.ally],
+    [progress.wins, t("menuWins"), "#5dffa0"],
+  ];
+  for (const [value, label, color] of cells) {
+    const cell = document.createElement("div");
+    cell.className = "menu-stat";
+    const number = document.createElement("span");
+    number.className = "menu-stat-value";
+    number.style.color = color;
+    number.textContent = `${value}`;
+    const caption = document.createElement("span");
+    caption.className = "menu-stat-label";
+    caption.textContent = label;
+    cell.append(number, caption);
+    strip.append(cell);
+  }
+  return strip;
+}
+
+/** The five secondary sections, in the order they were stacked in before. */
+const MENU_TILES = [
+  { icon: "classes", label: "classes", action: "onClasses" },
+  { icon: "codex", label: "codex", action: "onCodex" },
+  { icon: "jukebox", label: "menuTileMusic", action: "onJukebox" },
+  { icon: "leaderboard", label: "menuTileRanking", action: "onLeaderboard" },
+  { icon: "settings", label: "settings", action: "onSettings" },
+];
+
+/**
+ * Everything that is not "play", as a compact icon grid rather than five more full-width
+ * pills — which is what let the play button above grow without the menu outgrowing the screen.
+ * @param {{playerName:string|null}} progress @param {any} actions
+ */
+function sectionTiles(progress, actions) {
+  const grid = document.createElement("div");
+  grid.className = "menu-tiles";
+  for (const entry of MENU_TILES) {
+    grid.append(
+      menuTile(entry.icon, t(/** @type {any} */ (entry.label)), COLORS.ally, actions[entry.action]),
+    );
+  }
+  // The signed-in player fills the grid's own sixth slot instead of taking a line of its own —
+  // quiet and untappable, since there is nothing to open. Absent entirely (not a "not signed
+  // in" placeholder) until Play Games sign-in actually resolves: most of the time that is
+  // near-instant, but showing nothing in the meantime beats showing something that reads as
+  // broken.
+  if (progress.playerName) grid.append(menuTile("login", progress.playerName, "#8b97a8", null));
+  return grid;
+}
+
+/**
+ * @param {string} icon a drawMenuIcon() kind @param {string} label @param {string} color
+ * @param {(() => void)|null} onClick null for a display-only tile — it becomes a plain div
+ *   rather than a disabled button, which would otherwise still read as something to press.
+ */
+function menuTile(icon, label, color, onClick) {
+  const el = document.createElement(onClick ? "button" : "div");
+  el.className = onClick ? "menu-tile" : "menu-tile menu-tile-quiet";
+
+  const canvas = document.createElement("canvas");
+  canvas.className = "menu-tile-icon";
+  canvas.width = 48;
+  canvas.height = 48;
+  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  drawMenuIcon(ctx, icon, 30, color);
+
+  const caption = document.createElement("span");
+  caption.className = "menu-tile-label";
+  caption.textContent = label;
+
+  el.append(canvas, caption);
+  if (onClick) el.addEventListener("click", guarded(onClick));
+  return el;
 }
 
 /**
