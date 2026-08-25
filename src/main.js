@@ -518,8 +518,15 @@ let charAnnounceStart = 0;
 let rgIdleTimer = 0;
 /** @returns {number} */
 function nextRgIdleDelay() {
-  return 45 + Math.random() * 45;
+  // Stretched to a quarter the original pace (was 45-90s) — see RG_CHATTER_SCALE's own doc.
+  return (45 + Math.random() * 45) / RG_CHATTER_SCALE;
 }
+/** RGPlayer's unprompted banter (triggerRgLine's own calls) reads as too talkative at its
+ *  original pace — every chance passed to triggerRgLine() and the idle timer above are scaled
+ *  by this, cutting the actual chatter down to a quarter of what it was. Deliberately not
+ *  applied to the *fixed* replies in the ally/rival exchanges (triggerCommunication() and its
+ *  own PLAYER_REPLIES pool) — those stay exactly as often as the events that trigger them. */
+const RG_CHATTER_SCALE = 0.25;
 
 /**
  * Puts up the visual-novel-style announcer card: a portrait sliding in with a line of
@@ -615,7 +622,8 @@ let rgLineCooldownUntil = 0;
  */
 function triggerRgLine(group, chance = 1) {
   if (!run || performance.now() < rgLineCooldownUntil) return;
-  if (chance < 1 && Math.random() > chance) return;
+  const scaled = chance * RG_CHATTER_SCALE;
+  if (scaled < 1 && Math.random() > scaled) return;
   const options = RG_LINE_GROUPS[group];
   const n = options[Math.floor(Math.random() * options.length)];
   rgLineCooldownUntil = performance.now() + RG_LINE_COOLDOWN * 1000;
