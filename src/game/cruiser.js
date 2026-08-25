@@ -110,6 +110,7 @@ export function createCruiser(x, y, variant = "rescue") {
 export function triggerCruiserSupport(run) {
   const room = run.room;
   if (!room || room.cruiserSquad.some((c) => c.alive)) return;
+  emit(EVENTS.CRUISER_SQUAD_ARRIVE, {});
   const rng = run.rng;
   // One ship per vertical third of the arena — top, middle, bottom — each on its own random
   // y within its band and its own head start off the left edge, so the three don't cross into

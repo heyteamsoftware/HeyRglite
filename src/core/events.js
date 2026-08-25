@@ -83,6 +83,9 @@ export const EVENTS = {
   /** The medic ship has actually been called in — fires from triggerMedicShip() itself, not
    *  the pickup, so the test-menu button (which calls it directly) gets the same voice line. */
   MEDIC_SHIP_ARRIVE: "onMedicShipArrive",
+  /** The summoned cruiser squad has actually dropped in — fires from triggerCruiserSupport()
+   *  itself, same "not the pickup" reasoning as MEDIC_SHIP_ARRIVE above. */
+  CRUISER_SQUAD_ARRIVE: "onCruiserSquadArrive",
   /** The ally squad has flown in and stopped, about to speak and then bomb. */
   ALLY_SQUAD_ARRIVE: "onAllySquadArrive",
   /** The ally squad's bombing run — the moment to clear the screen. */

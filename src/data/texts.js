@@ -176,6 +176,18 @@ export const TEXTS = {
     lore_serpent_role: "Titan errante — amenaza",
     lore_serpent_bio:
       "No sirve al General ni a nadie. Es mas vieja que el Enjambre, mas vieja que las colonias: una maquina-bestia que dormia en los cinturones de asteroides mucho antes de que ninguna de las dos partes de esta guerra aprendiera a volar. Ataca a quien entra en su territorio, sin distincion.",
+
+    bountyIncoming: "OTRA VEZ NOS VEMOS LAS CARAS",
+    gfIncoming: "¡VINE A AYUDAR, TE QUIERO!",
+    bomberIncoming: "¡REFUERZOS RÁPIDOS EN CAMINO!",
+    cruiserIncoming: "¡ESCOLTA PESADA DESPLEGADA!",
+    playerThankYou: "¡MUCHAS GRACIAS!",
+    playerYouAreTheBest: "¡SOIS LOS MEJORES!",
+    playerAmaze: "¡AMAZE AMAZE AMAZE!",
+    playerJustInTime: "¡JUSTO A TIEMPO!",
+    playerVsBountyAgain: "¿TÚ OTRA VEZ?",
+    playerLoveYouToo: "¡YO TAMBIÉN TE QUIERO, BABY!",
+    testComms: "TEST: COMUNICACIONES",
   },
   en: {
     title: "HeyRglite",
@@ -343,6 +355,18 @@ export const TEXTS = {
     lore_serpent_role: "Wandering titan — threat",
     lore_serpent_bio:
       "It serves no one, not the General, not anyone. Older than the Swarm, older than the colonies — a machine-beast that slept in the asteroid belts long before either side of this war learned to fly. It strikes anyone who enters its territory, without distinction.",
+
+    bountyIncoming: "WE MEET AGAIN",
+    gfIncoming: "I CAME TO HELP, I LOVE YOU!",
+    bomberIncoming: "FAST REINFORCEMENTS INBOUND!",
+    cruiserIncoming: "HEAVY ESCORT DEPLOYED!",
+    playerThankYou: "THANK YOU SO MUCH!",
+    playerYouAreTheBest: "YOU ARE THE BEST!",
+    playerAmaze: "AMAZE AMAZE AMAZE!",
+    playerJustInTime: "JUST IN TIME!",
+    playerVsBountyAgain: "YOU AGAIN?",
+    playerLoveYouToo: "I LOVE YOU TOO, BABY!",
+    testComms: "TEST: COMMS",
   },
 };
 

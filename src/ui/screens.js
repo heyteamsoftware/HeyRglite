@@ -6,6 +6,7 @@
 import { LANGUAGES, t, setLanguage } from "../data/texts.js";
 import { RARITY_COLORS } from "../data/abilities.js";
 import { COLORS } from "../data/balance.js";
+import { drawPortrait } from "../render/portraits.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -90,7 +91,7 @@ export function showLanguageScreen(onPick) {
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
  *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void,
- *   onTestMedic?: () => void }} actions
+ *   onTestMedic?: () => void, onTestComms?: () => void }} actions
  *   dev builds only: onTestScreens is absent in a production build, and its button is left out
  *   entirely rather than shown disabled. Same deal for
  *   onTestGirlfriend/onTestBounty/onTestChainer/onTestSnake/onTestMedic — temporary, only wired
@@ -187,6 +188,7 @@ export function showMenuScreen(progress, actions, testTools) {
   if (actions.onTestChainer) screen.append(button(t("testChainer"), actions.onTestChainer));
   if (actions.onTestSnake) screen.append(button(t("testSnake"), actions.onTestSnake));
   if (actions.onTestMedic) screen.append(button(t("testMedic"), actions.onTestMedic));
+  if (actions.onTestComms) screen.append(button(t("testComms"), actions.onTestComms));
 
   if (testTools) screen.append(floorPicker(testTools));
 
@@ -428,5 +430,66 @@ export function showDeathScreen(summary, actions) {
   screen.append(title, stats);
   if (summary.build.length > 0) screen.append(buildList(summary.build));
   screen.append(button(t("retry"), actions.onRetry), button(t("quitToMenu"), actions.onMenu));
+  present(screen);
+}
+
+/** One floating test ball per communication exchange — id, portrait kind and its own lore
+ *  name key, in the order they were introduced. */
+const COMMS_TEST_BALLS = [
+  { id: "medical", portrait: "medical", key: "lore_medical_name" },
+  { id: "bounty", portrait: "bounty", key: "lore_bounty_name" },
+  { id: "girlfriend", portrait: "gfplayer", key: "lore_gfplayer_name" },
+  { id: "bomber", portrait: "bomber", key: "lore_bomber_name" },
+  { id: "cruiser", portrait: "cruiser", key: "lore_cruiser_name" },
+];
+
+/**
+ * A dev screen for previewing every character's communication exchange (their own line, then
+ * the player's reply) without having to actually earn it in a run: one floating ball per
+ * character, tap one and it starts a fresh test run that fires straight into that exchange.
+ * @param {{ onPick: (id: string) => void, onBack: () => void }} actions
+ */
+export function showCommsTestScreen(actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen";
+
+  const title = document.createElement("h1");
+  title.textContent = t("testComms");
+  screen.append(title);
+
+  const field = document.createElement("div");
+  field.className = "comms-ball-field";
+  screen.append(field);
+
+  COMMS_TEST_BALLS.forEach(({ id, portrait, key }, i) => {
+    const ball = document.createElement("button");
+    ball.className = "comms-ball";
+    // A slightly different bob period/offset per ball, so the field doesn't read as one
+    // shape copy-pasted five times in sync.
+    ball.style.animationDuration = `${2.6 + i * 0.35}s`;
+    ball.style.animationDelay = `${-i * 0.4}s`;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 72;
+    canvas.height = 72;
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
+    ctx.translate(36, 38);
+    drawPortrait(ctx, portrait);
+
+    const label = document.createElement("span");
+    label.textContent = t(/** @type {any} */ (key));
+
+    ball.append(canvas, label);
+    ball.addEventListener("click", (event) => {
+      if (performance.now() - screenShownAt < INPUT_LOCKOUT_MS) {
+        event.preventDefault();
+        return;
+      }
+      actions.onPick(id);
+    });
+    field.append(ball);
+  });
+
+  screen.append(button(t("back"), actions.onBack));
   present(screen);
 }

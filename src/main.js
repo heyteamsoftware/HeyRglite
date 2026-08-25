@@ -15,6 +15,8 @@ import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine, arenaCenter } from "./game/arena.js";
 import { dropPickup } from "./game/pickups.js";
+import { activateGirlfriend } from "./game/girlfriend.js";
+import { triggerCruiserSupport } from "./game/cruiser.js";
 import {
   createRun,
   updateRun,
@@ -88,6 +90,7 @@ import {
   showBuiltScreen,
   showResumePrompt,
   showInfinityIntroScreen,
+  showCommsTestScreen,
 } from "./ui/screens.js";
 import {
   buildClassScreen,
@@ -340,6 +343,16 @@ function enterMenu() {
       // up to via the real asteroid-drop roll for every check — same idea the old
       // onTestGirlfriend/onTestChainer/onTestSnake buttons served while those were in tuning.
       onTestMedic: () => startRun({ testMedic: true }),
+      // The floating-ball screen for previewing every character's own communication exchange.
+      onTestComms: () => {
+        showCommsTestScreen({
+          onBack: enterMenu,
+          onPick: (id) => {
+            if (id === "medical") startRun({ testMedic: true });
+            else startRun({ testCommsKind: /** @type {any} */ (id) });
+          },
+        });
+      },
       onClasses: () => openPanel(buildClassScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
@@ -491,6 +504,9 @@ function triggerAnnounceText(label, time) {
 let charAnnouncePortrait = "";
 let charAnnounceText = "";
 let charAnnounceStart = 0;
+/** Whether the bomber-role companion's own one-time introduction has already played this run —
+ *  see the COMPANION_ARRIVE listener in startRun() for why this needs its own guard. */
+let bomberIntroShown = false;
 
 /**
  * Puts up the visual-novel-style announcer card: a portrait sliding in with a line of
@@ -502,6 +518,43 @@ function triggerCharacterAnnounce(portrait, message, time) {
   charAnnouncePortrait = portrait;
   charAnnounceText = message;
   charAnnounceStart = time;
+}
+
+/** The player's own generic thank-you pool — a random pick plays whenever an ally arrives
+ *  without a specific response of its own (medical, bomber, cruiser). */
+const PLAYER_REPLIES = [
+  ["audio/vo/Player_ThankYou.mp3", "playerThankYou"],
+  ["audio/vo/Player_YouAreTheBest.mp3", "playerYouAreTheBest"],
+  ["audio/vo/Player_Amaze.mp3", "playerAmaze"],
+  ["audio/vo/player_justintime.mp3", "playerJustInTime"],
+];
+/** Real time between a silent (no voice clip of its own) arrival line and the player's own
+ *  reply — bomber and cruiser have no arrival mp3 yet, so there's no clip end to chain off. */
+const SILENT_REPLY_DELAY = 1400;
+
+/**
+ * The shared two-beat exchange every ally/rival arrival plays: the character's own card (and
+ * voice line, if it has one), then — once that finishes — the player's own reply card and
+ * voice line right after. Mirrors the narrator-then-character ordering rule everywhere else in
+ * this file: whoever arrives always speaks first, the player always answers second.
+ * @param {string} portrait @param {string} lineTextKey @param {string} clip empty for a
+ *   character with no arrival voice clip yet (bomber, cruiser) — the reply still follows, just
+ *   after a flat delay instead of the clip's own `onended`.
+ * @param {[string,string]} [reply] a specific [clip, textKey] pair — bounty and the girlfriend
+ *   each get one of their own rather than drawing from the generic pool above.
+ */
+function triggerCommunication(portrait, lineTextKey, clip, reply) {
+  if (!run) return;
+  triggerCharacterAnnounce(portrait, t(/** @type {any} */ (lineTextKey)), run.time);
+  const [replyClip, replyTextKey] =
+    reply ?? PLAYER_REPLIES[Math.floor(Math.random() * PLAYER_REPLIES.length)];
+  const respond = () => {
+    if (!run) return;
+    triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (replyTextKey)), run.time);
+    playSequencedVoice(replyClip);
+  };
+  if (clip) playSequencedVoice(clip, respond);
+  else setTimeout(respond, SILENT_REPLY_DELAY);
 }
 
 /**
@@ -530,7 +583,8 @@ function applySettings() {
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
- *   grantRandomAbilities?: number, infinity?: boolean, testMedic?: boolean }} [options]
+ *   grantRandomAbilities?: number, infinity?: boolean, testMedic?: boolean,
+ *   testCommsKind?: 'girlfriend'|'bounty'|'bomber'|'cruiser' }} [options]
  */
 function startRun(options = {}) {
   const {
@@ -548,6 +602,10 @@ function startRun(options = {}) {
     // The medic-ship test button: calls it in the instant the run starts, rather than waiting
     // on the real asteroid-drop roll.
     testMedic = false,
+    // The comms-test screen's other four balls: which exchange to fire the instant the run
+    // starts and every listener is wired up. Medical reuses testMedic above instead of this,
+    // since it already exists and drops the real orb.
+    testCommsKind = "",
   } = options;
 
   clearScreen();
@@ -563,6 +621,9 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/bounty_hunter_death.mp3");
   preloadVoice("audio/vo/girlfriend_join.mp3");
   preloadVoice("audio/vo/medical2.mp3");
+  for (const [clip] of PLAYER_REPLIES) preloadVoice(clip);
+  preloadVoice("audio/vo/playervsbounty_youagain.mp3");
+  preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -595,6 +656,7 @@ function startRun(options = {}) {
   // line from the *last* run have no business talking over this one.
   voiceSilenced = false;
   voiceQueue.length = 0;
+  bomberIntroShown = false;
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
@@ -618,20 +680,43 @@ function startRun(options = {}) {
     // so the line doesn't crash in the instant the narrator's own line ends — it still queues
     // behind a longer narrator line if that hasn't finished by then.
     const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
-    setTimeout(() => playDuckedVoice(bountyClip), 5000);
+    setTimeout(
+      () =>
+        triggerCommunication("bounty", "bountyIncoming", bountyClip, [
+          "audio/vo/playervsbounty_youagain.mp3",
+          "playerVsBountyAgain",
+        ]),
+      5000,
+    );
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
   on(EVENTS.BOUNTY_HUNTER_FLED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
   // "Tu Novia Se Une A La Batalla": fires exactly once, the instant she actually drops in —
   // activateGirlfriend() itself is already guarded to never re-fire for the rest of the run.
-  on(EVENTS.GIRLFRIEND_JOIN, () => playDuckedVoice("audio/vo/girlfriend_join.mp3"));
-  // The medic ship's own entrance line, ducked the same way every other ally-arrival cue is.
-  // Fires from triggerMedicShip() itself (see MEDIC_SHIP_ARRIVE's own doc) rather than the
-  // pickup, so the test-menu button gets the voice too, not just a real asteroid drop.
-  on(EVENTS.MEDIC_SHIP_ARRIVE, () => {
-    playDuckedVoice("audio/vo/medical2.mp3");
-    if (run) triggerCharacterAnnounce("medical", t("medicIncoming"), run.time);
+  on(EVENTS.GIRLFRIEND_JOIN, () =>
+    triggerCommunication("gfplayer", "gfIncoming", "audio/vo/girlfriend_join.mp3", [
+      "audio/vo/okayerandgf_iloveyoutoo.mp3",
+      "playerLoveYouToo",
+    ]),
+  );
+  // The medic ship's own entrance line. Fires from triggerMedicShip() itself (see
+  // MEDIC_SHIP_ARRIVE's own doc) rather than the pickup, so the test-menu button gets the
+  // same exchange too, not just a real asteroid drop.
+  on(EVENTS.MEDIC_SHIP_ARRIVE, () => triggerCommunication("medical", "medicIncoming", "audio/vo/medical2.mp3"));
+  // The summoned cruiser squad has no arrival voice clip of its own yet — see
+  // triggerCommunication()'s own doc on what an empty clip does.
+  on(EVENTS.CRUISER_SQUAD_ARRIVE, () => triggerCommunication("cruiser", "cruiserIncoming", ""));
+  // The bomber-role companion has no arrival clip either, and — unlike every other ally here —
+  // COMPANION_ARRIVE fires on every single room a build still has companions in, not once per
+  // run. `bomberIntroShown` (reset in startRun()) is what keeps this a one-time introduction
+  // rather than a card popping up at the start of every room for the rest of the run.
+  on(EVENTS.COMPANION_ARRIVE, () => {
+    if (bomberIntroShown || !run) return;
+    if (run.summons.companions.some((c) => c.role === "bomber")) {
+      bomberIntroShown = true;
+      triggerCommunication("bomber", "bomberIncoming", "");
+    }
   });
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
@@ -671,6 +756,17 @@ function startRun(options = {}) {
     // than skipping straight to the ship.
     const center = arenaCenter();
     dropPickup("medicCall", center.x, center.y, 0, Math.random);
+  }
+  if (testCommsKind === "girlfriend") activateGirlfriend(run);
+  else if (testCommsKind === "cruiser") triggerCruiserSupport(run);
+  else if (testCommsKind === "bounty") {
+    const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
+    triggerCommunication("bounty", "bountyIncoming", bountyClip, [
+      "audio/vo/playervsbounty_youagain.mp3",
+      "playerVsBountyAgain",
+    ]);
+  } else if (testCommsKind === "bomber") {
+    triggerCommunication("bomber", "bomberIncoming", "");
   }
 
   save.stats.runs++;

@@ -543,6 +543,51 @@ body {
   box-shadow: inset 0 0 0 1px rgba(77, 226, 255, 0.4);
 }
 
+/* ---- Comms test screen: floating balls ---- */
+
+.comms-ball-field {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1.4rem;
+  padding: 1.5rem 1rem;
+  width: min(28rem, 94vw);
+}
+
+.comms-ball {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  width: 6rem;
+  padding: 0.5rem 0.3rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(93, 255, 190, 0.3);
+  border-radius: 50%;
+  aspect-ratio: 1;
+  color: var(--text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  animation: comms-ball-float 3s ease-in-out infinite;
+}
+
+.comms-ball canvas {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+
+@keyframes comms-ball-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-0.6rem);
+  }
+}
+
 .lore-card {
   display: flex;
   align-items: center;
