@@ -514,6 +514,150 @@ export function drawRoomAnnouncement(ctx, label, elapsed) {
   ctx.restore();
 }
 
+/** Seconds the character card spends sliding in, holding, then sliding back out. */
+const CHAR_CARD_IN = 0.35;
+const CHAR_CARD_HOLD = 2.3;
+const CHAR_CARD_OUT = 0.4;
+const CHAR_CARD_TOTAL = CHAR_CARD_IN + CHAR_CARD_HOLD + CHAR_CARD_OUT;
+const CHAR_CARD_WIDTH = 320;
+const CHAR_CARD_HEIGHT = 78;
+
+/**
+ * One procedural bust per announcer portrait — drawn from the same primitives as everything
+ * else in the game rather than an image asset, so a new one is just a new case here. Each is
+ * sized to its own 56×56 box, centred at (0, 0).
+ * @param {CanvasRenderingContext2D} ctx @param {string} kind
+ */
+function drawAnnouncePortrait(ctx, kind) {
+  if (kind === "medical") {
+    // The medic ship's own palette, carried over to a face: a pale head under a green flight
+    // helmet, a glowing visor band, and the same cross badge the ship itself wears.
+    circle(ctx, 0, 4, 15, "#e7c9a9");
+    ctx.beginPath();
+    ctx.arc(0, -2, 17, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.closePath();
+    ctx.fillStyle = "#1a8a4c";
+    ctx.fill();
+    ctx.strokeStyle = "#bdffd8";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    withGlow(ctx, "rgba(120, 255, 190, 0.8)", 8, () => {
+      ctx.fillStyle = "#8dffce";
+      ctx.beginPath();
+      ctx.roundRect(-13, -6, 26, 8, 4);
+      ctx.fill();
+    });
+    withGlow(ctx, "rgba(220, 255, 235, 0.9)", 5, () => {
+      ctx.fillStyle = "#eafff2";
+      ctx.fillRect(-6, 14, 12, 3.6);
+      ctx.fillRect(-1.8, 9.4, 3.6, 12);
+    });
+    return;
+  }
+  // Fallback: a plain silhouette bust, so an announcer with no portrait case yet still shows
+  // something rather than a blank hole in the card.
+  circle(ctx, 0, 0, 17, "#3a4759");
+}
+
+/**
+ * The visual-novel-style announcer card: a portrait and a line of dialogue in the same
+ * bracket-cornered panel language the room-clear reward cards use, sliding in from the left
+ * edge, holding long enough to read, then sliding back out. Triggered on demand by whichever
+ * event wants to speak — see main.js's own MEDIC_SHIP_ARRIVE handler for the first user of it.
+ * @param {CanvasRenderingContext2D} ctx @param {string} portrait @param {string} message
+ * @param {number} elapsed seconds since the announcement started
+ */
+export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
+  if (!portrait || elapsed < 0 || elapsed > CHAR_CARD_TOTAL) return;
+
+  let t;
+  if (elapsed < CHAR_CARD_IN) {
+    t = elapsed / CHAR_CARD_IN;
+  } else if (elapsed > CHAR_CARD_TOTAL - CHAR_CARD_OUT) {
+    t = 1 - (elapsed - (CHAR_CARD_TOTAL - CHAR_CARD_OUT)) / CHAR_CARD_OUT;
+  } else {
+    t = 1;
+  }
+  // Eased rather than linear, so the slide has a bit of a settle to it instead of stopping dead.
+  const eased = 1 - (1 - t) * (1 - t);
+
+  const margin = 18;
+  const baseX = margin;
+  const y = viewport.height - 128;
+  const x = baseX - CHAR_CARD_WIDTH * (1 - eased);
+
+  ctx.save();
+  ctx.globalAlpha = eased;
+
+  // The panel: dark teal glass with bright bracket corners, the same frame language the
+  // reference mock uses rather than a plain rounded rect.
+  ctx.fillStyle = "rgba(6, 20, 18, 0.92)";
+  ctx.beginPath();
+  ctx.roundRect(x, y, CHAR_CARD_WIDTH, CHAR_CARD_HEIGHT, 6);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(93, 255, 190, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const bracket = 14;
+  ctx.strokeStyle = "#5dffbe";
+  ctx.lineWidth = 2.4;
+  for (const [cx, cy, dx, dy] of [
+    [x, y, 1, 1],
+    [x + CHAR_CARD_WIDTH, y, -1, 1],
+    [x, y + CHAR_CARD_HEIGHT, 1, -1],
+    [x + CHAR_CARD_WIDTH, y + CHAR_CARD_HEIGHT, -1, -1],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + bracket * dy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx + bracket * dx, cy);
+    ctx.stroke();
+  }
+
+  // The portrait, in its own smaller bracket-cornered box on the panel's left.
+  const portraitCx = x + 44;
+  const portraitCy = y + CHAR_CARD_HEIGHT / 2;
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.roundRect(portraitCx - 27, portraitCy - 27, 54, 54, 4);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(portraitCx, portraitCy);
+  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawAnnouncePortrait(ctx, portrait));
+  ctx.restore();
+
+  // The line itself, wrapped to the space left of the portrait.
+  ctx.fillStyle = "#dffff2";
+  ctx.font = fontString("700", 15);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const textX = portraitCx + 44;
+  const maxWidth = x + CHAR_CARD_WIDTH - 14 - textX;
+  wrapText(ctx, message, textX, y + CHAR_CARD_HEIGHT / 2, maxWidth, 17);
+
+  ctx.restore();
+}
+
+/** Simple centred-vertically word wrap for the announcer card's own line. */
+function wrapText(ctx, message, x, centerY, maxWidth, lineHeight) {
+  const words = message.split(" ");
+  const lines = [];
+  let current = "";
+  for (const word of words) {
+    const attempt = current ? `${current} ${word}` : word;
+    if (ctx.measureText(attempt).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = attempt;
+    }
+  }
+  if (current) lines.push(current);
+  const startY = centerY - ((lines.length - 1) * lineHeight) / 2;
+  lines.forEach((line, i) => ctx.fillText(line, x, startY + i * lineHeight));
+}
+
 /**
  * The swarm room's titan arriving: streaks converge in from both edges of the arena toward
  * where it's about to appear, tightening and brightening as its timer counts down, closing on

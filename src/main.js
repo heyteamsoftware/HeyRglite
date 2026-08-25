@@ -13,7 +13,8 @@ import { loadSave, saveGame, flushSave, resetSaveData } from "./core/storage.js"
 import { signInSilently, submitScore, showLeaderboard, getPlayerName } from "./core/playgames.js";
 import { on, EVENTS } from "./core/events.js";
 import { setLanguage, t } from "./data/texts.js";
-import { updateArena, confine } from "./game/arena.js";
+import { updateArena, confine, arenaCenter } from "./game/arena.js";
+import { dropPickup } from "./game/pickups.js";
 import {
   createRun,
   updateRun,
@@ -24,10 +25,10 @@ import {
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
 import { abilityLevelName } from "./game/abilities.js";
-import { triggerMedicShip } from "./game/medicship.js";
 import {
   renderScene,
   drawRoomAnnouncement,
+  drawCharacterAnnouncement,
   drawPedestalLabels,
   drawHintLabels,
   drawStarfield,
@@ -485,6 +486,24 @@ function triggerAnnounceText(label, time) {
   announceStart = time;
 }
 
+/** The character card's own state: portrait id, its line, and when it started. An empty
+ *  portrait means "not showing" — same pattern the banner text above uses. */
+let charAnnouncePortrait = "";
+let charAnnounceText = "";
+let charAnnounceStart = 0;
+
+/**
+ * Puts up the visual-novel-style announcer card: a portrait sliding in with a line of
+ * dialogue. Used for events that deserve a face and a sentence rather than just the plain
+ * banner text above — the medic ship's arrival is the first of these.
+ * @param {string} portrait @param {string} message @param {number} time
+ */
+function triggerCharacterAnnounce(portrait, message, time) {
+  charAnnouncePortrait = portrait;
+  charAnnounceText = message;
+  charAnnounceStart = time;
+}
+
 /**
  * Hands out a number of distinct random abilities immediately, for the test menu — a fresh
  * empty kit is not what someone jumping straight to floor 4's treasure room wants to see.
@@ -610,7 +629,10 @@ function startRun(options = {}) {
   // The medic ship's own entrance line, ducked the same way every other ally-arrival cue is.
   // Fires from triggerMedicShip() itself (see MEDIC_SHIP_ARRIVE's own doc) rather than the
   // pickup, so the test-menu button gets the voice too, not just a real asteroid drop.
-  on(EVENTS.MEDIC_SHIP_ARRIVE, () => playDuckedVoice("audio/vo/medical2.mp3"));
+  on(EVENTS.MEDIC_SHIP_ARRIVE, () => {
+    playDuckedVoice("audio/vo/medical2.mp3");
+    if (run) triggerCharacterAnnounce("medical", t("medicIncoming"), run.time);
+  });
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();
@@ -640,10 +662,16 @@ function startRun(options = {}) {
   // explicitly, the one time the event itself arrives too early to catch.
   if (!run.tutorial) announceRoom(run.room, run.time);
   setRoomReverb(run.room?.type);
-  // Only now, with every listener above already registered — triggerMedicShip() emits
-  // MEDIC_SHIP_ARRIVE synchronously, and calling it any earlier meant the voice line's own
-  // `on()` above hadn't been wired up yet to hear it.
-  if (testMedic) triggerMedicShip(run);
+  // Only now, with every listener above already registered — collecting the orb below fires
+  // MEDIC_CALL synchronously, and doing this any earlier meant the voice/announcement `on()`
+  // calls above hadn't been wired up yet to hear it.
+  if (testMedic) {
+    // The real thing, not a shortcut: drops the actual orb an asteroid would, floating in the
+    // arena's centre, so the test button exercises the whole pickup-then-call chain rather
+    // than skipping straight to the ship.
+    const center = arenaCenter();
+    dropPickup("medicCall", center.x, center.y, 0, Math.random);
+  }
 
   save.stats.runs++;
   saveGame(save);
@@ -1113,6 +1141,9 @@ function render(alpha) {
     // Outside the shake and the HUD both — this is announcing the room, not part of the
     // fight itself.
     if (announceLabel) drawRoomAnnouncement(ctx, announceLabel, run.time - announceStart);
+    if (charAnnouncePortrait) {
+      drawCharacterAnnouncement(ctx, charAnnouncePortrait, charAnnounceText, run.time - charAnnounceStart);
+    }
   } else {
     // The DOM menu owns the screen, but the canvas behind it isn't wasted any more — the same
     // starfield and bloom the fight uses keep drifting under it, so the title screen doesn't
