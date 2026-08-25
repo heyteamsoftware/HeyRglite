@@ -11,10 +11,51 @@ import { COLORS } from "../data/balance.js";
 
 /** @typedef {'rgplayer'|'medical'|'bounty'|'gfplayer'|'bomber'|'cruiser'|'mothership'|'serpent'} PortraitKind */
 
+/** Which kinds have a real image asset (see public/images/portraits/) rather than only the
+ *  procedural bust below — the rest fall back to their hand-drawn case until art exists for
+ *  them too. */
+const IMAGE_KINDS = new Set(["mothership", "serpent"]);
+/** @type {Map<string, HTMLImageElement>} */
+const imageCache = new Map();
+
+/** @param {string} kind @returns {HTMLImageElement} */
+function getPortraitImage(kind) {
+  let img = imageCache.get(kind);
+  if (!img) {
+    img = new Image();
+    img.src = `images/portraits/${kind}.png`;
+    imageCache.set(kind, img);
+  }
+  return img;
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx @param {PortraitKind|string} kind
  */
 export function drawPortrait(ctx, kind) {
+  if (IMAGE_KINDS.has(kind)) {
+    const img = getPortraitImage(kind);
+    // `complete` is true the instant the request fails too, not just on a real decode — the
+    // `naturalWidth` check is what actually tells a loaded image apart from a broken one, so a
+    // bad path falls back to the procedural bust below instead of drawing a blank square.
+    if (img.complete && img.naturalWidth > 0) {
+      const radius = 24;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 3, radius, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(img, -radius, 3 - radius, radius * 2, radius * 2);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 3, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+    // Still loading (or genuinely missing) this frame — falls through to the same procedural
+    // bust every other kind uses, so there's never a blank hole in the card while it resolves.
+  }
   switch (kind) {
     case "rgplayer":
       drawPilotBust(ctx, COLORS.player, "#fff6d9", { fin: true });

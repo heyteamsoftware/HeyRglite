@@ -27,6 +27,7 @@ import {
   enterTutorial,
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
+import { FLOORS } from "./data/floors.js";
 import { abilityLevelName } from "./game/abilities.js";
 import {
   renderScene,
@@ -273,12 +274,12 @@ function enterMenu() {
   // main_menu.mp3 belongs to the menu alone — coming back here (death, quitting mid-run)
   // always returns to it, whatever the last room happened to be playing.
   applyTrack(MUSIC.mainMenuTrack);
-  // The floor/boss jump and the "PROBAR PANTALLAS" screen are pulled out of the menu itself,
-  // by request — `buildTestScreen()` and the floor-picker UI in screens.js are left in place
-  // rather than deleted, since they still work fine and cost nothing sitting unused; this is
-  // only about what the menu offers, not the debug APK's own capabilities. `onTestScreens` is
-  // simply omitted below — showMenuScreen()'s own `if (actions.onTestScreens)` check is what
-  // keeps the button off the menu.
+  // The "PROBAR PANTALLAS" screen stays pulled from the menu, by the same original request —
+  // `buildTestScreen()` is left in place rather than deleted, since it still works fine and
+  // costs nothing sitting unused. `onTestScreens` is simply omitted below —
+  // showMenuScreen()'s own `if (actions.onTestScreens)` check is what keeps that button off
+  // the menu. The floor/boss jump right below it, though, is back: every boss has to be
+  // reachable directly to test its own pre-fight transmission card.
 
   showMenuScreen(
     {
@@ -370,6 +371,22 @@ function enterMenu() {
       // silent no-op on a device with no Play Games account, or in a browser during dev.
       onLeaderboard: () => showLeaderboard(),
     },
+    // The floor/boss jump, back on the menu — every boss (including floor 2's swarm, the
+    // General's own mothership) needs to be reachable directly to check its new pre-fight
+    // transmission card without playing all the way up to it first.
+    {
+      floorCount: FLOORS.length,
+      selectedFloor: testFloor,
+      bossMode: testBossMode,
+      onSelectFloor: (floor) => {
+        testFloor = floor;
+        enterMenu();
+      },
+      onToggleBoss: () => {
+        testBossMode = !testBossMode;
+        enterMenu();
+      },
+    },
   );
 }
 
@@ -406,7 +423,7 @@ function openPanel(builder) {
 const ROUND_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/round${n}.mp3`);
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
-const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/boss_line${n}.mp3`);
+const BOSS_LINE_CLIPS = [1, 2, 3].map((n) => `audio/vo/boss_nuevo${n}.mp3`);
 /** The bounty hunter's own entrance is one of these, picked at random each time it drops in —
  *  so three run-long encounters with the same rival never repeat the exact same line. */
 const BOUNTY_INTRO_CLIPS = [
@@ -469,12 +486,18 @@ function announceRoom(room, time) {
   // has had a chance to grab the mic first, so this is what makes the narrator "go first" in
   // the vast majority of real cases.
   const isRescue = room.rescue;
+  const isBoss = room.type === "boss";
   playSequencedVoice(clip, () => {
     // The distress call itself, chained right after the room's own intro line rather than
     // played over it — "protege al crucero" first, then the call for help, not both at once.
     // Routed through the same communication card every other ally uses, bomber portrait and
     // all, rather than a bare voice line with nothing on screen.
     if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
+    // Every boss fight — not just the General's own mothership — opens with the same
+    // encrypted taunt: the lore has him with no face of his own, only the mothership's
+    // signal, so it's his transmission riding in over whichever boss is actually on screen.
+    // No clip of its own; the cipher text carries it.
+    if (isBoss) triggerCommunication("mothership", "finalTransmission", "");
   });
 }
 
