@@ -728,20 +728,20 @@ function startRun(options = {}) {
     // — this timer can fire well after the player has quit and started a new run, and without
     // the check it would open a "bounty" conversation the new run never actually had.
     const encounteredIn = run;
+    // No card for the bounty hunter itself — only the player gets a communication card here.
+    // Its own line still plays as a voice cue at the usual 5s, just with nothing on screen.
     setTimeout(() => {
       if (run !== encounteredIn) return;
-      // The reply is pinned to a flat 7s from the encounter (2s after this line itself
-      // starts), not chained off this particular clip's own length — some of the random
-      // bounty lines run long enough that waiting for them to finish pushed the reply out
-      // much further than intended.
-      triggerCommunication(
-        "bounty",
-        "bountyIncoming",
-        bountyClip,
-        ["audio/vo/playervsbounty_youagain.mp3", "playerVsBountyAgain"],
-        2000,
-      );
+      playSequencedVoice(bountyClip);
     }, 5000);
+    // The player's reply is pinned to a flat 7s from the encounter, not chained off the
+    // bounty line's own length — some of the random lines run long enough that waiting for
+    // them to finish pushed this out much further than intended.
+    setTimeout(() => {
+      if (run !== encounteredIn || !run) return;
+      triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+      playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+    }, 7000);
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
@@ -814,11 +814,15 @@ function startRun(options = {}) {
   if (testCommsKind === "girlfriend") activateGirlfriend(run);
   else if (testCommsKind === "cruiser") triggerCruiserSupport(run);
   else if (testCommsKind === "bounty") {
+    // Matches the real encounter: no card for the bounty hunter, just its voice line, then
+    // the player's own card+voice.
     const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
-    triggerCommunication("bounty", "bountyIncoming", bountyClip, [
-      "audio/vo/playervsbounty_youagain.mp3",
-      "playerVsBountyAgain",
-    ]);
+    playSequencedVoice(bountyClip);
+    setTimeout(() => {
+      if (!run) return;
+      triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+      playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+    }, 2000);
   } else if (testCommsKind === "bomber") {
     triggerAllySquad(run);
   }

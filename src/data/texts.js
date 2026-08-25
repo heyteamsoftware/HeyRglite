@@ -177,7 +177,6 @@ export const TEXTS = {
     lore_serpent_bio:
       "No sirve al General ni a nadie. Es mas vieja que el Enjambre, mas vieja que las colonias: una maquina-bestia que dormia en los cinturones de asteroides mucho antes de que ninguna de las dos partes de esta guerra aprendiera a volar. Ataca a quien entra en su territorio, sin distincion.",
 
-    bountyIncoming: "OTRA VEZ NOS VEMOS LAS CARAS",
     gfIncoming: "¡VINE A AYUDAR, TE QUIERO!",
     bomberIncoming: "¡REFUERZOS RÁPIDOS EN CAMINO!",
     cruiserIncoming: "¡ESCOLTA PESADA DESPLEGADA!",
@@ -358,7 +357,6 @@ export const TEXTS = {
     lore_serpent_bio:
       "It serves no one, not the General, not anyone. Older than the Swarm, older than the colonies — a machine-beast that slept in the asteroid belts long before either side of this war learned to fly. It strikes anyone who enters its territory, without distinction.",
 
-    bountyIncoming: "WE MEET AGAIN",
     gfIncoming: "I CAME TO HELP, I LOVE YOU!",
     bomberIncoming: "FAST REINFORCEMENTS INBOUND!",
     cruiserIncoming: "HEAVY ESCORT DEPLOYED!",
