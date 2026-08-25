@@ -548,7 +548,10 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
 
   const cardWidth = viewport.width - CHAR_CARD_MARGIN * 2;
   const baseX = CHAR_CARD_MARGIN;
-  const y = viewport.height - 128;
+  // Sits right under the HUD's own health/shield bars (see hud.js's own top/barTop/shield
+  // math) rather than down by the joystick, so it reads as a transmission coming in over the
+  // status readout instead of floating in the middle of the play area.
+  const y = 16 + viewport.safe.top + 92;
   const x = baseX - cardWidth * (1 - eased);
 
   ctx.save();

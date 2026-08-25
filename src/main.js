@@ -505,6 +505,13 @@ function triggerAnnounceText(label, time) {
 let charAnnouncePortrait = "";
 let charAnnounceText = "";
 let charAnnounceStart = 0;
+/** Seconds left until the next unprompted idle line — reset in startRun() and re-rolled every
+ *  time one actually fires (see update()). */
+let rgIdleTimer = 0;
+/** @returns {number} */
+function nextRgIdleDelay() {
+  return 45 + Math.random() * 45;
+}
 
 /**
  * Puts up the visual-novel-style announcer card: a portrait sliding in with a line of
@@ -563,6 +570,49 @@ function triggerCommunication(portrait, lineTextKey, clip, reply, replyDelayMs) 
   if (replyDelayMs != null) setTimeout(respond, replyDelayMs);
   else if (clip) playSequencedVoice(clip, respond);
   else setTimeout(respond, SILENT_REPLY_DELAY);
+}
+
+/**
+ * RGPlayer's own unprompted banter — 25 one-off lines (see public/audio/vo/rgplayer/), grouped
+ * by the moment each one actually fits. No reply chain here: these are the player talking to
+ * themselves, not a two-way exchange.
+ */
+const RG_LINE_GROUPS = {
+  /** Clearing a room / a kill streak. */
+  clear: [1, 2, 3, 4, 5],
+  /** Picking up gold. */
+  gold: [6, 7, 8],
+  /** A dodge, or any close call that reads as "that shouldn't have worked". */
+  dodge: [9, 10, 11, 12],
+  /** Taking a real hit. */
+  hit: [13, 14, 15],
+  /** Walking into a new combat/elite/boss room. */
+  room: [16, 17, 18],
+  /** Picking an epic or legendary ability. */
+  rare: [19, 20],
+  /** A revive — the only one of these moments the player is still around to actually see. */
+  death: [21, 22],
+  /** Background chatter with no trigger of its own — see the idle timer in update(). */
+  idle: [23, 24, 25],
+};
+/** Minimum real seconds between any two RGPlayer banter lines, so the chatter reads as
+ *  occasional colour rather than a running commentary talking over everything else. */
+const RG_LINE_COOLDOWN = 14;
+let rgLineCooldownUntil = 0;
+
+/**
+ * @param {keyof typeof RG_LINE_GROUPS} group @param {number} [chance] 0..1, checked before the
+ *   cooldown so a group that's meant to be rare (gold, hit) doesn't eat the shared cooldown
+ *   window on every single trigger.
+ */
+function triggerRgLine(group, chance = 1) {
+  if (!run || performance.now() < rgLineCooldownUntil) return;
+  if (chance < 1 && Math.random() > chance) return;
+  const options = RG_LINE_GROUPS[group];
+  const n = options[Math.floor(Math.random() * options.length)];
+  rgLineCooldownUntil = performance.now() + RG_LINE_COOLDOWN * 1000;
+  triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (`rgLine_${n}`)), run.time);
+  playSequencedVoice(`audio/vo/rgplayer/${n}.mp3`);
 }
 
 /**
@@ -640,6 +690,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
   preloadVoice("audio/vo/player_bigone.mp3");
+  for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV
@@ -675,6 +726,8 @@ function startRun(options = {}) {
   // Belt and braces on top of triggerCommunication()'s own run-pinning: nothing from the last
   // run's conversation should still be on screen the instant this one's first frame renders.
   charAnnouncePortrait = "";
+  rgLineCooldownUntil = 0;
+  rgIdleTimer = nextRgIdleDelay();
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
@@ -760,6 +813,7 @@ function startRun(options = {}) {
   on(EVENTS.CLEAR_ROOM, () => {
     roomSilenced = true;
     pauseTrack();
+    triggerRgLine("clear", 0.5);
   });
   on(EVENTS.ENTER_ROOM, ({ room }) => {
     roomSilenced = false;
@@ -770,6 +824,19 @@ function startRun(options = {}) {
     if (room.type === "boss") musicSilenceTimer = Math.max(musicSilenceTimer, BOSS_ENTRANCE_SILENCE);
     // The tutorial keeps its own calm menu track going; the fight announcer would fight it.
     if (run && !run.tutorial) announceRoom(room, run.time);
+    if (room.type === "combat" || room.type === "elite" || room.type === "boss") {
+      triggerRgLine("room", room.type === "boss" ? 1 : 0.3);
+    }
+  });
+  // A real hit, a dodge, or a miracle revive — DAMAGED carries all three, so one listener
+  // picks the right banter group per shape of the payload.
+  on(EVENTS.DAMAGED, ({ dodged, revived, tookHullDamage }) => {
+    if (revived) triggerRgLine("death", 1);
+    else if (dodged) triggerRgLine("dodge", 0.15);
+    else if (tookHullDamage) triggerRgLine("hit", 0.12);
+  });
+  on(EVENTS.PICKUP, ({ kind }) => {
+    if (kind === "gold") triggerRgLine("gold", 0.03);
   });
   attachFeedback(run);
   // Lets the beat clock phase-lock to the real music. Absent in the simulator by design.
@@ -855,6 +922,8 @@ function presentChoice() {
     {
       onPick: (id) => {
         if (!run) return;
+        const rarity = ABILITIES_BY_ID.get(id)?.rarity;
+        if (rarity === "epic" || rarity === "legendary") triggerRgLine("rare", 1);
         chooseAbility(run, id);
         upgradeFeedback();
         // Everything the player has ever been offered goes into the Codex.
@@ -1147,6 +1216,15 @@ function update(dt) {
   reportKick(kickResult.available, kickResult.kick);
 
   updateRun(run, dt);
+
+  // RGPlayer's own idle chatter — no trigger of its own, just a long random wait re-rolled
+  // every time one actually lands (triggerRgLine's own cooldown still applies on top, so this
+  // firing while another line is already on screen just quietly no-ops and tries again later).
+  rgIdleTimer -= dt;
+  if (rgIdleTimer <= 0) {
+    rgIdleTimer = nextRgIdleDelay();
+    triggerRgLine("idle");
+  }
 
   // The one looping sound in the game: on for as long as any mothership is alive in the
   // room, off the instant the last one is gone.
