@@ -16,6 +16,7 @@ import { setLanguage, t } from "./data/texts.js";
 import { updateArena, confine, arenaCenter } from "./game/arena.js";
 import { dropPickup } from "./game/pickups.js";
 import { activateGirlfriend } from "./game/girlfriend.js";
+import { preloadPortraits } from "./render/portraits.js";
 import { triggerCruiserSupport } from "./game/cruiser.js";
 import { triggerAllySquad } from "./game/allies.js";
 import {
@@ -178,6 +179,7 @@ async function boot() {
   // context is created on the player's very first touch and never before.
   // The menu's track starts loading immediately, but can only begin playing after a gesture.
   preloadTrack(MUSIC.mainMenuTrack.url);
+  preloadPortraits();
 
   const unlockAudio = () => {
     initAudio();
@@ -497,7 +499,12 @@ function announceRoom(room, time) {
     // encrypted taunt: the lore has him with no face of his own, only the mothership's
     // signal, so it's his transmission riding in over whichever boss is actually on screen.
     // No clip of its own; the cipher text carries it.
-    if (isBoss) triggerCommunication("mothership", "finalTransmission", "");
+    if (isBoss) {
+      triggerCommunication("mothership", "finalTransmission", "", [
+        "audio/vo/player_bigone.mp3",
+        "playerBigOne",
+      ]);
+    }
   });
 }
 
@@ -658,6 +665,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
+  preloadVoice("audio/vo/player_bigone.mp3");
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV

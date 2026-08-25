@@ -17,16 +17,48 @@ import { COLORS } from "../data/balance.js";
 const IMAGE_KINDS = new Set(["mothership", "serpent"]);
 /** @type {Map<string, HTMLImageElement>} */
 const imageCache = new Map();
+/** One-shot "the image is ready" subscribers per kind — see onPortraitReady() below. */
+/** @type {Map<string, Set<() => void>>} */
+const loadCallbacks = new Map();
 
 /** @param {string} kind @returns {HTMLImageElement} */
 function getPortraitImage(kind) {
   let img = imageCache.get(kind);
   if (!img) {
     img = new Image();
+    img.onload = () => {
+      const callbacks = loadCallbacks.get(kind);
+      if (!callbacks) return;
+      loadCallbacks.delete(kind);
+      for (const cb of callbacks) cb();
+    };
     img.src = `images/portraits/${kind}.png`;
     imageCache.set(kind, img);
   }
   return img;
+}
+
+/** Warms up every real portrait image ahead of when it's actually needed — called once at
+ *  boot, same idea as the audio side's own preloadTrack()/preloadVoice(). */
+export function preloadPortraits() {
+  for (const kind of IMAGE_KINDS) getPortraitImage(kind);
+}
+
+/**
+ * For the DOM screens (the Codex's Lore tab, the comms test balls) that draw a portrait once
+ * into a static `<canvas>` rather than every frame like the in-run announcer card does:
+ * drawPortrait() falls back to the procedural bust on the very first call if the image asset
+ * hasn't finished loading yet, and nothing would ever repaint it once it has — this is the
+ * callback that lets those one-shot canvases redraw themselves the instant it's actually
+ * ready. A no-op call for anything without a real image asset (see IMAGE_KINDS above).
+ * @param {string} kind @param {() => void} onReady
+ */
+export function onPortraitReady(kind, onReady) {
+  if (!IMAGE_KINDS.has(kind)) return;
+  const img = getPortraitImage(kind);
+  if (img.complete && img.naturalWidth > 0) return;
+  if (!loadCallbacks.has(kind)) loadCallbacks.set(kind, new Set());
+  /** @type {Set<() => void>} */ (loadCallbacks.get(kind)).add(onReady);
 }
 
 /**

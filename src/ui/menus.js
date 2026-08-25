@@ -10,7 +10,7 @@ import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
-import { drawPortrait } from "../render/portraits.js";
+import { drawPortrait, onPortraitReady } from "../render/portraits.js";
 import { ENEMIES } from "../data/enemies.js";
 import { FLOORS } from "../data/floors.js";
 import {
@@ -622,6 +622,13 @@ function buildLoreTab(body) {
     const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
     ctx.translate(32, 34);
     drawPortrait(ctx, /** @type {any} */ (id));
+    // A real image asset can still be loading the first time this draws — see
+    // onPortraitReady()'s own doc for why a static canvas needs this and the in-run announcer
+    // card doesn't.
+    onPortraitReady(id, () => {
+      ctx.clearRect(-32, -34, 64, 64);
+      drawPortrait(ctx, /** @type {any} */ (id));
+    });
 
     const info = document.createElement("div");
     info.className = "lore-card-info";
