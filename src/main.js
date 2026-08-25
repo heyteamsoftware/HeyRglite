@@ -563,10 +563,7 @@ function startRun(options = {}) {
   run.infinityMode = infinity;
   if (tutorial) enterTutorial(run);
   if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
-  if (testMedic) {
-    run.player.health = run.player.stats.maxHealth * 0.4;
-    triggerMedicShip(run);
-  }
+  if (testMedic) run.player.health = run.player.stats.maxHealth * 0.4;
   mode = "playing";
   lastBossPhase = 0;
   musicSilenceTimer = 0;
@@ -643,6 +640,10 @@ function startRun(options = {}) {
   // explicitly, the one time the event itself arrives too early to catch.
   if (!run.tutorial) announceRoom(run.room, run.time);
   setRoomReverb(run.room?.type);
+  // Only now, with every listener above already registered — triggerMedicShip() emits
+  // MEDIC_SHIP_ARRIVE synchronously, and calling it any earlier meant the voice line's own
+  // `on()` above hadn't been wired up yet to hear it.
+  if (testMedic) triggerMedicShip(run);
 
   save.stats.runs++;
   saveGame(save);

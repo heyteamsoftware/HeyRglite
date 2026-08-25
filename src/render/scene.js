@@ -2157,23 +2157,63 @@ function drawMedicShip(ctx, m, player, time) {
     }
   }
 
+  // A slow halo pulse behind the hull — the same "something benevolent is here" read the heal
+  // pickup's own ring gives, just carried by the ship itself instead of a marker on the ground.
+  const halo = 0.85 + 0.15 * Math.sin(time * 3.2);
+  ring(ctx, m.x, m.y, 15 * halo, "rgba(70, 230, 140, 0.3)", 1.6);
+
   ctx.save();
   ctx.translate(m.x, m.y);
   ctx.rotate(m.facing + Math.PI / 2);
-  withGlow(ctx, "rgba(70, 230, 140, 0.7)", 14, () => {
-    // A rounded hull with the same plus-sign cross the heal pickup uses, so the ship reads as
-    // "the thing that heals you" on sight, before the chain even makes it obvious.
+
+  // Engine flare first, so the hull draws over its base — a bright core fading into a longer
+  // translucent tail, the same nozzle-with-a-bright-core language every other ship in the
+  // game uses for its own thrust.
+  const flare = 0.7 + 0.3 * Math.sin(time * 20 + m.x * 0.05);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = "rgba(140, 255, 190, 0.55)";
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = flare;
+  ctx.beginPath();
+  ctx.moveTo(-3, 11);
+  ctx.lineTo(-3, 11 + 8 * flare);
+  ctx.moveTo(3, 11);
+  ctx.lineTo(3, 11 + 8 * flare);
+  ctx.stroke();
+  ctx.restore();
+
+  withGlow(ctx, "rgba(70, 230, 140, 0.75)", 16, () => {
+    // A sleek shuttle silhouette — swept wings and a pointed nose, rather than the plain
+    // ellipse hull it started with — with twin fins so it reads as piloted, not a drone.
     ctx.beginPath();
-    ctx.ellipse(0, 0, 9, 12, 0, 0, TAU);
-    ctx.fillStyle = "#1f9c56";
+    ctx.moveTo(0, -13);
+    ctx.lineTo(5, -3);
+    ctx.lineTo(14, 8);
+    ctx.lineTo(7, 10);
+    ctx.lineTo(4, 6);
+    ctx.lineTo(-4, 6);
+    ctx.lineTo(-7, 10);
+    ctx.lineTo(-14, 8);
+    ctx.lineTo(-5, -3);
+    ctx.closePath();
+    ctx.fillStyle = "#1a8a4c";
     ctx.fill();
     ctx.strokeStyle = "#bdffd8";
     ctx.lineWidth = 1.4;
     ctx.stroke();
   });
-  ctx.fillStyle = "#eafff2";
-  ctx.fillRect(-5.5, -1.6, 11, 3.2);
-  ctx.fillRect(-1.6, -5.5, 3.2, 11);
+
+  // A pale cockpit dome up front, same pale-canopy treatment the player's own hull gets.
+  circle(ctx, 0, -5, 3.2, "#eafff2");
+
+  // The cross emblem, kept small and lit rather than filling the whole hull — a badge, not
+  // the ship's entire silhouette.
+  withGlow(ctx, "rgba(220, 255, 235, 0.9)", 6, () => {
+    ctx.fillStyle = "#eafff2";
+    ctx.fillRect(-4, 0.6, 8, 2.4);
+    ctx.fillRect(-1.2, -2.2, 2.4, 8);
+  });
   ctx.restore();
 }
 

@@ -102,7 +102,9 @@ export function updatePickups(run, dt) {
       // hold to fall back on if a piece is still short of the ship when it ends).
       p.vx += (dx / distance) * 1200 * dt;
       p.vy += (dy / distance) * 1200 * dt;
-    } else if (distance < magnet) {
+    } else if (p.kind !== "medicCall" && distance < magnet) {
+      // The medic ship's own orb stays put — walking over it is a deliberate choice, not
+      // something the magnet stat should just do for the player from across the room.
       // Pull accelerates as it closes, so collection feels decisive rather than gradual.
       const pull = 90 + (1 - distance / magnet) * 420;
       p.vx += (dx / distance) * pull * dt;
