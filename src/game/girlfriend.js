@@ -148,16 +148,38 @@ export function updateGirlfriend(run, dt) {
   const g = run.girlfriend;
   if (!g.active) return;
 
-  // Due to leave: once the room she's escorting is down to its last wave and that wave itself
-  // has thinned to 10% remaining (the same "nearly done" shape NEXT_WAVE_THRESHOLD reads
-  // elsewhere), she says her goodbyes and goes. `>=` rather than `===` on the room index is the
-  // safety net for a room type with no wave pool at all (a shop, an altar) landing on her exit
-  // room: `waveIndex >= waveCount` is true immediately there (0 >= 0), so she still leaves
-  // rather than lingering into a third room nothing here ever meant her to reach.
+  // Due to leave, once the room she's escorting is genuinely almost over — worked out
+  // differently per room shape, since "no enemies on screen this exact frame" means something
+  // different in each: a boss isn't part of the `enemies` pool at all (so it reads as "zero
+  // enemies" from the very first frame of the fight, not the last), and an ordinary combat
+  // room reads the same between two waves, or before its first one has even arrived, as it
+  // does once it's actually finished. `>=` rather than `===` on the room index is the safety
+  // net for landing her exit room past this one somehow (should never happen, but costs
+  // nothing to guard).
   const room = run.room;
-  if (run.roomIndex >= run.girlfriendDepartRoomIndex && room && room.waveIndex >= room.waveCount) {
-    const threshold = Math.max(1, Math.floor(room.waveSize * 0.1));
-    if (enemies.count <= threshold) {
+  if (run.roomIndex >= run.girlfriendDepartRoomIndex && room) {
+    let due = false;
+    if (room.boss) {
+      // Just before the kill, not at the fight's own start — health starts full.
+      due = !room.boss.dead && room.boss.health / room.boss.maxHealth <= 0.1;
+    } else if (room.type === "shop" || room.type === "treasure" || room.type === "altar") {
+      // Nothing here for her to escort at all.
+      due = true;
+    } else if (room.type === "waves") {
+      // Modo Oleadas has no "last wave" to wait for — a lull between waves is the closest
+      // equivalent, good enough for the rare case of her showing up here at all.
+      due = enemies.count <= 1;
+    } else {
+      // An ordinary combat/elite room, or the asteroid field, or the special mothership-swarm
+      // variant of a combat room (waveCount 0 from the start, but mothershipSpawns holds it
+      // back here until its own three minis have actually arrived): only once every wave and
+      // every queued arrival that was ever coming has actually shown up and resolved does
+      // "down to the last enemy or two" actually mean the fight is nearly done.
+      const settled =
+        room.waveIndex >= room.waveCount && room.pending.length === 0 && room.mothershipSpawns.length === 0;
+      due = settled && enemies.count <= 1;
+    }
+    if (due) {
       g.active = false;
       emit(EVENTS.GIRLFRIEND_DEPART, {});
       return;
