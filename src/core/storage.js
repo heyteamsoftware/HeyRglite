@@ -111,10 +111,21 @@ export function defaultSave() {
     /** The ship's own hull colour, picked from the colour screen next to "Arcade" — one of
      * SHIP_COLORS' ids, "yellow" (the game's original colour) by default. */
     shipColor: "yellow",
+    /** Premium row's own ids the player has actually bought with cores — see
+     *  SHIP_COLORS_PREMIUM in data/balance.js and buildShipColorScreen() in ui/menus.js. */
+    purchasedColors: /** @type {string[]} */ ([]),
     /** True once the player has actually won a run (see onDeath()'s own `won` handling) while
-     * "Tu Novia Se Une A La Batalla" had been picked at some point in that same run — the one
+     * the girlfriend had been met at some point in that same run (run.girlfriendMet) — the one
      * way the pink hull unlocks. */
     pinkUnlocked: false,
+    /** True once a run has reached wave 25 of Modo Oleadas — unlocks the ember hull colour. */
+    emberColorUnlocked: false,
+    /** True once a plain Arcade run has actually been won — unlocks the crimson hull colour.
+     *  The same condition wavesModeUnlocked checks, set alongside it rather than reusing that
+     *  flag's own name here for clarity. */
+    crimsonColorUnlocked: false,
+    /** True once save.stats.runs has reached 10 — unlocks the steel hull colour. */
+    steelColorUnlocked: false,
   };
 }
 
@@ -143,6 +154,7 @@ function migrate(version, data) {
     unlockedClasses: Array.isArray(data?.unlockedClasses)
       ? data.unlockedClasses
       : base.unlockedClasses,
+    purchasedColors: Array.isArray(data?.purchasedColors) ? data.purchasedColors : base.purchasedColors,
     settings: { ...base.settings, ...(data?.settings ?? {}) },
     stats: { ...base.stats, ...(data?.stats ?? {}) },
   };

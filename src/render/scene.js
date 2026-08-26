@@ -116,10 +116,6 @@ export function renderScene(run, alpha, hint) {
   // A real boss fight, or one of Modo Oleadas' own injected mini-bosses (see wavesmode.js,
   // which reuses this same `room.boss` slot on purpose to get this exact backdrop for free).
   const isBossRoom = Boolean(run.room?.boss);
-  // The whole of Modo Oleadas gets the menu's own black-hole star, boss moment or not — it has
-  // no floor of its own to be lit by a planet, and reads as the one place in the game closest
-  // in spirit to "the menu you just came from, now hostile".
-  const isWavesMode = run.room?.type === "waves";
   const isShopTreasureAltar =
     run.room?.type === "shop" || run.room?.type === "treasure" || run.room?.type === "altar";
   ctx.fillStyle = COLORS.background;
@@ -127,21 +123,13 @@ export function renderScene(run, alpha, hint) {
   drawStarfield(ctx, run.time, warpIntensity(run));
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-  if (isBossRoom || isWavesMode) {
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(arena.left, arena.top, arena.width, arena.height);
-    ctx.clip();
-    drawBlackHoleStar(
-      ctx, run.time, arena.left + arena.width * 0.5, arena.top + arena.height * 0.3, arena.width * 0.22,
-    );
-    ctx.restore();
-  } else if (isShopTreasureAltar) {
-    // A shop, treasure or altar room borrows the boss room's own eclipse instead of a fixed
-    // planet — none of the three have a fight of their own to light, so the same "dead black
-    // disc, corona burning around the rim" reads as the moment's own quiet gravity instead.
+  // A boss room (real or one of Modo Oleadas' own mini-bosses) is eclipsed rather than lit by
+  // its planet: the arena darkens and the sky above it is taken over by the occulted disc and
+  // its corona. A shop, treasure or altar room borrows the exact same backdrop — none of the
+  // three have a fight of their own to light either, so the same quiet gravity reads right for
+  // them too. Modo Oleadas outside of a mini-boss moment gets an ordinary planet like any other
+  // combat room, keyed off its own synthetic floor (see wavesModeFloor() in wavesmode.js).
+  if (isBossRoom || isShopTreasureAltar) {
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
     drawEclipse(ctx, run.time);
@@ -1034,6 +1022,10 @@ const PLANET_COLORS = [
  * @param {number} roomIndex
  * @param {number} time
  */
+/** A stand-in "floor" for the main menu's own planet — see drawMenuBackdrop() below, which has
+ *  no real run/floor to read one from. Only `.index` is ever read by drawBackgroundPlanet(). */
+const MENU_PLANET_THEME = { index: 2 };
+
 function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   const key = theme.index * 37 + roomIndex;
   const side = key % 2 === 0 ? 1 : -1;
@@ -1097,162 +1089,20 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
 }
 
 /**
- * A supermassive black hole dressed as a "star": a true-black event horizon at the centre —
- * no visible ring or disk drawn around it, just a rotating hotspot and a handful of embers
- * tracing its own unseen orbit — wrapped in a huge, slowly roiling red envelope of gas that is
- * what actually reads as a "star" from a distance. Built from the same "many faint stacked
- * rings instead of a canvas blur filter" trick every other soft body in this game's own
- * menu/HUD art already uses, just scaled up and layered several times over.
- * @param {CanvasRenderingContext2D} ctx @param {number} time
- * @param {number} cx @param {number} cy @param {number} radius the event horizon's own radius
- */
-function drawBlackHoleStar(ctx, time, cx, cy, radius) {
-  ctx.save();
-
-  // The envelope: a huge, off-round nebula, its edges wobbling slowly rather than sitting
-  // static, fading to fully translucent well before its own outer edge.
-  const envelopeRadius = radius * 2.1;
-  for (let i = 18; i >= 1; i--) {
-    const wobble = Math.sin(time * 0.13 + i * 0.6) * radius * 0.06;
-    ctx.globalAlpha = 0.022;
-    ctx.fillStyle = "#c8202c";
-    ctx.beginPath();
-    ctx.ellipse(
-      cx + wobble * 0.4,
-      cy - wobble * 0.25,
-      envelopeRadius * (1 + i * 0.045),
-      envelopeRadius * (0.85 + i * 0.045),
-      Math.sin(time * 0.025) * 0.18,
-      0,
-      TAU,
-    );
-    ctx.fill();
-  }
-  const envelopeGradient = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, envelopeRadius);
-  envelopeGradient.addColorStop(0, "rgba(255,90,60,0.5)");
-  envelopeGradient.addColorStop(0.5, "rgba(196,30,44,0.26)");
-  envelopeGradient.addColorStop(1, "rgba(110,10,18,0)");
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = envelopeGradient;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, envelopeRadius, envelopeRadius * 0.86, 0, 0, TAU);
-  ctx.fill();
-
-  // Dark filaments: a few slow-drifting arcs of cooler, denser gas threaded through the glow,
-  // multiplied on rather than drawn flat so they read as shadow within the cloud, not paint
-  // on top of it.
-  ctx.globalCompositeOperation = "multiply";
-  for (let i = 0; i < 5; i++) {
-    const a = i * 1.31 + time * 0.02;
-    const fx = cx + Math.cos(a) * envelopeRadius * 0.38;
-    const fy = cy + Math.sin(a) * envelopeRadius * 0.3;
-    ctx.strokeStyle = "rgba(60,4,10,0.3)";
-    ctx.lineWidth = radius * 0.06;
-    ctx.beginPath();
-    ctx.arc(fx, fy, envelopeRadius * (0.28 + i * 0.07), a, a + 1.7);
-    ctx.stroke();
-  }
-  ctx.globalCompositeOperation = "source-over";
-
-  // The event horizon itself: total black, painted straight over the envelope's own middle.
-  // Infalling matter, unseen as a ring but still very much there: a rotating hotspot and a
-  // handful of embers spiralling inward along the same invisible orbit. Each one is sorted by
-  // which half of that orbit it is currently on — sin(angle) < 0 stands in for "the far side,
-  // behind the horizon" — and drawn in the matching pass around the event horizon itself, so
-  // the orbit actually reads as passing behind the black core on one side and in front of it
-  // on the other, rather than every last one always floating on top of it.
-  const orbitRx = radius * 1.6;
-  const orbitRy = radius * 0.4;
-  const spinAngle = time * 0.4;
-  const glows = [];
-  glows.push({
-    x: cx + Math.cos(spinAngle) * orbitRx * 0.7,
-    y: cy + Math.sin(spinAngle) * orbitRy * 0.7,
-    r: radius * 0.6,
-    inner: "rgba(255,255,255,0.5)",
-    outer: "rgba(255,255,255,0)",
-    behind: Math.sin(spinAngle) < 0,
-  });
-  const emberCount = 9;
-  for (let i = 0; i < emberCount; i++) {
-    const cycle = 4.4;
-    const t = (time / cycle + i / emberCount) % 1;
-    const angle = i * 2.33 + time * 1.1;
-    const fall = 1 - t;
-    const emberAlpha = Math.sin(t * Math.PI) * 0.85;
-    glows.push({
-      x: cx + Math.cos(angle) * orbitRx * (0.22 + fall * 0.85),
-      y: cy + Math.sin(angle) * orbitRy * (0.22 + fall * 0.85),
-      r: radius * 0.05 * (0.5 + fall),
-      inner: `rgba(255,244,214,${emberAlpha.toFixed(3)})`,
-      outer: "rgba(255,180,90,0)",
-      behind: Math.sin(angle) < 0,
-    });
-  }
-
-  const drawGlow = (glow) => {
-    const gradient = ctx.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.r);
-    gradient.addColorStop(0, glow.inner);
-    gradient.addColorStop(1, glow.outer);
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(glow.x, glow.y, glow.r, 0, TAU);
-    ctx.fill();
-  };
-
-  ctx.globalCompositeOperation = "lighter";
-  for (const glow of glows) if (glow.behind) drawGlow(glow);
-
-  ctx.globalCompositeOperation = "source-over";
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#020103";
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, TAU);
-  ctx.fill();
-
-  ctx.globalCompositeOperation = "lighter";
-  for (const glow of glows) if (!glow.behind) drawGlow(glow);
-  ctx.restore();
-
-  // A handful of small, soft, distant galaxies scattered well outside the envelope — the
-  // "entorno cosmico" that sells this thing's scale against the rest of the universe.
-  ctx.save();
-  const galaxyCount = 5;
-  for (let i = 0; i < galaxyCount; i++) {
-    const angle = (i / galaxyCount) * TAU + time * 0.008 + i * 1.7;
-    const dist = envelopeRadius * (1.15 + (i % 3) * 0.22);
-    const gx = cx + Math.cos(angle) * dist;
-    const gy = cy + Math.sin(angle) * dist * 0.55;
-    const gr = radius * (0.05 + (i % 2) * 0.025);
-    const galaxyGradient = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-    galaxyGradient.addColorStop(0, "rgba(255,175,120,0.4)");
-    galaxyGradient.addColorStop(1, "rgba(255,175,120,0)");
-    ctx.fillStyle = galaxyGradient;
-    ctx.beginPath();
-    ctx.arc(gx, gy, gr, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-/**
- * The whole main-menu backdrop: a full-screen scrolling grid and a black-hole "star" — a true
- * event horizon wrapped in a blinding, spinning accretion disk and a huge roiling red envelope
- * — on its own free-running clock rather than any room's. Nothing here reads game state, so it
- * is safe to call before a run exists. The travelling-through-space feel comes from the
- * starfield itself (see main.js's own drawStarfield() call, a small constant warp rather than
- * anything drawn here). Sized to actually occupy a real share of the screen rather than sit as
- * a small decorative circle — legible text over it is the DOM screen's own job, not this
- * canvas's: `.screen`'s translucent scrim (see styles.css) is what keeps the title and buttons
- * readable over whatever is drawn back here, so this can be as big and bright as the subject
- * calls for.
+ * The whole main-menu backdrop: a full-screen scrolling grid and an ordinary planet, the same
+ * drawBackgroundPlanet() every combat room uses — swapped in for the earlier bespoke black-hole
+ * centrepiece, which cost too much fill-rate for what it added. `arena` is already sized before
+ * the menu ever shows (see updateArena() at boot in main.js), so this can call straight into
+ * the real combat-room drawing code with a synthetic floor rather than needing a menu-only
+ * variant. The travelling-through-space feel comes from the starfield itself (see main.js's own
+ * drawStarfield() call, a small constant warp rather than anything drawn here).
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
 export function drawMenuBackdrop(ctx, time) {
   const w = viewport.width;
   const h = viewport.height;
 
-  drawBlackHoleStar(ctx, time, w * 0.5, h * 0.34, Math.min(w, h) * 0.34);
+  drawBackgroundPlanet(ctx, MENU_PLANET_THEME, 0, time, 0.1);
 
   // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
   // on its own slow clock instead of a room's beat.

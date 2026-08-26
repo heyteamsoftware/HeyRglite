@@ -1161,7 +1161,20 @@ function onDeath(payload) {
   // Modo Oleadas unlocks only by actually winning a plain Arcade run — unlike Infinity above,
   // "the run ended" is not enough here; see the mode's own request: "una vez que el jugador se
   // haya pasado el modo arcade".
-  if (payload?.won && !run.infinityMode && !run.wavesMode) save.wavesModeUnlocked = true;
+  if (payload?.won && !run.infinityMode && !run.wavesMode) {
+    save.wavesModeUnlocked = true;
+    // Same condition, a second, differently-named flag: the crimson hull colour's own unlock,
+    // kept separate from wavesModeUnlocked so SHIP_COLORS reads as "beat Arcade" rather than
+    // pointing at a flag named after an unrelated mode.
+    save.crimsonColorUnlocked = true;
+  }
+  // The ember hull colour: reaching Modo Oleadas' own first mini-boss wave (25) — see
+  // wavesmode.js's own MINIBOSS milestone, the same number reused here rather than a second
+  // constant to keep in sync.
+  if (run.wavesMode && (run.room?.waveIndex ?? 0) >= 25) save.emberColorUnlocked = true;
+  // The steel hull colour: sticking around for ten runs, win or lose — save.stats.runs already
+  // counts every one, incremented the instant a run starts (see startRun()).
+  if (save.stats.runs >= 10) save.steelColorUnlocked = true;
   // Class unlocks are keyed on "how many bosses deep did this run get" (see unlockClasses()'s
   // own floorReached math) — a proxy that only holds for a real Arcade/Infinity run, where the
   // floors and their bosses are fought in a fixed order. Modo Oleadas' mini-bosses rotate

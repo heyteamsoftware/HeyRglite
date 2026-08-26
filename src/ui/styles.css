@@ -494,6 +494,16 @@ body {
   cursor: default;
 }
 
+/* A premium colour the player can already afford, priced rather than dashed-and-muted like an
+   unaffordable one — the tint (set inline per swatch, same as an unlocked colour's own border)
+   is what tells the player this one is a real, reachable choice right now. */
+.color-priced {
+  border-style: solid;
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffc83d;
+  font-weight: 700;
+}
+
 /* ---- Panels: Lab, Classes, Codex, Settings ---- */
 
 .screen.panel {

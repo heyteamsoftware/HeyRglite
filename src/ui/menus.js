@@ -8,7 +8,7 @@
 import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS, abilityIconKey } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
-import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
+import { JUKEBOX_TRACKS, SHIP_COLORS, SHIP_COLORS_PREMIUM, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
 import { drawPortraitSquare, onPortraitReady } from "../render/portraits.js";
@@ -130,9 +130,11 @@ export function buildLabScreen(save, actions) {
 /**
  * The ship-colour screen: the same row-of-small-buttons picker every other selection in the
  * game already uses (the floor jump, room-type tests), just tinted per option instead of
- * labelled — so it reads as part of the same UI language rather than a one-off widget. Locked
- * colours (currently just pink) are left out of the row entirely until actually unlocked, the
- * same "hidden, not shown-and-disabled" rule Modo Infinity's own menu button follows.
+ * labelled — so it reads as part of the same UI language rather than a one-off widget. Two
+ * rows: the free/milestone-earned row (SHIP_COLORS) and, below it, a second row bought outright
+ * with cores (SHIP_COLORS_PREMIUM). A colour still to unlock (or still to save up for) is shown
+ * as a real "?"-or-priced slot rather than hidden, so the picker itself is what tells the
+ * player there's more to chase.
  * @param {import('../core/storage.js').SaveData} save
  * @param {{ onBack: () => void, onChange: () => void }} actions
  * @returns {HTMLElement}
@@ -173,15 +175,38 @@ export function buildShipColorScreen(save, actions) {
   };
   renderPreview();
 
+  const wallet = document.createElement("p");
+  wallet.className = "wallet";
+  const refreshWallet = () => {
+    wallet.textContent = `${t("cores")}: ${save.cores}`;
+  };
+  refreshWallet();
+  body.append(wallet);
+
   const row = document.createElement("div");
   row.className = "color-row";
   body.append(row);
 
-  /** @type {{id: string, el: HTMLButtonElement}[]} */
-  const options = [];
+  const premiumRow = document.createElement("div");
+  premiumRow.className = "color-row";
+  body.append(premiumRow);
+
+  // Selection is read straight off each swatch's own `data-color-id` rather than a parallel
+  // list kept in sync by hand — the premium row rebuilds itself from scratch on every
+  // purchase (see rebuildPremiumRow() below), and a list would just accumulate stale entries
+  // for buttons that no longer exist every time that happened.
+  const select = (id) => {
+    save.shipColor = id;
+    applyShipColor(id);
+    actions.onChange();
+    refresh();
+    // The preview reads COLORS.player live off the very next animation frame — no separate
+    // redraw call needed here.
+  };
   const refresh = () => {
-    for (const { id, el } of options) {
-      el.classList.toggle("color-selected", save.shipColor === id);
+    for (const el of [...row.children, ...premiumRow.children]) {
+      const btn = /** @type {HTMLButtonElement} */ (el);
+      btn.classList.toggle("color-selected", Boolean(btn.dataset.colorId) && btn.dataset.colorId === save.shipColor);
     }
   };
 
@@ -193,27 +218,56 @@ export function buildShipColorScreen(save, actions) {
       swatch.className = "btn btn-color-option";
       swatch.style.borderColor = entry.hex;
       swatch.style.background = `${entry.hex}2e`;
-      swatch.addEventListener("click", () => {
-        save.shipColor = entry.id;
-        applyShipColor(entry.id);
-        actions.onChange();
-        refresh();
-        // The preview reads COLORS.player live off the very next animation frame — no separate
-        // redraw call needed here.
-      });
-      options.push({ id: entry.id, el: swatch });
+      swatch.dataset.colorId = entry.id;
+      swatch.addEventListener("click", () => select(entry.id));
     } else {
-      // A colour still to be unlocked (or, for the two `mystery` entries, still to even be
-      // decided) — shown as a real slot rather than hidden, so the picker itself is the thing
-      // that tells the player there's more to chase, not a wiki.
       swatch.className = "btn btn-color-option color-mystery";
       swatch.textContent = "?";
       swatch.disabled = true;
     }
     row.append(swatch);
   }
-  refresh();
 
+  // Buying a colour changes every other premium swatch's own affordability at once (the
+  // wallet just dropped), so the whole row is rebuilt from scratch after a purchase rather
+  // than patching one button in place — also how it's first built, below.
+  function rebuildPremiumRow() {
+    premiumRow.replaceChildren();
+    for (const entry of SHIP_COLORS_PREMIUM) {
+      const swatch = document.createElement("button");
+      const purchased = save.purchasedColors.includes(entry.id);
+      if (purchased) {
+        swatch.className = "btn btn-color-option";
+        swatch.style.borderColor = entry.hex;
+        swatch.style.background = `${entry.hex}2e`;
+        swatch.dataset.colorId = entry.id;
+        swatch.addEventListener("click", () => select(entry.id));
+      } else {
+        // Not bought yet: the price stands in for the "?" the free row uses, tinted toward
+        // the colour it's guarding so working down the row still reads as a row of colours,
+        // not a row of plain price tags. Unaffordable ones stay tappable-looking but do
+        // nothing on tap, same as the Lab's own out-of-reach upgrades — the player should see
+        // what they're saving towards, not have it hidden until they can already afford it.
+        const affordable = save.cores >= entry.cost;
+        swatch.className = affordable ? "btn btn-color-option color-priced" : "btn btn-color-option color-mystery";
+        if (affordable) swatch.style.borderColor = entry.hex;
+        swatch.textContent = `${entry.cost}`;
+        swatch.addEventListener("click", () => {
+          if (save.cores < entry.cost) return;
+          save.cores -= entry.cost;
+          save.purchasedColors.push(entry.id);
+          select(entry.id);
+          refreshWallet();
+          rebuildPremiumRow();
+        });
+      }
+      premiumRow.append(swatch);
+    }
+    refresh();
+  }
+
+  rebuildPremiumRow();
+  refresh();
   return screen;
 }
 
@@ -474,10 +528,10 @@ export function buildCodexScreen(save, actions) {
 
   const tabs = document.createElement("div");
   tabs.className = "codex-tabs";
-  const abilitiesTabBtn = button(t("codexTabAbilities"), () => showTab("abilities"), "btn codex-tab");
-  const enemiesTabBtn = button(t("codexTabEnemies"), () => showTab("enemies"), "btn codex-tab");
   const loreTabBtn = button(t("codexTabLore"), () => showTab("lore"), "btn codex-tab");
-  tabs.append(abilitiesTabBtn, enemiesTabBtn, loreTabBtn);
+  const enemiesTabBtn = button(t("codexTabEnemies"), () => showTab("enemies"), "btn codex-tab");
+  const abilitiesTabBtn = button(t("codexTabAbilities"), () => showTab("abilities"), "btn codex-tab");
+  tabs.append(loreTabBtn, enemiesTabBtn, abilitiesTabBtn);
 
   const content = document.createElement("div");
   content.className = "panel-body";
@@ -496,7 +550,7 @@ export function buildCodexScreen(save, actions) {
   }
 
   body.append(tabs, content);
-  showTab("abilities");
+  showTab("lore");
 
   return screen;
 }

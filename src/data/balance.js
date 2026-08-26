@@ -128,11 +128,10 @@ export const JUKEBOX_TRACKS = (() => {
  * The hull colours offered on the ship-colour screen next to "Arcade". Yellow (the game's
  * original colour) is always first and always the default; every unflagged entry here is
  * available from the very first launch. A `locked` entry stays a "?" square on the picker
- * until `save[entry.unlockFlag]` is true — see onDeath() in main.js for pink's own unlock.
- * The four `mystery` entries have no colour or unlock condition decided yet: they exist purely
- * so the picker already shows there's more to come (and fills out a clean two rows of five),
- * turning into real entries (a hex, a glow, an unlockFlag) the moment that's actually decided —
- * nothing about the picker itself needs to change when that happens.
+ * until `save[entry.unlockFlag]` is true — see onDeath() in main.js for where each of these
+ * actually flips. The former `mystery` placeholders are now real: one per real milestone
+ * (beating Infinity, reaching Modo Oleadas' first mini-boss wave, beating a plain Arcade run,
+ * and sticking around for ten runs total).
  */
 export const SHIP_COLORS = [
   { id: "yellow", hex: "#faff33", glow: "rgba(250, 255, 51, 0.4)" },
@@ -141,13 +140,36 @@ export const SHIP_COLORS = [
   { id: "violet", hex: "#b46bff", glow: "rgba(180, 107, 255, 0.4)" },
   { id: "white", hex: "#f4f7fb", glow: "rgba(244, 247, 251, 0.4)" },
   { id: "pink", hex: "#ff6edc", glow: "rgba(255, 110, 220, 0.4)", locked: true, unlockFlag: "pinkUnlocked" },
-  // No colour decided yet — hex/glow are placeholders never actually read, since the picker
-  // renders a "?" for any entry it can't resolve as unlocked rather than using these.
-  { id: "mystery_1", hex: "", glow: "", locked: true, mystery: true },
-  { id: "mystery_2", hex: "", glow: "", locked: true, mystery: true },
-  { id: "mystery_3", hex: "", glow: "", locked: true, mystery: true },
-  { id: "mystery_4", hex: "", glow: "", locked: true, mystery: true },
+  // Beating a run in Modo Infinity — the exact same condition Infinity Hard's own unlock
+  // already checks (see hardUnlocked in storage.js), reused rather than duplicated.
+  { id: "indigo", hex: "#5d3dff", glow: "rgba(93, 61, 255, 0.4)", locked: true, unlockFlag: "hardUnlocked" },
+  // Reaching Modo Oleadas' first mini-boss wave (25) — see WAVE_COLOR_MILESTONE in
+  // wavesmode.js and its own check in onDeath().
+  { id: "ember", hex: "#ff7a1a", glow: "rgba(255, 122, 26, 0.4)", locked: true, unlockFlag: "emberColorUnlocked" },
+  // Beating a plain Arcade run — the same condition wavesModeUnlocked checks, set alongside
+  // it in onDeath() rather than reusing that flag's own name here for clarity.
+  { id: "crimson", hex: "#ff3d5c", glow: "rgba(255, 61, 92, 0.4)", locked: true, unlockFlag: "crimsonColorUnlocked" },
+  // Ten runs played in total, win or lose — save.stats.runs already counts every one.
+  { id: "steel", hex: "#9db4c9", glow: "rgba(157, 180, 201, 0.4)", locked: true, unlockFlag: "steelColorUnlocked" },
 ];
+
+/**
+ * A second row of hull colours, bought outright with cores instead of earned by a milestone —
+ * see buildShipColorScreen() in ui/menus.js and save.purchasedColors. Priced in the order
+ * they're listed, cheapest first, so working down the row is the natural order to buy in.
+ */
+export const SHIP_COLORS_PREMIUM = [
+  { id: "mint", hex: "#3dffc7", glow: "rgba(61, 255, 199, 0.4)", cost: 150 },
+  { id: "coral", hex: "#ff8f6b", glow: "rgba(255, 143, 107, 0.4)", cost: 250 },
+  { id: "azure", hex: "#3dc7ff", glow: "rgba(61, 199, 255, 0.4)", cost: 400 },
+  { id: "lime", hex: "#c2ff3d", glow: "rgba(194, 255, 61, 0.4)", cost: 600 },
+  { id: "obsidian", hex: "#1a1a22", glow: "rgba(220, 220, 255, 0.5)", cost: 900 },
+];
+
+/** Every hull colour in the game, both rows — the one list applyShipColor() and the death/
+ *  pause-screen ship preview actually search, so a purchased premium colour resolves exactly
+ *  like an earned one everywhere that reads a ship's own colour by id. */
+export const ALL_SHIP_COLORS = [...SHIP_COLORS, ...SHIP_COLORS_PREMIUM];
 
 /**
  * Applies a chosen hull colour to the shared palette every render function already reads
@@ -157,7 +179,7 @@ export const SHIP_COLORS = [
  *   first (yellow, the default).
  */
 export function applyShipColor(id) {
-  const entry = SHIP_COLORS.find((c) => c.id === id) ?? SHIP_COLORS[0];
+  const entry = ALL_SHIP_COLORS.find((c) => c.id === id) ?? SHIP_COLORS[0];
   COLORS.player = entry.hex;
   COLORS.playerGlow = entry.glow;
 }
