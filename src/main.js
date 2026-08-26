@@ -403,10 +403,15 @@ const ROUND_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/round${n}.mp3`);
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
 const BOSS_LINE_CLIPS = [1, 2, 3].map((n) => `audio/vo/boss_nuevo${n}.mp3`);
-/** The bounty hunter's own entrance is one of these, picked at random each time it drops in —
- *  so three run-long encounters with the same rival never repeat the exact same line. */
+/** The narrator's own dedicated line for this encounter — "BOUNTY HUNTER!" — the same role
+ *  boss_fight.mp3/round1.mp3/elite_combat.mp3 play for every other room type. Used to live
+ *  mixed into the character pool below with only a 1-in-5 chance of ever actually playing,
+ *  and even then arriving on a blind delay instead of firing first like every other room's
+ *  narrator line — this is what "the narrator doesn't always speak" turned out to be. */
+const BOUNTY_ENCOUNTER_NARRATOR_CLIP = "audio/vo/bounty_hunter_intro.mp3";
+/** The bounty hunter's own entrance line, picked at random each time it drops in — so three
+ *  run-long encounters with the same rival never repeat the exact same line. */
 const BOUNTY_INTRO_CLIPS = [
-  "audio/vo/bounty_hunter_intro.mp3",
   "audio/vo/bh_2.mp3",
   "audio/vo/bh_3.mp3",
   "audio/vo/bh_4.mp3",
@@ -696,6 +701,7 @@ function startRun(options = {}) {
   // encounter needs them — the bounty hunter's own lines are the one voice cue in the game
   // that can fire well before the player has heard anything else this run, so there is no
   // earlier line's own cold-start to have quietly done this favour for them already.
+  preloadVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP);
   for (const clip of BOUNTY_INTRO_CLIPS) preloadVoice(clip);
   preloadVoice("audio/vo/bounty_hunter_death.mp3");
   preloadVoice("audio/vo/girlfriend_join.mp3");
@@ -761,30 +767,37 @@ function startRun(options = {}) {
     // left it running right through the line. Pausing it outright, not just holding off the
     // next sync, is what actually gives the line a silent room to land in.
     pauseTrack();
-    // Not forced: the bounty hunter is a character, and the rule stands even here — the
-    // narrator always goes first. If a room's own announcer line is still playing, this
-    // queues behind it instead of cutting it off. A flat 5s real-time delay is layered on top
-    // so the line doesn't crash in the instant the narrator's own line ends — it still queues
-    // behind a longer narrator line if that hasn't finished by then.
-    const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
     // Pinned the same way triggerCommunication() itself pins the run its own reply chains off
-    // — this timer can fire well after the player has quit and started a new run, and without
-    // the check it would open a "bounty" conversation the new run never actually had.
+    // — a clip's own `onended` can fire well after the player has quit and started a new run,
+    // and without this check the tail of this chain would open a "bounty" conversation the
+    // new run never actually had.
     const encounteredIn = run;
-    // No card for the bounty hunter itself — only the player gets a communication card here.
-    // Its own line still plays as a voice cue at the usual 5s, just with nothing on screen.
-    setTimeout(() => {
+    // A real chain now, same shape announceRoom() already uses for every other room: the
+    // narrator's own line goes first because it's queued first, full stop — not because
+    // nothing else happened to be playing at the right moment. Its `onDone` is what plays the
+    // bounty hunter's own line, and *that* clip's own `onDone` is what queues the player's
+    // reply — each step only starts once the one before it has actually finished, so this can
+    // never race, skip a step, or land out of order regardless of how long any one line runs.
+    playSequencedVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP, () => {
       if (run !== encounteredIn) return;
-      playSequencedVoice(bountyClip);
-    }, 5000);
-    // The player's reply is pinned to a flat 7s from the encounter, not chained off the
-    // bounty line's own length — some of the random lines run long enough that waiting for
-    // them to finish pushed this out much further than intended.
-    setTimeout(() => {
-      if (run !== encounteredIn || !run) return;
-      triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
-      playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
-    }, 7000);
+      const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
+      // No card for the bounty hunter itself — only the player gets a communication card in
+      // this encounter — so this is a bare playSequencedVoice() rather than
+      // triggerCommunication(). A short fixed beat before it, same idea as
+      // SILENT_REPLY_DELAY elsewhere, so it doesn't crash in the instant the narrator's line
+      // ends.
+      setTimeout(() => {
+        if (run !== encounteredIn) return;
+        playSequencedVoice(bountyClip, () => {
+          if (!run || run !== encounteredIn) return;
+          setTimeout(() => {
+            if (!run || run !== encounteredIn) return;
+            triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+            playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+          }, SILENT_REPLY_DELAY);
+        });
+      }, SILENT_REPLY_DELAY);
+    });
   });
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
@@ -885,15 +898,19 @@ function startRun(options = {}) {
   if (testCommsKind === "girlfriend") activateGirlfriend(run);
   else if (testCommsKind === "cruiser") triggerCruiserSupport(run);
   else if (testCommsKind === "bounty") {
-    // Matches the real encounter: no card for the bounty hunter, just its voice line, then
-    // the player's own card+voice.
-    const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
-    playSequencedVoice(bountyClip);
-    setTimeout(() => {
-      if (!run) return;
-      triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
-      playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
-    }, 2000);
+    // Matches the real encounter's own chain: narrator line first (always), then the bounty
+    // hunter's own line, then the player's card+voice — each one only starting once the last
+    // has actually finished.
+    const testedIn = run;
+    playSequencedVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP, () => {
+      if (run !== testedIn) return;
+      const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
+      playSequencedVoice(bountyClip, () => {
+        if (!run || run !== testedIn) return;
+        triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+        playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+      });
+    });
   } else if (testCommsKind === "bomber") {
     triggerAllySquad(run);
   }
