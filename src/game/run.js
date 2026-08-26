@@ -859,7 +859,8 @@ function enterRoom(run) {
   // transition, which Modo Oleadas has none of, so the `!run.room` guard is really just
   // defensive; the player-placement/audio setup below it still runs every call, harmlessly.
   if (run.wavesMode) {
-    if (!run.room) {
+    const firstEntry = !run.room;
+    if (firstEntry) {
       run.roomIndex = WAVES_MODE_ROOM_INDEX;
       run.room = createWavesArena(run.rng);
     }
@@ -878,6 +879,10 @@ function enterRoom(run) {
     deployCompanions(run.summons, run.player.stats);
     clearArsenal(run.arsenal);
     emit(EVENTS.ENTER_ROOM, { run, room: run.room });
+    // A pick before the first enemy even arrives, rather than waiting for wave 5 — an endless
+    // arena's very first stretch is otherwise the one moment in the whole run with no reward
+    // cadence anywhere near it yet.
+    if (firstEntry) offerChoice(run);
     return;
   }
 

@@ -281,8 +281,14 @@ function driveBot(run) {
   // Never back away from a boss: it is the only thing in the room worth being near.
   const facingBoss = Boolean(run.room?.boss && !run.room.boss.dead);
 
-  if (nearest && bestSq < 130 * 130 && !facingBoss) {
-    // Too close: back away, which is what a real player does.
+  if (nearest && bestSq < 130 * 130 && !facingBoss && enemies.count !== 1) {
+    // Too close: back away, which is what a real player does. Skipped with exactly one enemy
+    // left (see the `enemies.count === 1` branch below) — otherwise a stationary target (a
+    // turret, say) sitting right at this threshold and a player idle-drifting near it can trade
+    // "too close, back off" against its own drift back in forever, which is exactly the "bot
+    // orbited a corner turret for three minutes" stall that branch's own comment already
+    // describes; this just makes sure that fix actually wins the tie against this one instead
+    // of losing to it every time the last enemy happens to be within backing-off range.
     aimAt(player, player.x - (nearest.x - player.x), player.y - (nearest.y - player.y));
   } else if (nearest && bestSq > (range * 0.7) ** 2) {
     // Too far to shoot: close in. Without this the bot stalemates against anything that

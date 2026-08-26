@@ -1166,6 +1166,42 @@ function drawBlackHoleStar(ctx, time, cx, cy, radius) {
   ctx.beginPath();
   ctx.arc(cx, cy, radius * 1.1, Math.PI * 1.08, Math.PI * 1.92);
   ctx.stroke();
+
+  // A rotating hotspot: the disk is spinning even where nothing else here visibly moves, so
+  // one bright patch of infalling matter sweeps slowly around it, brightest as it passes the
+  // near side.
+  const spinAngle = time * 0.4;
+  const hx = cx + Math.cos(spinAngle) * diskRx * 0.7;
+  const hy = cy + Math.sin(spinAngle) * diskRy * 0.7;
+  const hotspot = ctx.createRadialGradient(hx, hy, 0, hx, hy, radius * 0.6);
+  hotspot.addColorStop(0, "rgba(255,255,255,0.5)");
+  hotspot.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = hotspot;
+  ctx.beginPath();
+  ctx.arc(hx, hy, radius * 0.6, 0, TAU);
+  ctx.fill();
+
+  // Infalling matter: small embers spiralling in along the disk's own plane, born at its outer
+  // edge and swallowed at its inner one — the one piece of this that reads as motion rather
+  // than just a slow drift, even at a glance.
+  const emberCount = 9;
+  for (let i = 0; i < emberCount; i++) {
+    const cycle = 4.4;
+    const t = (time / cycle + i / emberCount) % 1;
+    const angle = i * 2.33 + time * 1.1;
+    const fall = 1 - t;
+    const px = cx + Math.cos(angle) * diskRx * (0.22 + fall * 0.85);
+    const py = cy + Math.sin(angle) * diskRy * (0.22 + fall * 0.85);
+    const emberAlpha = Math.sin(t * Math.PI) * 0.85;
+    const emberRadius = radius * 0.05 * (0.5 + fall);
+    const emberGradient = ctx.createRadialGradient(px, py, 0, px, py, emberRadius);
+    emberGradient.addColorStop(0, `rgba(255,244,214,${emberAlpha.toFixed(3)})`);
+    emberGradient.addColorStop(1, "rgba(255,180,90,0)");
+    ctx.fillStyle = emberGradient;
+    ctx.beginPath();
+    ctx.arc(px, py, emberRadius, 0, TAU);
+    ctx.fill();
+  }
   ctx.restore();
 
   // A handful of small, soft, distant galaxies scattered well outside the envelope — the
@@ -1191,19 +1227,22 @@ function drawBlackHoleStar(ctx, time, cx, cy, radius) {
 
 /**
  * The whole main-menu backdrop: a full-screen scrolling grid and a black-hole "star" — a true
- * event horizon wrapped in a blinding accretion disk and a huge roiling red envelope — on its
- * own free-running clock rather than any room's. Nothing here reads game state, so it is safe
- * to call before a run exists. The travelling-through-space feel comes from the starfield
- * itself (see main.js's own drawStarfield() call, a small constant warp rather than anything
- * drawn here). Positioned off to one side, bleeding past the top edge, so its own scale reads
- * without ever sitting behind the title or the buttons.
+ * event horizon wrapped in a blinding, spinning accretion disk and a huge roiling red envelope
+ * — on its own free-running clock rather than any room's. Nothing here reads game state, so it
+ * is safe to call before a run exists. The travelling-through-space feel comes from the
+ * starfield itself (see main.js's own drawStarfield() call, a small constant warp rather than
+ * anything drawn here). Sized to actually occupy a real share of the screen rather than sit as
+ * a small decorative circle — legible text over it is the DOM screen's own job, not this
+ * canvas's: `.screen`'s translucent scrim (see styles.css) is what keeps the title and buttons
+ * readable over whatever is drawn back here, so this can be as big and bright as the subject
+ * calls for.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
 export function drawMenuBackdrop(ctx, time) {
   const w = viewport.width;
   const h = viewport.height;
 
-  drawBlackHoleStar(ctx, time, w * 0.86, h * 0.18, Math.min(w, h) * 0.16);
+  drawBlackHoleStar(ctx, time, w * 0.5, h * 0.34, Math.min(w, h) * 0.34);
 
   // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
   // on its own slow clock instead of a room's beat.

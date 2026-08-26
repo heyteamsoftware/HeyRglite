@@ -97,7 +97,7 @@ export function showLanguageScreen(onPick) {
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
  * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean, hardUnlocked:boolean, wavesModeUnlocked:boolean, bestWave:number}} progress
- * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onWavesMode: () => void, onShipColor: () => void,
+ * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onArcadeHard: () => void, onWavesMode: () => void, onShipColor: () => void,
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
@@ -133,54 +133,26 @@ export function showResumePrompt(actions) {
 }
 
 /**
- * Explains Modo Infinity before it starts: abilities are picked silently on the player's
- * behalf, and nothing ever pauses the run to ask about anything, for its whole length.
- * @param {{ onStart: () => void, onBack: () => void }} actions
+ * A short, one-screen explainer shown before any non-Arcade mode starts — Arcade itself needs
+ * no introduction (it's the default, "Jugar"), but every variant on it gets one line or two
+ * naming what's different before committing to it. One generic screen rather than one per mode:
+ * the four callers (Infinity, Infinity Hard, Arcade Hard, Modo Oleadas) differ only in which
+ * text keys they pass in.
+ * @param {{ titleKey: import('../data/texts.js').TextKey, bodyKey: import('../data/texts.js').TextKey, onStart: () => void, onBack: () => void }} opts
  */
-export function showInfinityIntroScreen(actions) {
+export function showModeIntroScreen({ titleKey, bodyKey, onStart, onBack }) {
   const screen = document.createElement("div");
   screen.className = "screen";
 
   const title = document.createElement("h1");
-  title.textContent = t("infinityIntroTitle");
+  title.textContent = t(titleKey);
 
   const body = document.createElement("p");
   body.className = "menu-subtitle";
   body.style.whiteSpace = "pre-line";
-  body.textContent = t("infinityIntroBody");
+  body.textContent = t(bodyKey);
 
-  screen.append(
-    title,
-    body,
-    button(t("infinityStart"), actions.onStart),
-    button(t("back"), actions.onBack),
-  );
-  present(screen);
-}
-
-/**
- * Explains Modo Oleadas before it starts: one fixed arena, no exit, an escalating cadence of
- * waves/elites/bounty/mini-bosses/swarm events — see wavesmode.js for the exact numbers.
- * @param {{ onStart: () => void, onBack: () => void }} actions
- */
-export function showWavesIntroScreen(actions) {
-  const screen = document.createElement("div");
-  screen.className = "screen";
-
-  const title = document.createElement("h1");
-  title.textContent = t("wavesModeIntroTitle");
-
-  const body = document.createElement("p");
-  body.className = "menu-subtitle";
-  body.style.whiteSpace = "pre-line";
-  body.textContent = t("wavesModeIntroBody");
-
-  screen.append(
-    title,
-    body,
-    button(t("infinityStart"), actions.onStart),
-    button(t("back"), actions.onBack),
-  );
+  screen.append(title, body, button(t("infinityStart"), onStart), button(t("back"), onBack));
   present(screen);
 }
 
@@ -225,10 +197,16 @@ export function showMenuScreen(progress, actions, testTools) {
     screen.append(infinity);
   }
   // Hidden until the player has actually won a run in Modo Infinity — see save.hardUnlocked.
+  // The same flag also unlocks Arcade Hard, right below: both are the same difficulty toggle,
+  // just applied to a different base mode, so they share one unlock rather than each needing
+  // its own condition.
   if (progress.hardUnlocked) {
     const hard = button(t("infinityHard"), actions.onInfinityHard);
     hard.classList.add("btn-infinity");
     screen.append(hard);
+    const arcadeHard = button(t("arcadeHard"), actions.onArcadeHard);
+    arcadeHard.classList.add("btn-infinity");
+    screen.append(arcadeHard);
   }
   // Hidden until the player has actually won a plain Arcade run — see save.wavesModeUnlocked.
   if (progress.wavesModeUnlocked) {

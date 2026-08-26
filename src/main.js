@@ -91,8 +91,7 @@ import {
   showDeniedRewardScreen,
   showBuiltScreen,
   showResumePrompt,
-  showInfinityIntroScreen,
-  showWavesIntroScreen,
+  showModeIntroScreen,
 } from "./ui/screens.js";
 import {
   buildClassScreen,
@@ -348,19 +347,33 @@ function enterMenu() {
         startRun();
       },
       onInfinityMode: () => {
-        showInfinityIntroScreen({
+        showModeIntroScreen({
+          titleKey: "infinityIntroTitle",
+          bodyKey: "infinityIntroBody",
           onStart: () => startRun({ infinity: true }),
           onBack: enterMenu,
         });
       },
       onInfinityHard: () => {
-        showInfinityIntroScreen({
+        showModeIntroScreen({
+          titleKey: "infinityHard",
+          bodyKey: "infinityHardIntroBody",
           onStart: () => startRun({ infinity: true, hard: true }),
           onBack: enterMenu,
         });
       },
+      onArcadeHard: () => {
+        showModeIntroScreen({
+          titleKey: "arcadeHard",
+          bodyKey: "arcadeHardIntroBody",
+          onStart: () => startRun({ hard: true }),
+          onBack: enterMenu,
+        });
+      },
       onWavesMode: () => {
-        showWavesIntroScreen({
+        showModeIntroScreen({
+          titleKey: "wavesModeIntroTitle",
+          bodyKey: "wavesModeIntroBody",
           onStart: () => startRun({ waves: true }),
           onBack: enterMenu,
         });

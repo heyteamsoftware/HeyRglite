@@ -256,6 +256,19 @@ export function createStats() {
 /** @typedef {ReturnType<typeof createStats>} Stats */
 
 /**
+ * A systemic, undescribed-on-the-card buff to the two lowest ability rarities — a common pick
+ * applies as though it already had 0.4 of a second stack, a rare as though it had 0.25 —
+ * specifically to soften the very start of a run, when common/rare is nearly all that is on
+ * offer. The bump is proportionally largest at 1 stack and tapers as real stacks pile on, which
+ * is exactly the "early game, not the late game" shape the request asked for. Epic and
+ * legendary are untouched, and this never rewrites RARITY_COLORS/RARITY_WEIGHTS/desc text —
+ * cards still say exactly what one real stack does, this only changes how strong that stack
+ * actually is once applied.
+ * @type {Record<string, number>}
+ */
+const EARLY_GAME_BUFF = { common: 0.4, rare: 0.25 };
+
+/**
  * Rebuilds `player.stats` from scratch. The only function permitted to write stats.
  * @param {import('./player.js').Player} player
  * @param {Array<{id:string, stacks:number}>} acquired in acquisition order
@@ -273,7 +286,14 @@ export function recalcStats(player, acquired, metaLevels = {}, classId = "core",
     const ability = ABILITIES_BY_ID.get(entry.id);
     if (!ability) continue;
     try {
-      ability.apply(stats, entry.stacks);
+      // Common and rare abilities apply as if a fraction of an extra stack were already
+      // owned — see EARLY_GAME_BUFF's own doc for why. Every apply() in data/abilities.js
+      // uses its stack count as a pure linear/multiplicative scalar (confirmed: none branch
+      // or round on it), so a fractional boost here is safe across the whole roster and never
+      // changes the ratio between an ability's own upside and downside, just how far along
+      // its curve a single copy already sits.
+      const buff = EARLY_GAME_BUFF[ability.rarity] ?? 0;
+      ability.apply(stats, entry.stacks + buff);
     } catch (error) {
       // A broken ability must not end the run. It is skipped and reported.
       console.error(`Ability "${entry.id}" failed to apply:`, error);
