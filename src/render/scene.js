@@ -1468,12 +1468,26 @@ function drawPickups(ctx, alpha, time) {
       // Its own hue too, and bigger than the ally-squad orb — this one calls in something a
       // whole size class larger, and it should look like it before it is even collected.
       const pulse = 0.85 + 0.15 * Math.sin(time * 2.6);
-      ring(ctx, x, y + bob, 16 * pulse, "rgba(255, 107, 168, 0.35)", 2);
-      ring(ctx, x, y + bob, 10 * pulse, "rgba(255, 107, 168, 0.5)", 1.5);
-      withGlow(ctx, "rgba(255, 107, 168, 0.9)", 22, () => {
-        circle(ctx, x, y + bob, 9 * pulse, "#ff6ba8");
+      ring(ctx, x, y + bob, 16 * pulse, "rgba(255, 154, 61, 0.35)", 2);
+      ring(ctx, x, y + bob, 10 * pulse, "rgba(255, 154, 61, 0.5)", 1.5);
+      withGlow(ctx, "rgba(255, 154, 61, 0.9)", 22, () => {
+        circle(ctx, x, y + bob, 9 * pulse, "#ff9a3d");
       });
-      circle(ctx, x, y + bob, 3.5, "#fff0f6");
+      circle(ctx, x, y + bob, 3.5, "#fff5e8");
+      continue;
+    }
+
+    if (p.kind === "girlfriendCall") {
+      // Her own pink, the exact hue the pinkUnlocked ship colour uses (see SHIP_COLORS in
+      // balance.js) — the same find that unlocks it should look like it while still on the
+      // ground. Previously had no dedicated case at all and fell through to the plain gold
+      // coin below, which is why it never actually read as pink in game.
+      const pulse = 0.85 + 0.15 * Math.sin(time * 3.2);
+      ring(ctx, x, y + bob, 14 * pulse, "rgba(255, 110, 220, 0.35)", 2);
+      withGlow(ctx, "rgba(255, 110, 220, 0.9)", 20, () => {
+        circle(ctx, x, y + bob, 8.5 * pulse, "#ff6edc");
+      });
+      circle(ctx, x, y + bob, 3, "#fff0fb");
       continue;
     }
 
