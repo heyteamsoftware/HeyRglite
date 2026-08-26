@@ -482,6 +482,8 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
     return null;
   }
 
+  emit(EVENTS.ENEMY_SPAWNED, { id });
+
   const groupTotal = Math.max(1, Math.round(data.groupSize ?? 1));
   const primary = buildEnemy(data, x, y, healthScale, 0, groupTotal);
 

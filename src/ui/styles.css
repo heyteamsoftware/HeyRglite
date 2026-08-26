@@ -757,6 +757,11 @@ body {
   background: rgba(93, 255, 190, 0.06);
 }
 
+.lore-card-locked {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .lore-card-info {
   display: flex;
   flex-direction: column;

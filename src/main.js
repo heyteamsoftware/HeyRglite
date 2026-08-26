@@ -470,6 +470,9 @@ function announceRoom(room, time) {
   if (room.type === "boss") {
     clip = "audio/vo/boss_fight.mp3";
     triggerAnnounceText(ANNOUNCE_LABELS.boss, time);
+    // No comms card for the boss itself (see below), so its Lore entry has to unlock right
+    // here instead of riding triggerCharacterAnnounce() the way every other cast member's does.
+    if (room.boss) rememberDiscoveredCharacter(room.boss.id);
   } else if (room.type === "elite") {
     clip = "audio/vo/elite_combat.mp3";
     triggerAnnounceText(ANNOUNCE_LABELS.elite, time);
@@ -576,6 +579,10 @@ function triggerCharacterAnnounce(portrait, message, time) {
   charAnnouncePortrait = portrait;
   charAnnounceText = message;
   charAnnounceStart = time;
+  // Every character-carded moment in the game funnels through this one function — the Lore
+  // tab's own "met in a run" tracking piggybacks on it rather than needing its own call at
+  // every individual trigger site.
+  rememberDiscoveredCharacter(portrait);
 }
 
 /** The player's own generic thank-you pool — a random pick plays whenever an ally arrives
@@ -794,6 +801,16 @@ function startRun(options = {}) {
 
   // Subscribed per run: createRun() clears listeners, so nothing leaks between expeditions.
   on(EVENTS.DEATH, onDeath);
+  // The mothership family and the snake/chainer never get a comms card of their own — the
+  // Lore tab counts actually meeting one on screen as "discovered" instead, the same way the
+  // boss branch above does for a room's own boss.
+  on(EVENTS.ENEMY_SPAWNED, ({ id }) => {
+    if (id === "mothership" || id === "mothershipMini" || id === "mothershipTitan") {
+      rememberDiscoveredCharacter("mothership");
+    } else if (id === "snake" || id === "chainer") {
+      rememberDiscoveredCharacter("serpent");
+    }
+  });
   // The bounty hunter intercepts mid-jump, right after the room it interrupted already fired
   // its own CLEAR_ROOM and went quiet — no ENTER_ROOM ever follows to lift that silence, since
   // there is no new room, just the encounter. Without this the whole fight stayed muted.
@@ -1083,6 +1100,13 @@ function rememberDiscovered(ids) {
     }
   }
   if (changed) saveGame(save);
+}
+
+/** @param {string} id one of LORE_CAST's own ids, see ui/menus.js */
+function rememberDiscoveredCharacter(id) {
+  if (save.discoveredCharacters.includes(id)) return;
+  save.discoveredCharacters.push(id);
+  saveGame(save);
 }
 
 function onDeath(payload) {

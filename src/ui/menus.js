@@ -464,6 +464,7 @@ function describeAbility(ability) {
  */
 export function buildCodexScreen(save, actions) {
   const discovered = new Set(save.discovered);
+  const discoveredCharacters = new Set(save.discoveredCharacters);
   const { screen, body } = shell(
     `${t("codex")}  ${discovered.size}/${ABILITIES.length}`,
     actions.onBack,
@@ -486,7 +487,7 @@ export function buildCodexScreen(save, actions) {
     loreTabBtn.classList.toggle("tab-active", tab === "lore");
     content.replaceChildren();
     if (tab === "abilities") buildAbilitiesTab(content, discovered);
-    else buildLoreTab(content);
+    else buildLoreTab(content, discoveredCharacters);
   }
 
   body.append(tabs, content);
@@ -630,45 +631,54 @@ const LORE_CAST = [
  * The Codex's own "LORE" tab: the campaign's story up top, then one card per named
  * character — portrait, role and a short bio — expanding into the fuller text on tap, the
  * same reveal-on-click language the abilities tab already uses for its own detail cards.
- * @param {HTMLElement} body
+ * Undiscovered characters get the same silhouette treatment the abilities tab gives an
+ * ability the player hasn't picked yet — met in an actual run before they'll say who they are.
+ * @param {HTMLElement} body @param {Set<string>} discoveredCharacters
  */
-function buildLoreTab(body) {
+function buildLoreTab(body, discoveredCharacters) {
   const heading = document.createElement("h3");
   heading.className = "codex-category";
-  heading.textContent = `${t("codexTabLore")}  (${LORE_CAST.length})`;
+  heading.textContent = `${t("codexTabLore")}  (${discoveredCharacters.size}/${LORE_CAST.length})`;
   body.append(heading);
 
   for (const id of LORE_CAST) {
+    const found = discoveredCharacters.has(id);
     const card = document.createElement("div");
-    card.className = "lore-card";
+    card.className = found ? "lore-card" : "lore-card lore-card-locked";
 
     const portrait = document.createElement("canvas");
     portrait.className = "lore-portrait";
     portrait.width = 64;
     portrait.height = 64;
-    const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
-    ctx.translate(32, 32);
-    drawPortraitSquare(ctx, /** @type {any} */ (id), 60);
-    // A real image asset can still be loading the first time this draws — see
-    // onPortraitReady()'s own doc for why a static canvas needs this and the in-run announcer
-    // card doesn't.
-    onPortraitReady(id, () => {
-      ctx.clearRect(-32, -32, 64, 64);
+    if (found) {
+      const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
+      ctx.translate(32, 32);
       drawPortraitSquare(ctx, /** @type {any} */ (id), 60);
-    });
+      // A real image asset can still be loading the first time this draws — see
+      // onPortraitReady()'s own doc for why a static canvas needs this and the in-run announcer
+      // card doesn't.
+      onPortraitReady(id, () => {
+        ctx.clearRect(-32, -32, 64, 64);
+        drawPortraitSquare(ctx, /** @type {any} */ (id), 60);
+      });
+    }
 
     const info = document.createElement("div");
     info.className = "lore-card-info";
     const name = document.createElement("span");
     name.className = "lore-card-name";
-    name.textContent = t(/** @type {any} */ (`lore_${id}_name`));
+    name.textContent = found
+      ? t(/** @type {any} */ (`lore_${id}_name`))
+      : "?".repeat(Math.min(10, t(/** @type {any} */ (`lore_${id}_name`)).length));
     const role = document.createElement("span");
     role.className = "lore-card-role";
-    role.textContent = t(/** @type {any} */ (`lore_${id}_role`));
+    role.textContent = found ? t(/** @type {any} */ (`lore_${id}_role`)) : "—";
     info.append(name, role);
 
     card.append(portrait, info);
     body.append(card);
+
+    if (!found) continue;
 
     let detail = /** @type {HTMLElement|null} */ (null);
     card.addEventListener("click", () => {

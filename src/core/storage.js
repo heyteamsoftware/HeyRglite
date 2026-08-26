@@ -77,6 +77,11 @@ export function defaultSave() {
     metaLevels: /** @type {Record<string, number>} */ ({}),
     /** Ability ids the player has seen, for the Codex. */
     discovered: /** @type {string[]} */ ([]),
+    /** Lore-cast character ids the player has actually met in a run, for the Codex's own Lore
+     *  tab — "rgplayer" ships pre-discovered below (see the migrate() step) since the player is
+     *  always themselves from the very first frame; the other twelve fill in the same
+     *  as-you-go way `discovered` above does. */
+    discoveredCharacters: /** @type {string[]} */ (["rgplayer"]),
     /** Class ids unlocked by defeating bosses. */
     unlockedClasses: /** @type {string[]} */ (["core"]),
     selectedClass: "core",
@@ -126,6 +131,9 @@ function migrate(version, data) {
     ...data,
     metaLevels: { ...base.metaLevels, ...(data?.metaLevels ?? {}) },
     discovered: Array.isArray(data?.discovered) ? data.discovered : base.discovered,
+    discoveredCharacters: Array.isArray(data?.discoveredCharacters)
+      ? data.discoveredCharacters
+      : base.discoveredCharacters,
     unlockedClasses: Array.isArray(data?.unlockedClasses)
       ? data.unlockedClasses
       : base.unlockedClasses,
