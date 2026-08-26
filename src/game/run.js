@@ -133,10 +133,6 @@ const ORB_GATHER_MAX_TIME = 2;
 /** How long the collected boss orbs hold their victory-lap orbit before the strike wing is
  * actually called in. Long enough to register as a deliberate beat, not a hitch. */
 export const BOSS_ORBIT_HOLD_TIME = 1.1;
-/** Seconds after a real arrival (not the jump's own midpoint — see enterRoom()'s own comment)
- * before the guaranteed rare-ally pickup actually drops. Long enough that the jump has visibly
- * finished and the fight has started before anything new appears. */
-const ALLY_GUARANTEED_DELAY = 1.4;
 
 /**
  * @param {number} [seed]
@@ -153,6 +149,28 @@ const ALLY_GUARANTEED_DELAY = 1.4;
  *   this exact id instead of rolling one from the floor's own pool — see createRoom() in
  *   room.js. Only meaningful alongside forceRoomVariant === 'special'.
  */
+
+/**
+ * A single comparable number for "how good is this run", scoped to the run's own mode — see
+ * save.stats.bestScoreArcade/Infinity/Waves in storage.js for why these stay three separate
+ * numbers instead of one. Exported rather than kept local to onDeath() in main.js: the HUD
+ * reads this same formula every frame to show the score live, not just once at the end.
+ *
+ * Arcade and Infinity share a formula: depth reached is what actually separates a good run
+ * from a great one, kills and leftover gold break ties within the same floor, and a full clear
+ * adds a flat bonus no amount of grinding on a lesser run could ever match. Modo Oleadas has no
+ * floors to weight by — it never ends on its own — so its own formula weights the wave reached
+ * instead, at a scale that keeps it from ever accidentally landing in the same range as the
+ * other two (it never has to: the three never share a screen).
+ * @param {Run} run
+ * @param {boolean} [won] only ever true at the very end of a run — the live HUD reading always
+ *   passes false, since the win bonus is not "earned" until the run actually ends that way.
+ */
+export function runScore(run, won = false) {
+  if (run.wavesMode) return (run.room?.waveIndex ?? 0) * 100 + run.kills;
+  return run.floorIndex * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
+}
+
 export function createRun(
   seed,
   metaLevels = {},
@@ -303,16 +321,6 @@ export function createRun(
     /** Which room(s) this floor's own guaranteed snake(s) were assigned to — see
      * generateFloorPlan()'s own snakeRoomIndices. One entry on floors 1-3, two on 4-5. */
     snakeRoomIndices: /** @type {number[]} */ ([]),
-    /** Which room this floor's guaranteed rare-ally encounter is pinned to — see
-     * generateFloorPlan()'s own allyRoomIndex. -1 if the floor has nowhere to put one. */
-    allyRoomIndex: -1,
-    /** True once Halcyona, the medic ship or the cruiser has actually been met this floor —
-     * whether from the ordinary asteroid roll or from the guaranteed room above — so the
-     * guarantee never fires a redundant second one. Reset on every floor change. */
-    allyMetThisFloor: false,
-    /** Counts down to the guaranteed rare-ally pickup's own drop, once armed by enterRoom() —
-     * see ALLY_GUARANTEED_DELAY and updateRoom() in room.js. 0 means nothing is pending. */
-    allyGuaranteedTimer: 0,
     /** What to resume once a bounty hunter encounter resolves — either the plain walkout
      * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
      * options rather than re-rolled after the fight. See bountyhunter.js. */
@@ -663,8 +671,6 @@ export function createRun(
   run.rewardPlan = openingPlan.rewards;
   run.cometRoomIndex = openingPlan.cometRoomIndex;
   run.snakeRoomIndices = openingPlan.snakeRoomIndices;
-  run.allyRoomIndex = openingPlan.allyRoomIndex;
-  run.allyMetThisFloor = false;
   run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(rng, run.floorIndex);
   run.chainerFloorSpawns = 0;
   // Jumping straight to the boss for testing: every other room in the plan is simply
@@ -949,32 +955,6 @@ function enterRoom(run) {
   // — arming it at floor-generation time would have it fire while the player is still
   // watching the loading/transition rather than mid-fight, which is the whole point.
   if (run.roomIndex === run.cometRoomIndex) scheduleComet(run.comet);
-
-  // The guaranteed rare-ally encounter: only actually fires if the ordinary low-probability
-  // asteroid roll hasn't already produced Halcyona, the medic ship or the cruiser somewhere
-  // earlier this floor (see collect() in pickups.js, which sets allyMetThisFloor the instant
-  // any of the three is actually picked up) — and only in a room that actually fights (type is
-  // always combat/elite here, since allyRoomIndex is only ever drawn from those, but boss and
-  // the forced-combat drag room never carry it, so this is belt-and-braces rather than
-  // load-bearing).
-  //
-  // Armed here rather than dropped here: enterRoom() itself runs at the jump's own midpoint
-  // (see updateWarp() in this file), while the streak field is still up and the player has not
-  // actually arrived yet — dropping a bright, stationary, glowing pickup dead in the arena's
-  // centre at that exact instant put it right where the ship flies through, poking out through
-  // the streaks well before the room was meant to be seen. `allyGuaranteedTimer` below instead
-  // counts down once real gameplay resumes (see updateRoom() in room.js), so it appears a beat
-  // into the fight the same way the comet above only starts counting down once armed, not the
-  // instant it exists.
-  if (
-    run.roomIndex === run.allyRoomIndex &&
-    !run.allyMetThisFloor &&
-    (type === "combat" || type === "elite")
-  ) {
-    run.allyGuaranteedTimer = ALLY_GUARANTEED_DELAY;
-  } else {
-    run.allyGuaranteedTimer = 0;
-  }
 
   // The ship always glides to the arena's centre before a jump launches (see
   // captureNextSpawn()), so it always arrives here too — simpler and safer than trying to
@@ -2168,8 +2148,6 @@ function advance(run) {
     run.rewardPlan = nextPlan.rewards;
     run.cometRoomIndex = nextPlan.cometRoomIndex;
     run.snakeRoomIndices = nextPlan.snakeRoomIndices;
-    run.allyRoomIndex = nextPlan.allyRoomIndex;
-    run.allyMetThisFloor = false;
     run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(run.rng, run.floorIndex);
     run.chainerFloorSpawns = 0;
     run.comet = createCometState();

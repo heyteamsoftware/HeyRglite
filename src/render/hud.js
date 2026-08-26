@@ -6,18 +6,25 @@
 import { viewport } from "../core/viewport.js";
 import { clamp } from "../core/math.js";
 import { COLORS } from "../data/balance.js";
-import { text } from "./draw.js";
+import { text, fontString, withGlow } from "./draw.js";
+import { t } from "../data/texts.js";
+import { runScore } from "../game/run.js";
 
-/** Room names as the player sees them. A plain combat room gets no label at all. */
-const ROOM_LABELS = {
-  elite: "ELITE",
-  boss: "JEFE",
-  treasure: "TESORO",
-  shop: "TIENDA",
-  altar: "ALTAR",
-  rest: "DESCANSO",
-  waves: "OLEADAS",
-};
+/** Room names as the player sees them, keyed the same way run.room.type is. A plain combat
+ *  room gets no label at all. Looked up lazily (a function, not a static object) so a language
+ *  switch mid-session is picked up on the very next frame instead of needing a fresh reload. */
+function roomLabel(type) {
+  switch (type) {
+    case "elite": return t("roomType_elite");
+    case "boss": return t("roomType_boss");
+    case "treasure": return t("roomType_treasure");
+    case "shop": return t("roomType_shop");
+    case "altar": return t("roomType_altar");
+    case "rest": return t("roomType_rest");
+    case "waves": return t("roomType_waves");
+    default: return "";
+  }
+}
 
 /**
  * How many orbs each boss demands. Mirrors `orbsRequired` in game/bosses.js — kept as a
@@ -222,6 +229,61 @@ function drawShieldBar(ctx, run, left, right, barTop) {
 const shieldState = { display: 1, lastActual: /** @type {number|null} */ (null), flash: /** @type {{color:string,t:number}|null} */ (null), lastTime: 0 };
 
 /**
+ * The live score: a number that counts itself up rather than snapping, with a bright punch-in
+ * pop every time it actually climbs — the same "an event happened here" grammar the survival
+ * timer's own digit-tick already uses elsewhere in the game (see drawSurvivalTimer() in
+ * scene.js), applied to the one number a run is now actually scored by. Never counts down: a
+ * won run's flat bonus is excluded from the live reading on purpose (see runScore()'s own
+ * `won` param) specifically so this number is monotonic all the way through a run — anything
+ * that could make it drop would read as a bug, not as balance.
+ * @param {CanvasRenderingContext2D} ctx @param {import('../game/run.js').Run} run
+ * @param {number} x right edge to align to @param {number} y vertical centre
+ */
+function drawScore(ctx, run, x, y) {
+  const real = runScore(run);
+  const now = performance.now();
+  const dt = Math.min(0.1, (now - (scoreState.lastTime || now)) / 1000);
+  scoreState.lastTime = now;
+
+  if (real > scoreState.lastActual) scoreState.pop = 1;
+  else if (real < scoreState.lastActual) {
+    // The score only ever climbs within a run (see runScore()'s own doc) — a lower reading
+    // than last frame can only mean a new run just started. Snapped rather than eased: easing
+    // would visibly count backwards down from the last run's own final score, which reads as
+    // the display being broken, not as a fresh start.
+    scoreState.display = real;
+    scoreState.pop = 0;
+  }
+  scoreState.lastActual = real;
+
+  // Eases toward the real value rather than jumping — the count-up itself is most of the
+  // "chunky, rewarding" feel; a big kill streak visibly races the display upward instead of
+  // the number just silently being bigger next frame.
+  scoreState.display += (real - scoreState.display) * Math.min(1, dt * 5);
+  if (real - scoreState.display < 0.5) scoreState.display = real;
+
+  scoreState.pop = Math.max(0, scoreState.pop - dt / 0.35);
+  // Eased out (squared) rather than linear, so the punch is sharp on arrival and settles
+  // gently instead of visibly ticking back down to rest.
+  const punch = scoreState.pop * scoreState.pop;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1 + punch * 0.3, 1 + punch * 0.3);
+  const color = punch > 0.02 ? "#fff3c4" : "#f2f7ff";
+  withGlow(ctx, "rgba(255, 224, 130, 0.7)", 6 + punch * 14, () => {
+    ctx.font = fontString("700", 16);
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    ctx.fillText(`${Math.round(scoreState.display)}`, 0, 0);
+  });
+  ctx.restore();
+}
+
+const scoreState = { display: 0, lastActual: 0, lastTime: 0, pop: 0 };
+
+/**
  * @param {import('../game/run.js').Run} run
  * @param {boolean} [showPause] false once the run has already ended, so a dead run's frozen
  *   frame does not offer a pause that would no longer do anything.
@@ -239,22 +301,26 @@ export function renderHud(run, showPause = true) {
   // being tucked away under the bars.
   if (showPause) drawPauseButton(ctx);
   const position = run.tutorial
-    ? "TUTORIAL"
+    ? t("tutorial")
     : run.wavesMode
-      ? `OLEADA ${run.room?.waveIndex ?? 0}`
+      ? `${t("hudWavePrefix")} ${run.room?.waveIndex ?? 0}`
       : `${run.floorIndex}-${run.roomIndex + 1}`;
   text(ctx, position, left, top + 6, 22, COLORS.text, "left");
   const goldRight = right - PAUSE_BUTTON.size - 20;
-  text(ctx, `${run.gold}`, goldRight, top + 6, 14, "#ffc83d", "right");
+  // The score sits above the gold, in the same right-hand column the player already checks —
+  // no new place to look, just one more line to read once there. Gold shrinks down to a
+  // secondary line under it rather than the two competing for the same weight.
+  if (!run.tutorial) drawScore(ctx, run, goldRight, top + 3);
+  text(ctx, `${run.gold}`, goldRight, top + 20, 11, "#ffc83d", "right");
 
   if (run.room && !run.tutorial) {
     const label = run.room.rescue
-      ? "RESCATA AL CRUCERO"
+      ? t("hudRescue")
       : run.room.special
-        ? "COMBATE ESPECIAL"
+        ? t("hudSpecialCombat")
         : run.room.boss
-          ? `JEFE - ${run.room.boss.name}`
-          : ROOM_LABELS[run.room.type];
+          ? `${t("roomType_boss")} - ${run.room.boss.name}`
+          : roomLabel(run.room.type);
     if (label) {
       const color = run.room.rescue
         ? COLORS.ally

@@ -98,6 +98,26 @@ body {
     rgba(5, 6, 10, 0.88) 70%
   );
   text-align: center;
+  /* Every screen fades and settles in on its own mount — see present() in screens.js, which
+     appends a fresh element each navigation rather than reusing one, so a plain CSS animation
+     on the base class is enough: no JS timing, and it replays automatically on every screen
+     without every screen builder having to remember to add it. Kept short and mostly opacity
+     (the translate is only 3% of the viewport) so it reads as the screen settling into place,
+     not as a slide the player has to wait out before they can act. */
+  animation: screen-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen {
+    animation: none;
+  }
 }
 
 .screen h1 {

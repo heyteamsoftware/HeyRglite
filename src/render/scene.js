@@ -65,6 +65,7 @@ function drawTurrets(
   }
 }
 import { COLORS } from "../data/balance.js";
+import { t } from "../data/texts.js";
 import { arena } from "../game/arena.js";
 import { SURVIVAL_DURATION } from "../game/room.js";
 import { enemies, SNAKE_SEGMENT_SPACING, sampleSnakeTrail } from "../game/enemies.js";
@@ -547,13 +548,18 @@ const FLOOR_CARD_TOTAL = FLOOR_CARD_IN + FLOOR_CARD_HOLD + FLOOR_CARD_OUT;
  * the name of the place readable long before it finishes settling — with a rule drawing itself
  * out from the centre underneath and the floor's own number sitting above it. The jump already
  * takes longer for a floor change; this is what that extra time is actually for.
+ *
+ * Always lit in the game's own signature cyan (`COLORS.ally`), not the floor's own wall tint —
+ * a first version tried the tint, but every floor's tint is a deliberately dark, desaturated
+ * colour meant to sit quietly behind a fight (see FLOORS in data/floors.js), which read as
+ * barely-there text glowing almost the same shade as the black it sat on. A name this important
+ * needs a colour chosen to be read, not one chosen to recede.
  * @param {CanvasRenderingContext2D} ctx
  * @param {string} name the floor's own name, e.g. "MUTACION"
  * @param {number} index 1-based floor number
- * @param {string} tint the floor's own wall colour, so each one arrives in its own light
  * @param {number} elapsed seconds since the announcement started
  */
-export function drawFloorAnnouncement(ctx, name, index, tint, elapsed) {
+export function drawFloorAnnouncement(ctx, name, index, elapsed) {
   if (!name || elapsed < 0 || elapsed > FLOOR_CARD_TOTAL) return;
 
   // Three legs: the approach out of the void, the hold, and the recede back into it.
@@ -582,17 +588,18 @@ export function drawFloorAnnouncement(ctx, name, index, tint, elapsed) {
   ctx.globalAlpha = alpha;
   ctx.textAlign = "center";
 
-  // The floor number, small and above — the chapter mark, in the floor's own colour.
+  // The floor number, small and above — the chapter mark.
   ctx.font = fontString("700", 13 * Math.max(0.6, scale));
-  ctx.fillStyle = tint;
+  ctx.fillStyle = COLORS.ally;
   ctx.globalAlpha = alpha * 0.75;
-  ctx.fillText(`PISO ${index}`, cx, cy - 34 * scale);
+  ctx.fillText(`${t("floorPrefix")} ${index}`, cx, cy - 34 * scale);
 
-  // The name itself, lit by the floor's own tint rather than the same white every room gets.
+  // The name itself, lit by the game's own signature cyan rather than the floor's own tint —
+  // see this function's own doc for why.
   ctx.globalAlpha = alpha;
   const size = 46 * scale;
   ctx.font = fontString("700", size);
-  withGlow(ctx, tint, 24 * travel, () => {
+  withGlow(ctx, COLORS.ally, 24 * travel, () => {
     ctx.fillStyle = "#f2f7ff";
     ctx.fillText(name, cx, cy);
   });
@@ -601,7 +608,7 @@ export function drawFloorAnnouncement(ctx, name, index, tint, elapsed) {
   // settles — the underline arriving with it rather than being there waiting for it.
   const ruleWidth = 150 * travel;
   ctx.globalAlpha = alpha * 0.6;
-  ctx.strokeStyle = tint;
+  ctx.strokeStyle = COLORS.ally;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(cx - ruleWidth, cy + 18 * scale);

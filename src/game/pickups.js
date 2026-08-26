@@ -167,17 +167,10 @@ function collect(run, p) {
   } else if (p.kind === "allyCall") {
     emit(EVENTS.ALLY_CALL, {});
   } else if (p.kind === "cruiserCall") {
-    // Marks the floor's own guaranteed-encounter slot as already satisfied — see
-    // allyRoomIndex/allyMetThisFloor in run.js — for all three of the rare allies, whether
-    // this particular one came from the ordinary low-probability roll or from that guarantee
-    // itself; either way, the floor has now genuinely had one of them.
-    run.allyMetThisFloor = true;
     emit(EVENTS.CRUISER_CALL, {});
   } else if (p.kind === "medicCall") {
-    run.allyMetThisFloor = true;
     emit(EVENTS.MEDIC_CALL, {});
   } else if (p.kind === "girlfriendCall") {
-    run.allyMetThisFloor = true;
     // Unlike the calls above, this one has real per-run state to set up (which room she's due
     // to leave in, whether she's ever been met at all) — see activateGirlfriend()'s own doc —
     // so it's called directly rather than left to whoever happens to be listening for an event.

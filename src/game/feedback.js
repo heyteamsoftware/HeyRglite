@@ -8,13 +8,7 @@
 
 import { Haptics } from "@capacitor/haptics";
 import { on, EVENTS } from "../core/events.js";
-import {
-  sfx,
-  playVoice,
-  BOSS_VOICE_VOLUME,
-  WEAPON_MUTATION_FAMILY,
-  duckMusicForFinish,
-} from "../core/audio.js";
+import { sfx, playVoice, BOSS_VOICE_VOLUME, WEAPON_MUTATION_FAMILY } from "../core/audio.js";
 import {
   burst,
   fragment,
@@ -615,21 +609,6 @@ export function attachFeedback(run) {
     // past a certain point stops reading as danger and starts reading as background noise.
     heartbeatTimer = HEARTBEAT_PERIOD * (0.55 + ratio / HEARTBEAT_THRESHOLD * 0.45);
     sfx.heartbeat();
-  });
-
-  // The music ducks behind a lowpass for the boss's last sliver of health — the same 10%
-  // threshold Halcyona's own departure check uses in girlfriend.js, so both read as marking the
-  // same moment: this fight is basically already won. Latched rather than re-checked every
-  // frame the ratio is low, so the ramp in duckMusicForFinish() only ever fires once per boss,
-  // and reopens the instant there is no boss to be closing for (room cleared, or a fresh boss
-  // room with full health starting a new fight).
-  let musicDuckedForBoss = false;
-  on(EVENTS.TICK, ({ run: r }) => {
-    const boss = r.room?.boss;
-    const closing = Boolean(boss) && !boss.dead && boss.health / boss.maxHealth <= 0.1;
-    if (closing === musicDuckedForBoss) return;
-    musicDuckedForBoss = closing;
-    duckMusicForFinish(closing);
   });
 
   // The bounty hunter's own voice lines are played from main.js now, ducked under the music

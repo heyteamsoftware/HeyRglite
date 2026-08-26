@@ -7,7 +7,7 @@
 
 import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS, abilityIconKey } from "../data/abilities.js";
-import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
+import { CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, SHIP_COLORS_PREMIUM, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
@@ -53,78 +53,6 @@ function shell(title, onBack) {
 
   screen.append(heading, body, button(t("back"), onBack));
   return { screen, body };
-}
-
-/**
- * The Lab: spend cores on permanent upgrades.
- * @param {import('../core/storage.js').SaveData} save
- * @param {{ onBack: () => void, onChange: () => void }} actions
- * @returns {HTMLElement}
- */
-export function buildLabScreen(save, actions) {
-  const { screen, body } = shell(t("lab"), actions.onBack);
-
-  const wallet = document.createElement("p");
-  wallet.className = "wallet";
-  const refreshWallet = () => {
-    wallet.textContent = `${t("cores")}: ${save.cores}`;
-  };
-  refreshWallet();
-  body.append(wallet);
-
-  for (const upgrade of META_UPGRADES) {
-    const row = document.createElement("div");
-    row.className = "row";
-
-    const info = document.createElement("div");
-    info.className = "row-info";
-    const name = document.createElement("span");
-    name.className = "row-name";
-    const desc = document.createElement("span");
-    desc.className = "row-desc";
-    desc.textContent = upgrade.desc;
-    info.append(name, desc);
-
-    const action = document.createElement("div");
-
-    const refresh = () => {
-      const level = save.metaLevels[upgrade.id] ?? 0;
-      name.textContent = `${upgrade.name}  ${level}/${upgrade.levels}`;
-      action.replaceChildren();
-
-      if (level >= upgrade.levels) {
-        const maxed = document.createElement("span");
-        maxed.className = "row-max";
-        maxed.textContent = t("maxLevel");
-        action.append(maxed);
-        return;
-      }
-
-      const cost = upgradeCost(upgrade, level);
-      const buy = button(
-        `${cost}`,
-        () => {
-          if (save.cores < cost) return;
-          save.cores -= cost;
-          save.metaLevels[upgrade.id] = level + 1;
-          actions.onChange();
-          refresh();
-          refreshWallet();
-        },
-        "btn btn-small",
-      );
-      // Unaffordable upgrades stay visible but clearly out of reach: the player should see
-      // what they are saving towards.
-      if (save.cores < cost) buy.classList.add("btn-disabled");
-      action.append(buy);
-    };
-
-    refresh();
-    row.append(info, action);
-    body.append(row);
-  }
-
-  return screen;
 }
 
 /**
@@ -573,6 +501,12 @@ function buildAbilitiesTab(body, discovered) {
   }
 
   for (const [category, list] of byCategory) {
+    // Discovered first within each category, undiscovered pushed to the bottom — a stable
+    // sort, so ties (either group, both already ordered however ABILITIES itself lists them)
+    // keep that original order rather than being shuffled. The point is that opening a
+    // category shows what you actually have to read about before the wall of "?" rows.
+    list.sort((a, b) => Number(discovered.has(b.id)) - Number(discovered.has(a.id)));
+
     const heading = document.createElement("h3");
     heading.className = "codex-category";
     heading.textContent = `${t(/** @type {any} */ (`cat_${category}`))}  (${list.length})`;

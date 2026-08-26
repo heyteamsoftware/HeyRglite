@@ -26,15 +26,6 @@ let trackBus = null;
 let reverb = null;
 /** @type {GainNode|null} */
 let reverbSend = null;
-/** A lowpass the whole soundtrack runs through, wide open except when something closes it. */
-/** @type {BiquadFilterNode|null} */
-let musicFilter = null;
-
-/** Wide enough to be completely transparent — the filter's resting state. */
-const MUSIC_FILTER_OPEN = 20000;
-/** Where the filter closes to for the boss's last moments: enough of the top end gone that the
- *  track drops back into the room without actually stopping. */
-const MUSIC_FILTER_CLOSED = 380;
 
 let enabled = { sound: true, music: true };
 
@@ -63,13 +54,7 @@ export function initAudio() {
 
     trackBus = ctx.createGain();
     trackBus.gain.value = 1;
-    // Everything the soundtrack plays goes through one filter on its way out, parked wide open
-    // so it is inaudible until something actually asks for it — see duckMusicForFinish().
-    musicFilter = ctx.createBiquadFilter();
-    musicFilter.type = "lowpass";
-    musicFilter.frequency.value = MUSIC_FILTER_OPEN;
-    musicFilter.connect(master);
-    trackBus.connect(musicFilter);
+    trackBus.connect(master);
 
     // A reverb tail, generated rather than loaded: the impulse response is exponentially
     // decaying stereo noise, the standard way to build an algorithmic reverb with nothing
@@ -156,29 +141,6 @@ let sfxPan = 0;
  */
 export function setSfxPan(pan) {
   sfxPan = clamp(pan, -1, 1);
-}
-
-/**
- * Pulls the soundtrack down behind a lowpass, or lets it back up.
- *
- * Used for exactly one thing: the moment a boss drops into its last sliver of health. The music
- * does not stop — stopping it would read as a bug or a track ending — it drops back into the
- * room, as if heard through a wall, and the kill lands in the gap that opens up. Ramped rather
- * than switched, and the way back up is slower than the way down, so the track swells back in
- * behind the explosion rather than snapping back the instant the boss dies.
- * @param {boolean} closed
- */
-export function duckMusicForFinish(closed) {
-  if (!ctx || !musicFilter) return;
-  try {
-    const now = ctx.currentTime;
-    const target = closed ? MUSIC_FILTER_CLOSED : MUSIC_FILTER_OPEN;
-    musicFilter.frequency.cancelScheduledValues(now);
-    musicFilter.frequency.setValueAtTime(musicFilter.frequency.value, now);
-    musicFilter.frequency.exponentialRampToValueAtTime(target, now + (closed ? 0.45 : 1.2));
-  } catch {
-    // Same policy as every other sound path here: audio never interrupts a frame.
-  }
 }
 
 /**
@@ -1153,8 +1115,9 @@ export function updateMusic(dt, floorIndex, bossFight, random) {
  */
 const voiceClips = new Map();
 
-/** Every voice clip's default level, before any per-call override. Was 0.85 — dropped 20%. */
-const VOICE_VOLUME = 0.68;
+/** Every voice clip's default level, before any per-call override. Was 0.85, then 0.68 —
+ *  dropped another 15% on top of that. */
+const VOICE_VOLUME = 0.68 * 0.85;
 /** The boss's own spoken lines (battle chatter and its death cry) — 15% quieter than every
  *  other voice clip, including the announcer's own "BOSS FIGHT" intro line. */
 export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
@@ -1204,9 +1167,4 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
 export function resetMusic() {
   musicStep = 0;
   musicTimer = 0;
-  // Safety net for duckMusicForFinish(): if a run ended while the boss-finish duck was still
-  // latched closed (the player died to the boss in the same window, say), nothing else would
-  // ever reopen it before the next boss fight. A fresh run starting is the right moment to
-  // guarantee it is open, whatever left it however it was.
-  duckMusicForFinish(false);
 }

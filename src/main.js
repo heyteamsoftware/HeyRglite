@@ -26,6 +26,7 @@ import {
   autoChooseAbility,
   rerollChoices,
   enterTutorial,
+  runScore,
 } from "./game/run.js";
 import { ABILITIES, ABILITIES_BY_ID } from "./data/abilities.js";
 import { abilityLevelName } from "./game/abilities.js";
@@ -454,12 +455,6 @@ const BOSS_LINE_INTERVAL_MIN = 9;
 const BOSS_LINE_INTERVAL_SPREAD = 7;
 let bossLineTimer = BOSS_LINE_INTERVAL_MIN;
 
-/** The on-screen banner text for a room worth calling out — never shown for a plain combat room. */
-const ANNOUNCE_LABELS = {
-  boss: "JEFE",
-  elite: "ELITE",
-};
-
 /**
  * The fight announcer: one voice line on entering a room worth calling out, plus a banner
  * text for the rooms distinctive enough to earn one (never a plain combat room, whose round
@@ -473,35 +468,35 @@ function announceRoom(room, time) {
   let clip = "";
   if (room.type === "boss") {
     clip = "audio/vo/boss_fight.mp3";
-    triggerAnnounceText(ANNOUNCE_LABELS.boss, time);
+    triggerAnnounceText(t("roomType_boss"), time);
     // No comms card for the boss itself (see below), so its Lore entry has to unlock right
     // here instead of riding triggerCharacterAnnounce() the way every other cast member's does.
     if (room.boss) rememberDiscoveredCharacter(room.boss.id);
   } else if (room.type === "elite") {
     clip = "audio/vo/elite_combat.mp3";
-    triggerAnnounceText(ANNOUNCE_LABELS.elite, time);
+    triggerAnnounceText(t("roomType_elite"), time);
   } else if (room.rescue) {
     clip = "audio/vo/proteger_aliados.mp3";
-    triggerAnnounceText("RESCATA AL CRUCERO", time);
+    triggerAnnounceText(t("hudRescue"), time);
   } else if (room.survival) {
     clip = "audio/vo/survival_zone.mp3";
-    triggerAnnounceText("SUPERVIVENCIA", time);
+    triggerAnnounceText(t("hudSurvival"), time);
   } else if (room.minefield) {
     clip = "audio/vo/mined_zone.mp3";
-    triggerAnnounceText("CAMPO MINADO", time);
+    triggerAnnounceText(t("hudMinefield"), time);
   } else if (room.asteroidField) {
     clip = "audio/vo/asteroides.mp3";
-    triggerAnnounceText("CAMPO DE ASTEROIDES", time);
+    triggerAnnounceText(t("hudAsteroidField"), time);
   } else if (room.special) {
     clip = "audio/vo/special_combat.mp3";
-    triggerAnnounceText("COMBATE ESPECIAL", time);
+    triggerAnnounceText(t("hudSpecialCombat"), time);
   } else if (room.type === "combat") {
     clip = ROUND_CLIPS[Math.min(room.roomIndex, ROUND_CLIPS.length - 1)];
-    triggerAnnounceText(`ROUND ${room.roomIndex + 1}`, time);
+    triggerAnnounceText(`${t("hudRoundPrefix")} ${room.roomIndex + 1}`, time);
   } else if (room.type === "waves") {
     // No dedicated voice line recorded for this yet — the banner alone still marks the start
     // clearly. `clip` stays empty, so the guard right below returns before trying to play one.
-    triggerAnnounceText("MODO OLEADAS", time);
+    triggerAnnounceText(t("wavesMode"), time);
   }
   if (!clip) return;
 
@@ -576,7 +571,6 @@ function triggerAnnounceText(label, time) {
  *  twice. */
 let floorAnnounceName = "";
 let floorAnnounceIndex = 0;
-let floorAnnounceTint = "#1d2839";
 let floorAnnounceStart = 0;
 /** Floor last announced, so arriving at the same one again never repeats it. -1 before any. */
 let floorAnnounced = -1;
@@ -857,7 +851,7 @@ function startRun(options = {}) {
   on(EVENTS.BOUNTY_HUNTER_ENCOUNTER, () => {
     roomSilenced = false;
     musicSilenceTimer = 0;
-    if (run) triggerAnnounceText("BOUNTY HUNTER", run.time);
+    if (run) triggerAnnounceText(t("hudBountyHunter"), run.time);
     // announceRoom()'s own lines get this same ducking, but they only ever start after a
     // CLEAR_ROOM has already paused whatever was playing — voiceSilenced then just stops the
     // *next* track from starting over them. Here there's no such CLEAR_ROOM in between: room
@@ -965,7 +959,6 @@ function startRun(options = {}) {
       if (floor) {
         floorAnnounceName = floor.name;
         floorAnnounceIndex = floor.index;
-        floorAnnounceTint = floor.tint;
         floorAnnounceStart = run.time;
       }
     }
@@ -995,8 +988,19 @@ function startRun(options = {}) {
 
   // createRun() already entered the opening room before the ENTER_ROOM listener above
   // existed to hear it — so room 1-1 (or the tutorial's own room) gets its announcement here,
-  // explicitly, the one time the event itself arrives too early to catch.
-  if (!run.tutorial) announceRoom(run.room, run.time);
+  // explicitly, the one time the event itself arrives too early to catch. Same reasoning for
+  // the floor card just below: a player who has already done the tutorial once starts every
+  // later run straight on real floor 1's own 1-1, through this exact same early call — without
+  // this, floor 1 would silently never get announced for anyone past their very first run.
+  if (!run.tutorial) {
+    announceRoom(run.room, run.time);
+    if (!run.wavesMode && run.room?.floor) {
+      floorAnnounced = run.floorIndex;
+      floorAnnounceName = run.room.floor.name;
+      floorAnnounceIndex = run.room.floor.index;
+      floorAnnounceStart = run.time;
+    }
+  }
   setRoomReverb(reverbKeyFor(run.room));
   // Only now, with every listener above already registered — collecting the orb below fires
   // MEDIC_CALL synchronously, and doing this any earlier meant the voice/announcement `on()`
@@ -1181,25 +1185,6 @@ function rememberDiscoveredEnemy(id) {
   if (save.discoveredEnemies.includes(id)) return;
   save.discoveredEnemies.push(id);
   saveGame(save);
-}
-
-/**
- * A single comparable number for "how good was this run", scoped to the run's own mode —
- * see save.stats.bestScoreArcade/Infinity/Waves in storage.js for why these stay three
- * separate numbers instead of one.
- *
- * Arcade and Infinity share a formula: depth reached is what actually separates a good run
- * from a great one, kills and leftover gold break ties within the same floor, and a full
- * clear adds a flat bonus no amount of grinding on a lesser run could ever match. Modo Oleadas
- * has no floors to weight by — it never ends on its own — so its own formula weights the wave
- * reached instead, at a scale that keeps it from ever accidentally landing in the same range
- * as the other two (it never has to: the three never share a screen).
- * @param {import('./game/run.js').Run} run
- * @param {boolean} won
- */
-function runScore(run, won) {
-  if (run.wavesMode) return (run.room?.waveIndex ?? 0) * 100 + run.kills;
-  return run.floorIndex * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
 }
 
 function onDeath(payload) {
@@ -1658,13 +1643,7 @@ function render(alpha) {
     // Drawn after the room banner so the floor's own name sits over it on the one frame both
     // are up — arriving somewhere outranks announcing which room of it you landed in.
     if (floorAnnounceName) {
-      drawFloorAnnouncement(
-        ctx,
-        floorAnnounceName,
-        floorAnnounceIndex,
-        floorAnnounceTint,
-        run.time - floorAnnounceStart,
-      );
+      drawFloorAnnouncement(ctx, floorAnnounceName, floorAnnounceIndex, run.time - floorAnnounceStart);
     }
     if (charAnnouncePortrait) {
       drawCharacterAnnouncement(ctx, charAnnouncePortrait, charAnnounceText, run.time - charAnnounceStart);

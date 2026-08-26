@@ -19,6 +19,7 @@ import { enemyShots, fire } from "./projectiles.js";
 import { spawnEnemy, enemies } from "./enemies.js";
 import { dropPickup } from "./pickups.js";
 import { launchMissileFrom } from "./missiles.js";
+import { t } from "../data/texts.js";
 
 /** Seconds of calm granted after every phase change. */
 const PHASE_BREATHER = 1.5;
@@ -184,7 +185,9 @@ export function createBoss(id, floor) {
   const health = data.health * floor.healthScale;
   const boss = {
     id,
-    name: data.name,
+    // The Lore tab's own name for this boss (lore_<id>_name) doubles as the in-fight one — one
+    // source of truth instead of a second, Spanish-only literal living here as `data.name`.
+    name: t(/** @type {any} */ (`lore_${id}_name`)),
     x: arena.left + arena.width * 0.5,
     y: arena.top + arena.height * (data.startY ?? 0.22),
     prevX: 0,
