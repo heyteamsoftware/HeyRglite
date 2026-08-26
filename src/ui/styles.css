@@ -266,6 +266,19 @@ body {
   border-color: #b46bff;
 }
 
+.btn-locked {
+  color: #5a5f6b;
+  background: rgba(255, 255, 255, 0.03);
+  border-color: #2c2f38;
+  letter-spacing: 0.3em;
+  cursor: default;
+}
+
+.btn-locked:active {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: #2c2f38;
+}
+
 .menu-tiles {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

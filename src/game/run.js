@@ -184,9 +184,17 @@ export function createRun(
     summons: createSummons(),
     arsenal: createArsenal(),
     allySquad: createAllySquad(),
-    /** "Tu Novia Se Une A La Batalla": an indestructible ally ship, off until that unique
-     * ability is picked — see girlfriend.js. */
+    /** The girlfriend: an indestructible ally ship, off until her own rare pickup (a pink orb
+     * an asteroid can drop) is actually collected — see girlfriend.js and pickups.js. */
     girlfriend: createGirlfriend(),
+    /** The room index she is due to say goodbye and leave in — set to roomIndex + 1 the
+     * instant she's picked up (see activateGirlfriend()), so she escorts the room she joined
+     * in and exactly one room after it. -1 until she's ever been picked up. */
+    girlfriendDepartRoomIndex: -1,
+    /** True once the girlfriend pickup has ever been collected in this run — stays true even
+     * after she leaves, unlike `girlfriend.active`. What actually gates the pink hull unlock
+     * (see onDeath() in main.js), since a run can win after she's already said goodbye. */
+    girlfriendMet: false,
     /** The rare green orb an asteroid can drop calls this in — see medicship.js. */
     medicShip: createMedicShip(),
     weapon: {
@@ -287,9 +295,9 @@ export function createRun(
      * room.js) can't be spent by killing one and having another queue right behind it. Reset
      * every floor change. */
     chainerFloorSpawns: 0,
-    /** Which room this floor's own guaranteed snake was assigned to — see
-     * generateFloorPlan()'s own snakeRoomIndex. -1 on floor 5, which never gets one. */
-    snakeRoomIndex: -1,
+    /** Which room(s) this floor's own guaranteed snake(s) were assigned to — see
+     * generateFloorPlan()'s own snakeRoomIndices. One entry on floors 1-3, two on 4-5. */
+    snakeRoomIndices: /** @type {number[]} */ ([]),
     /** What to resume once a bounty hunter encounter resolves — either the plain walkout
      * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
      * options rather than re-rolled after the fight. See bountyhunter.js. */
@@ -638,7 +646,7 @@ export function createRun(
   run.plan = applyForcedType(run, openingPlan.types);
   run.rewardPlan = openingPlan.rewards;
   run.cometRoomIndex = openingPlan.cometRoomIndex;
-  run.snakeRoomIndex = openingPlan.snakeRoomIndex;
+  run.snakeRoomIndices = openingPlan.snakeRoomIndices;
   run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(rng, run.floorIndex);
   run.chainerFloorSpawns = 0;
   // Jumping straight to the boss for testing: every other room in the plan is simply
@@ -892,7 +900,7 @@ function enterRoom(run) {
   // that fight to actually happen, so the punishment always overrides whatever this slot was
   // originally planned as.
   const type = run.bountyDragPending ? "combat" : (run.plan[run.roomIndex] ?? "combat");
-  const spawnSnake = run.roomIndex === run.snakeRoomIndex;
+  const spawnSnake = run.snakeRoomIndices.includes(run.roomIndex);
   run.room = createRoom(
     floor, run.roomIndex, type, run.rng, run.forceRoomVariant, waveScaleFor(run), run.forceEnemyId,
     spawnSnake, run.hardMode,
@@ -2109,7 +2117,7 @@ function advance(run) {
     run.plan = applyForcedType(run, nextPlan.types);
     run.rewardPlan = nextPlan.rewards;
     run.cometRoomIndex = nextPlan.cometRoomIndex;
-    run.snakeRoomIndex = nextPlan.snakeRoomIndex;
+    run.snakeRoomIndices = nextPlan.snakeRoomIndices;
     run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(run.rng, run.floorIndex);
     run.chainerFloorSpawns = 0;
     run.comet = createCometState();

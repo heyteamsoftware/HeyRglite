@@ -17,7 +17,6 @@ import { on } from "../core/events.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
-import { activateGirlfriend } from "./girlfriend.js";
 
 /**
  * The complete stat sheet. Every field exists from the start with a neutral value, so an
@@ -248,8 +247,6 @@ export function createStats() {
     eclipseBlackout: false,
     /** Kills orbit the player as collected souls; the 10th detonates them all at once. */
     soulCollector: false,
-    /** Unique: a pink, indestructible ally ship joins the fight — see girlfriend.js. */
-    girlfriend: false,
   };
 }
 
@@ -475,9 +472,6 @@ export function acquireAbility(run, id) {
   }
 
   recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt, run.curseDebt);
-  // A one-time real-world effect, not a stat: the flag just marks that she's been unlocked,
-  // and this is the one place that actually drops her into the fight.
-  if (run.player.stats.girlfriend) activateGirlfriend(run);
 }
 
 /**

@@ -174,6 +174,17 @@ const COURAGE_NEARBY_FACTOR = 0.35;
 /** An emboldened evasive charges harder than even the aggressive temperament does. */
 const EVASIVE_CHARGE_MULTIPLIER = 1.4;
 
+/** How long an enemy can go without dying before it gets yanked to the arena's own centre —
+ *  see the `aliveTime` field's own doc and the check in updateEnemies(). A minute is long
+ *  enough that this never fires on an ordinary fight; it only ever catches the genuinely stuck
+ *  case (camped behind cover, cornered where nothing can reach it). */
+const STALL_TELEPORT_TIME = 60;
+/** Behaviours deliberately exempt from the stall teleport — the sentry and the mothership
+ *  family are meant to hold their position (see their own "stay predictable on purpose" note
+ *  elsewhere in this file), and the chainer/snake's own mechanics assume a continuous, un-
+ *  teleported position. */
+const STALL_TELEPORT_EXEMPT = new Set(["sentry", "mothership", "chainer", "snake"]);
+
 /**
  * The 10-unit invader swarm: enters as a single connected row, Galaga-style, sweeping and
  * wobbling through an erratic shared flight path without attacking, then breaks apart into
@@ -315,6 +326,10 @@ function createEnemy() {
     courageThreshold: COURAGE_PATIENCE_MIN,
     /** Fixed left/right bias for the "sidestep" behaviour's flanking curve: 1 or -1. */
     flankSide: 1,
+    /** Seconds this individual has been alive without dying — see STALL_TELEPORT_TIME: an
+     *  enemy that survives a full minute (stuck behind cover, camped in a corner, whatever the
+     *  reason) is yanked to the arena's own centre instead of letting a fight stall forever. */
+    aliveTime: 0,
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
@@ -418,6 +433,7 @@ function resetEnemy(e) {
   e.spinAngle = 0;
   e.temperament = "aggressive";
   e.emboldened = false;
+  e.aliveTime = 0;
   e.shyTime = 0;
   e.courageThreshold = COURAGE_PATIENCE_MIN;
   e.flankSide = 1;
@@ -2124,6 +2140,19 @@ export function updateEnemies(target, dt, altTarget = null) {
       }
     }
 
+    e.aliveTime += dt;
+    if (e.aliveTime >= STALL_TELEPORT_TIME && !STALL_TELEPORT_EXEMPT.has(e.behavior)) {
+      const center = arenaCenter();
+      e.x = center.x;
+      e.y = center.y;
+      e.prevX = e.x;
+      e.prevY = e.y;
+      // Counts from zero again rather than staying pinned at the threshold — a fight that
+      // still hasn't finished it off a minute later gets another free teleport instead of
+      // firing every single frame from here on.
+      e.aliveTime = 0;
+    }
+
     if (e.dashPhase === "winding") {
       // Held still through its own telegraph — the wind-up is the warning, and a warning
       // that also slides across the floor is not much of one.
@@ -2315,6 +2344,11 @@ export function applyKnockback(index, dirX, dirY, strength) {
 
 export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, finisher = false) {
   const e = enemies.items[index];
+
+  // A shy (evasive) enemy's nerve breaks the instant it actually takes a hit, not just once
+  // its own patience clock runs out (see updateEvasiveCourage()) — getting shot at is a much
+  // more direct reason to stop being cautious than a timer no one on screen can see ticking.
+  if (e.temperament === "evasive" && !e.emboldened) e.emboldened = true;
 
   // Frontal armour: a hit arriving inside the armoured arc is mostly absorbed, which is
   // what turns the tank into a positioning problem rather than a health sponge.

@@ -16,8 +16,10 @@ import { enemies, damageEnemy } from "./enemies.js";
 const TIER_RADIUS = [42, 24, 13];
 /** How many pieces each tier breaks into — huge shatters into 4, medium into 2, small is gone. */
 const TIER_SPLIT = [4, 2];
-/** A new huge rock arrives this often, from the moment the room is entered. */
-const SPAWN_INTERVAL_RANGE = [1.4, 2.6];
+/** A new huge rock arrives this often, from the moment the room is entered. Both ends trimmed
+ *  10% shorter than the original [1.4, 2.6] — a shorter wait between spawns means roughly 10%
+ *  more rocks pass through the field over the room's own length. */
+const SPAWN_INTERVAL_RANGE = [1.26, 2.34];
 /** Silhouette variety, same language as the ordinary asteroid pool. */
 const SHAPE_SIDES_RANGE = [6, 11];
 

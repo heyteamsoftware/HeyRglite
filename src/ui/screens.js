@@ -62,6 +62,19 @@ function button(label, onClick) {
   return el;
 }
 
+/**
+ * One of the main menu's extra-mode slots — always present, so the row itself never grows or
+ * shrinks as modes unlock. Locked, it shows "?" and does nothing; unlocked, it's an ordinary
+ * mode button.
+ * @param {string} label @param {boolean} unlocked @param {() => void} onClick
+ */
+function modeSlot(label, unlocked, onClick) {
+  const el = button(unlocked ? label : "?", unlocked ? onClick : () => {});
+  el.classList.add("btn-infinity");
+  if (!unlocked) el.classList.add("btn-locked");
+  return el;
+}
+
 /** Renders the death screen's build summary as a compact list of ability names. */
 function buildList(names) {
   const list = document.createElement("p");
@@ -190,31 +203,16 @@ export function showMenuScreen(progress, actions, testTools) {
   play.style.borderColor = COLORS.player;
   play.style.color = "#05060a";
   screen.append(play);
-  // Hidden entirely, not shown-and-disabled, until a plain Arcade run has ended once — a
-  // brand-new player never even sees the option until they've played the normal game first.
-  if (progress.infinityUnlocked) {
-    const infinity = button(t("infinityMode"), actions.onInfinityMode);
-    infinity.classList.add("btn-infinity");
-    screen.append(infinity);
-  }
-  // Hidden until the player has actually won a run in Modo Infinity — see save.hardUnlocked.
-  // The same flag also unlocks Arcade Hard, right below: both are the same difficulty toggle,
-  // just applied to a different base mode, so they share one unlock rather than each needing
-  // its own condition.
-  if (progress.hardUnlocked) {
-    const hard = button(t("infinityHard"), actions.onInfinityHard);
-    hard.classList.add("btn-infinity");
-    screen.append(hard);
-    const arcadeHard = button(t("arcadeHard"), actions.onArcadeHard);
-    arcadeHard.classList.add("btn-infinity");
-    screen.append(arcadeHard);
-  }
-  // Hidden until the player has actually won a plain Arcade run — see save.wavesModeUnlocked.
-  if (progress.wavesModeUnlocked) {
-    const waves = button(t("wavesMode"), actions.onWavesMode);
-    waves.classList.add("btn-infinity");
-    screen.append(waves);
-  }
+  // Every extra mode keeps its own slot on the menu from the very start, locked or not — a
+  // brand-new player sees a row of "?" buttons rather than an empty space that only starts
+  // growing once they've earned something, so there's always a visible sense of "more exists"
+  // to play toward.
+  screen.append(
+    modeSlot(t("infinityMode"), progress.infinityUnlocked, actions.onInfinityMode),
+    modeSlot(t("infinityHard"), progress.hardUnlocked, actions.onInfinityHard),
+    modeSlot(t("arcadeHard"), progress.hardUnlocked, actions.onArcadeHard),
+    modeSlot(t("wavesMode"), progress.wavesModeUnlocked, actions.onWavesMode),
+  );
 
   // Temporary: two direct one-tap tests for the newest additions, so they don't have to be
   // played up to for every check. Pulled the same way the old floor/boss jump was once these

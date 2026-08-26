@@ -236,22 +236,6 @@ function findTarget(run, x, y, range) {
   let best = index >= 0 ? enemies.items[index] : null;
   let bestSq = best ? (best.x - x) ** 2 + (best.y - y) ** 2 : Infinity;
 
-  // An asteroid field room is fought against the field as much as anything else in it — the
-  // ship aims at the nearest rock exactly like it would an enemy, competing on the same
-  // nearest-wins basis, so it never sits idle just because nothing in the (usually light) wave
-  // pool happens to be in range.
-  if (run.room?.asteroidField) {
-    const rangeSq = range * range;
-    for (let i = 0; i < fieldAsteroids.count; i++) {
-      const a = fieldAsteroids.items[i];
-      const distSq = (a.x - x) ** 2 + (a.y - y) ** 2;
-      if (distSq <= rangeSq && distSq < bestSq) {
-        bestSq = distSq;
-        best = a;
-      }
-    }
-  }
-
   const boss = run.room?.boss;
   if (boss && !boss.dead && !boss.deactivated) {
     // Living parts are the real targets while any remain, since the body cannot be hurt.
@@ -498,16 +482,9 @@ export function explode(run, x, y, radius, damage, destroysLoot = false) {
     }
     i++;
   }
-  for (let i = 0; i < fieldAsteroids.count; ) {
-    const a = fieldAsteroids.items[i];
-    const dx = a.x - x;
-    const dy = a.y - y;
-    if (dx * dx + dy * dy <= radiusSq) {
-      hitFieldAsteroid(i, run.rng);
-      continue;
-    }
-    i++;
-  }
+  // The asteroid field's own rocks are deliberately left out of this: the player cannot break
+  // them with anything they fire, splash damage included — see resolvePlayerShots()'s own note
+  // on why the direct-hit path skips them the same way.
 
   // A minefield room's own static mines chain off a nearby blast too — a rocket, another
   // mine, anything routed through here sets off whatever it lands close enough to, the same
@@ -652,26 +629,10 @@ function resolvePlayerShots(run) {
       }
     }
 
-    if (!consumed) {
-      for (let a = 0; a < fieldAsteroids.count; a++) {
-        const asteroid = fieldAsteroids.items[a];
-        const reach = asteroid.radius + shot.radius;
-        const distSq = pointSegmentDistanceSq(
-          asteroid.x,
-          asteroid.y,
-          shot.prevX,
-          shot.prevY,
-          shot.x,
-          shot.y,
-        );
-        if (distSq > reach * reach) continue;
-
-        hitFieldAsteroid(a, run.rng);
-        if (shot.pierce > 0) shot.pierce--;
-        else consumed = true;
-        break;
-      }
-    }
+    // The asteroid field's own rocks pass a shot straight through — unlike the ordinary rare
+    // asteroid pool just above, these are a hazard to dodge, not a target: the room's own
+    // clear condition is its wave pool (see room.js), and nothing the player fires ever counts
+    // toward it.
 
     for (let e = 0; e < enemies.count && !consumed; e++) {
       const enemy = enemies.items[e];

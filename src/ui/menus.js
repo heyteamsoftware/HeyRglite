@@ -13,6 +13,7 @@ import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
 import { drawPortraitSquare, onPortraitReady } from "../render/portraits.js";
 import { ENEMIES } from "../data/enemies.js";
+import { drawShape } from "../render/draw.js";
 import { FLOORS } from "../data/floors.js";
 import {
   playTrack,
@@ -465,6 +466,7 @@ export function describeAbility(ability) {
 export function buildCodexScreen(save, actions) {
   const discovered = new Set(save.discovered);
   const discoveredCharacters = new Set(save.discoveredCharacters);
+  const discoveredEnemies = new Set(save.discoveredEnemies);
   const { screen, body } = shell(
     `${t("codex")}  ${discovered.size}/${ABILITIES.length}`,
     actions.onBack,
@@ -473,20 +475,23 @@ export function buildCodexScreen(save, actions) {
   const tabs = document.createElement("div");
   tabs.className = "codex-tabs";
   const abilitiesTabBtn = button(t("codexTabAbilities"), () => showTab("abilities"), "btn codex-tab");
+  const enemiesTabBtn = button(t("codexTabEnemies"), () => showTab("enemies"), "btn codex-tab");
   const loreTabBtn = button(t("codexTabLore"), () => showTab("lore"), "btn codex-tab");
-  tabs.append(abilitiesTabBtn, loreTabBtn);
+  tabs.append(abilitiesTabBtn, enemiesTabBtn, loreTabBtn);
 
   const content = document.createElement("div");
   content.className = "panel-body";
   content.style.padding = "0";
   content.style.width = "100%";
 
-  /** @param {'abilities'|'lore'} tab */
+  /** @param {'abilities'|'enemies'|'lore'} tab */
   function showTab(tab) {
     abilitiesTabBtn.classList.toggle("tab-active", tab === "abilities");
+    enemiesTabBtn.classList.toggle("tab-active", tab === "enemies");
     loreTabBtn.classList.toggle("tab-active", tab === "lore");
     content.replaceChildren();
     if (tab === "abilities") buildAbilitiesTab(content, discovered);
+    else if (tab === "enemies") buildEnemiesTab(content, discoveredEnemies);
     else buildLoreTab(content, discoveredCharacters);
   }
 
@@ -607,6 +612,54 @@ function buildAbilitiesTab(body, discovered) {
         });
       }
     }
+  }
+}
+
+/**
+ * The Codex's own "ENEMIGOS" tab: every enemy the player has actually met, in the same order
+ * ENEMIES lists them, drawn as its own real in-game silhouette — the same drawShape() call
+ * scene.js's own drawEnemies() uses, just handed the enemy's own data instead of a live pool
+ * entry, so there is no separate art asset to keep in sync with what a fight actually shows.
+ * Undiscovered entries get the abilities tab's own silhouette treatment: a masked name, no
+ * portrait, nothing to expand yet.
+ * @param {HTMLElement} body @param {Set<string>} discoveredEnemies
+ */
+function buildEnemiesTab(body, discoveredEnemies) {
+  const heading = document.createElement("h3");
+  heading.className = "codex-category";
+  heading.textContent = `${t("codexTabEnemies")}  (${discoveredEnemies.size}/${ENEMIES.length})`;
+  body.append(heading);
+
+  for (const enemy of ENEMIES) {
+    const found = discoveredEnemies.has(enemy.id);
+    const row = document.createElement("div");
+    row.className = found ? "row" : "row row-locked";
+
+    const portrait = document.createElement("canvas");
+    portrait.className = "row-icon";
+    portrait.width = 40;
+    portrait.height = 40;
+    if (found) {
+      const ctx = /** @type {CanvasRenderingContext2D} */ (portrait.getContext("2d"));
+      // Scaled and clamped rather than drawn at its real in-game size: a swarmling (size 4)
+      // and the titan mothership (size 72) both have to actually fit and read in the same
+      // small square, while still landing bigger than smaller so the spread is honest.
+      const radius = Math.max(8, Math.min(17, 7 + enemy.size * 0.3));
+      drawShape(ctx, enemy.shape ?? "pentagon", 20, 20, radius, enemy.color, 0, true);
+    }
+
+    const info = document.createElement("div");
+    info.className = "row-info";
+    const name = document.createElement("span");
+    name.className = "row-name";
+    const displayName = t(/** @type {any} */ (`enemy_${enemy.id}_name`));
+    name.textContent = found ? displayName : "?".repeat(Math.min(10, displayName.length));
+    const desc = document.createElement("span");
+    desc.className = "row-desc";
+    desc.textContent = found ? t(/** @type {any} */ (`enemy_${enemy.id}_desc`)) : "—";
+    info.append(name, desc);
+    row.append(portrait, info);
+    body.append(row);
   }
 }
 

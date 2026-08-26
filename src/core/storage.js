@@ -82,6 +82,9 @@ export function defaultSave() {
      *  always themselves from the very first frame; the other twelve fill in the same
      *  as-you-go way `discovered` above does. */
     discoveredCharacters: /** @type {string[]} */ (["rgplayer"]),
+    /** Enemy ids the player has actually met in a run, for the Codex's own Enemies tab — fills
+     *  in the same as-you-go way discoveredCharacters above does, via EVENTS.ENEMY_SPAWNED. */
+    discoveredEnemies: /** @type {string[]} */ ([]),
     /** Class ids unlocked by defeating bosses. */
     unlockedClasses: /** @type {string[]} */ (["core"]),
     selectedClass: "core",
@@ -134,6 +137,9 @@ function migrate(version, data) {
     discoveredCharacters: Array.isArray(data?.discoveredCharacters)
       ? data.discoveredCharacters
       : base.discoveredCharacters,
+    discoveredEnemies: Array.isArray(data?.discoveredEnemies)
+      ? data.discoveredEnemies
+      : base.discoveredEnemies,
     unlockedClasses: Array.isArray(data?.unlockedClasses)
       ? data.unlockedClasses
       : base.unlockedClasses,

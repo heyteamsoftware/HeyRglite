@@ -143,6 +143,8 @@ export const EVENTS = {
   BOUNTY_HUNTER_DEFEATED: "onBountyHunterDefeated",
   /** The bounty hunter has fled the fight — floors 1 and 3. */
   BOUNTY_HUNTER_FLED: "onBountyHunterFled",
-  /** "Tu Novia Se Une A La Batalla" just dropped in for the first time this run. */
+  /** The girlfriend pickup was just collected — she flies in from the bottom of the screen. */
   GIRLFRIEND_JOIN: "onGirlfriendJoin",
+  /** Her own two-room escort is up: she says goodbye and leaves. */
+  GIRLFRIEND_DEPART: "onGirlfriendDepart",
 };

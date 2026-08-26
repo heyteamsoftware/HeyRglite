@@ -51,6 +51,9 @@ const CRUISER_CALL_CHANCE = 0.012;
  *  visit is a real boon, but not one every asteroid field should be expected to hand out. */
 const MEDIC_CALL_CHANCE = 0.02;
 
+/** Same rarity as the medic ship's own orb — a real, memorable find, not a routine one. */
+const GIRLFRIEND_CALL_CHANCE = 0.02;
+
 /** Silhouettes get real variety: each asteroid rolls its own corner count and jaggedness. */
 const SHAPE_SIDES_RANGE = [6, 11];
 
@@ -253,6 +256,9 @@ function destroyAsteroid(a, rng, dropsLoot = true) {
     if (rng.chance(CRUISER_CALL_CHANCE)) dropPickup("cruiserCall", a.x, a.y, 0, rng.next);
     // Same independent-roll treatment for the medic ship's own orb.
     if (rng.chance(MEDIC_CALL_CHANCE)) dropPickup("medicCall", a.x, a.y, 0, rng.next);
+    // And again for the girlfriend's own pink orb — see pickups.js's collect() and
+    // girlfriend.js for what actually happens once it's picked up.
+    if (rng.chance(GIRLFRIEND_CALL_CHANCE)) dropPickup("girlfriendCall", a.x, a.y, 0, rng.next);
   }
 
   if (nextTier < TIER_RADIUS.length) {

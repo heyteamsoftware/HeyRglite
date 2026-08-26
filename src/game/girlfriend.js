@@ -98,17 +98,29 @@ function steer(g, desiredVX, desiredVY, dt) {
   g.vy = Math.sin(turned) * speed;
 }
 
-/** Turns her on the instant the ability is acquired, dropped in right on top of the player. */
+/**
+ * Turns her on the instant her pickup is actually collected (see pickups.js's own `collect()`)
+ * — she flies in from the bottom edge of the arena rather than simply appearing, and is due to
+ * leave again two rooms from here (see updateGirlfriend()'s own departure check below). Safe to
+ * call more than once in a run: each pickup re-arms the same two-room clock, so finding her a
+ * second time brings her back for another stretch rather than being a no-op.
+ * @param {import('./run.js').Run} run
+ */
 export function activateGirlfriend(run) {
   const g = run.girlfriend;
   if (g.active) return;
   g.active = true;
-  g.x = run.player.x - 40;
-  g.y = run.player.y;
+  g.x = run.player.x;
+  g.y = arena.bottom - 30;
   g.prevX = g.x;
   g.prevY = g.y;
   g.wanderX = g.x;
   g.wanderY = g.y;
+  g.facing = -Math.PI / 2;
+  // Due to leave partway through the *next* room, not this one — see the departure check in
+  // updateGirlfriend(), which fires once that room's own wave pool is down to its last 10%.
+  run.girlfriendDepartRoomIndex = run.roomIndex + 1;
+  run.girlfriendMet = true;
   emit(EVENTS.GIRLFRIEND_JOIN, {});
 }
 
@@ -135,6 +147,23 @@ export function followGirlfriendThroughWarp(run) {
 export function updateGirlfriend(run, dt) {
   const g = run.girlfriend;
   if (!g.active) return;
+
+  // Due to leave: once the room she's escorting is down to its last wave and that wave itself
+  // has thinned to 10% remaining (the same "nearly done" shape NEXT_WAVE_THRESHOLD reads
+  // elsewhere), she says her goodbyes and goes. `>=` rather than `===` on the room index is the
+  // safety net for a room type with no wave pool at all (a shop, an altar) landing on her exit
+  // room: `waveIndex >= waveCount` is true immediately there (0 >= 0), so she still leaves
+  // rather than lingering into a third room nothing here ever meant her to reach.
+  const room = run.room;
+  if (run.roomIndex >= run.girlfriendDepartRoomIndex && room && room.waveIndex >= room.waveCount) {
+    const threshold = Math.max(1, Math.floor(room.waveSize * 0.1));
+    if (enemies.count <= threshold) {
+      g.active = false;
+      emit(EVENTS.GIRLFRIEND_DEPART, {});
+      return;
+    }
+  }
+
   const s = run.player.stats;
   g.prevX = g.x;
   g.prevY = g.y;

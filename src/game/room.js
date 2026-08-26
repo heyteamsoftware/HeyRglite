@@ -58,13 +58,10 @@ const RESCUE_CHANCE = 0.06;
 const SURVIVAL_CHANCE = 0.05;
 /** Chance of a minefield room: an ordinary combat room with a static hazard field on top. */
 const MINEFIELD_CHANCE = 0.06;
-/** Chance of an asteroid field room: no ordinary enemy wave pool at all, just the field itself
- *  — watching everything in it collide with everything else turned out to be the whole draw,
- *  and a wave of enemies only got in the way of it. */
+/** Chance of an asteroid field room: an ordinary wave pool (see its own 0.7 multiplier in
+ *  waveCount below) fought with the rocks never stopping on top of it — clearing the waves is
+ *  what actually ends the room, same as any other combat room. */
 const ASTEROID_FIELD_CHANCE = 0.05;
-/** How long an asteroid field room's own clock runs — same shape as survival's own timer-based
- *  clear, since there's no enemy wave pool here to exhaust instead. */
-const ASTEROID_FIELD_DURATION = 30;
 /** How long a survival room's clock runs. */
 export const SURVIVAL_DURATION = 32;
 /** High enough that a survival room's clock always runs out before the wave pool does. */
@@ -178,9 +175,9 @@ export const BOSS_INTRO_DURATION = 4.3;
  *   waveScaleFor() in run.js. 1 is the floor's own unmodified wave size.
  * @param {string} [forceEnemyId] development only: pins a forced 'special' room's enemy to
  *   this exact id instead of rolling one from the floor's own pool.
- * @param {boolean} [spawnSnake] true for the one room this floor's own guaranteed snake was
- *   assigned to — see run.snakeRoomIndex in run.js, picked once per floor the same way
- *   cometRoomIndex is.
+ * @param {boolean} [spawnSnake] true for a room one of this floor's own guaranteed snakes was
+ *   assigned to — see run.snakeRoomIndices in run.js, picked the same way cometRoomIndex is
+ *   (one snake on floors 1-3, two on floors 4-5).
  */
 export function createRoom(
   floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "", spawnSnake = false,
@@ -333,10 +330,9 @@ export function createRoom(
   // An elite room no longer piles on an extra wave on top of its bigger ones — the tripled
   // per-wave headcount below is already the entire point of the difficulty spike. A mothership
   // swarm room skips the wave pool entirely — a minefield room keeps the normal wave pool, the
-  // mines are just laid over it. An asteroid field keeps a real wave pool too, just a lighter
-  // one — the rocks are the room's main hazard, not the only thing in it, and clearing still
-  // runs off the timer (see the asteroidField exclusion at the "remaining === 0" check below)
-  // rather than off this count.
+  // mines are just laid over it. An asteroid field keeps a real wave pool too (0.7x, below) —
+  // the drifting rocks are on top of the fight, not instead of it, and clearing it out is what
+  // actually ends the room now, same as any other combat room.
   // Infinity Hard rolls from its own, harsher wave-count range instead of the floor's own
   // `waves` — see HARD_MODE_WAVES's own doc for why this lives here rather than as a second
   // field on FLOORS itself.
@@ -349,7 +345,11 @@ export function createRoom(
         : survival
           ? SURVIVAL_WAVE_COUNT
           : asteroidField
-            ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.5))
+            // Bumped from 0.5 — the field used to be lighter on the enemy side than an
+            // ordinary room since the rocks were themselves the point; now that clearing the
+            // wave pool is the room's actual win condition (see the "remaining === 0" check in
+            // updateRoom()), it needed a real fight in it too, not just a token one.
+            ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.7))
             : rng.int(waveRange[0], waveRange[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
@@ -378,9 +378,10 @@ export function createRoom(
     /** @type {{x:number,y:number,radius:number}[]} */
     mines: minefield ? buildMinefield(rng) : [],
     /** True for the asteroid field room — see asteroidfield.js for the rocks, updateRoom()
-     * for what keeps them coming, and scene.js for the render. */
+     * for what keeps them coming, and scene.js for the render. Cleared the same way an
+     * ordinary combat room is, by its own wave pool running dry — see the "remaining === 0"
+     * check below. */
     asteroidField,
-    asteroidFieldTimer: ASTEROID_FIELD_DURATION,
     waveCount,
     waveIndex: 0,
     /** Enemies spawned by the current wave, used to decide when the next one starts. */
@@ -596,16 +597,6 @@ export function updateRoom(room, run, rng, dt) {
     return;
   }
 
-  // The asteroid field room has no enemy wave pool to clear at all any more — its own clock
-  // is the only win condition, same shape as survival's own timer above.
-  if (room.asteroidField) {
-    room.asteroidFieldTimer -= dt;
-    if (room.asteroidFieldTimer <= 0) {
-      clearRoom(room);
-      return;
-    }
-  }
-
   // The elite alarm holds the whole wave scheduler back while it plays, so the player gets a
   // beat to brace before anything can come through.
   if (room.alarmTime > 0) {
@@ -675,8 +666,11 @@ export function updateRoom(room, run, rng, dt) {
   // actually finishing its crossing is (see the check above). The one exception is the
   // crucero already being destroyed: then there is nothing left to wait on, and clearing the
   // room the ordinary way is what lets the player leave rather than being stuck in an empty
-  // room forever.
-  if (remaining === 0 && !room.asteroidField && (!room.rescue || room.cruiser?.destroyed)) {
+  // room forever. The asteroid field has no such exception any more — its wave pool running
+  // dry clears it exactly like an ordinary combat room, the rocks it leaves still drifting
+  // being purely cosmetic at that point (updateAsteroidField() stops spawning new ones the
+  // instant room.state leaves "fighting", same as it always has).
+  if (remaining === 0 && (!room.rescue || room.cruiser?.destroyed)) {
     clearRoom(room);
   }
 }
@@ -788,9 +782,11 @@ const MAX_OPENING_ROOM_SHOOTERS = 2;
 
 /** How many times a chainer is allowed to actually appear across a whole floor — not a
  *  live-at-once count, a real total (see run.chainerFloorSpawns) — floors 1 and 2 once each,
- *  floors 3 through 5 twice each. Finding one has to stay a real, occasional moment rather
- *  than becoming a routine hazard every couple of rooms. */
-const CHAINER_FLOOR_LIMIT = [1, 1, 2, 2, 2];
+ *  floor 3 twice, floors 4 and 5 doubled again to four each (alongside the snake's own
+ *  floor-4/5 doubling — see snakeRoomIndices in floor.js). Finding one still has to read as a
+ *  real, occasional moment on the earlier floors; the late floors can afford it as a routine
+ *  hazard by then. */
+const CHAINER_FLOOR_LIMIT = [1, 1, 2, 4, 4];
 
 /** Shooters (fireRate > 0) already alive or already queued this room, across every wave so far. */
 function countShooters(room) {
@@ -844,7 +840,7 @@ function startWave(room, run, rng) {
     // Planta 1 only: the snake's own guaranteed room never also rolls a chainer — one
     // segmented-body hazard is plenty for a player still this early, and the two behaviors
     // fighting each other for the same doors made the room read as chaotic rather than tense.
-    const isFloor1SnakeRoom = floor.index === 1 && room.roomIndex === run.snakeRoomIndex;
+    const isFloor1SnakeRoom = floor.index === 1 && run.snakeRoomIndices.includes(room.roomIndex);
     // A room this size can end up with sentries watching every wall at once — capped so a
     // couple of them stay a real, trackable threat instead of turning into a crossfire.
     if (enemyId === "sentry" && countSentries(room) >= MAX_SENTRIES_PER_ROOM) {

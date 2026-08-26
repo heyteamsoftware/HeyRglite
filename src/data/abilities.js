@@ -1606,12 +1606,6 @@ const CHAOTIC = [
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     apply: (s) => { s.soulCollector = true; },
   }),
-  ability({
-    id: "girlfriend_join", name: "Tu Novia Se Une A La Batalla",
-    desc: "Una nave aliada rosa e indestructible vuela y dispara por su cuenta; los enemigos la persiguen como a un objetivo mas",
-    category: "chaos", rarity: "legendary", maxStacks: 1, sparkle: true,
-    apply: (s) => { s.girlfriend = true; },
-  }),
 ];
 
 /** @type {Ability[]} */

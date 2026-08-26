@@ -751,6 +751,8 @@ function startRun(options = {}) {
   for (const clip of BOUNTY_INTRO_CLIPS) preloadVoice(clip);
   preloadVoice("audio/vo/bounty_hunter_death.mp3");
   preloadVoice("audio/vo/girlfriend_join.mp3");
+  preloadVoice("audio/vo/gf_goodbye.mp3");
+  preloadVoice("audio/vo/player_goodbyegf.mp3");
   preloadVoice("audio/vo/medical2.mp3");
   for (const [clip] of PLAYER_REPLIES) preloadVoice(clip);
   preloadVoice("audio/vo/playervsbounty_youagain.mp3");
@@ -803,13 +805,15 @@ function startRun(options = {}) {
   on(EVENTS.DEATH, onDeath);
   // The mothership family and the snake/chainer never get a comms card of their own — the
   // Lore tab counts actually meeting one on screen as "discovered" instead, the same way the
-  // boss branch above does for a room's own boss.
+  // boss branch above does for a room's own boss. Every spawn, whatever its id, also fills in
+  // the Codex's own Enemies tab the same way.
   on(EVENTS.ENEMY_SPAWNED, ({ id }) => {
     if (id === "mothership" || id === "mothershipMini" || id === "mothershipTitan") {
       rememberDiscoveredCharacter("mothership");
     } else if (id === "snake" || id === "chainer") {
       rememberDiscoveredCharacter("serpent");
     }
+    rememberDiscoveredEnemy(id);
   });
   // The bounty hunter intercepts mid-jump, right after the room it interrupted already fired
   // its own CLEAR_ROOM and went quiet — no ENTER_ROOM ever follows to lift that silence, since
@@ -860,12 +864,22 @@ function startRun(options = {}) {
   // Same ducking for the death/flee line — whichever floor, whichever outcome.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
   on(EVENTS.BOUNTY_HUNTER_FLED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
-  // "Tu Novia Se Une A La Batalla": fires exactly once, the instant she actually drops in —
-  // activateGirlfriend() itself is already guarded to never re-fire for the rest of the run.
+  // The girlfriend pickup: fires the instant she actually drops in — activateGirlfriend()
+  // itself is guarded against re-firing while she's already present, but a second pickup
+  // later in the same run (she leaves after her own two rooms, see girlfriend.js) plays this
+  // same exchange again, which is the point — a real "welcome back", not a one-shot intro.
   on(EVENTS.GIRLFRIEND_JOIN, () =>
     triggerCommunication("gfplayer", "gfIncoming", "audio/vo/girlfriend_join.mp3", [
       "audio/vo/okayerandgf_iloveyoutoo.mp3",
       "playerLoveYouToo",
+    ]),
+  );
+  // Her own scripted exit, two rooms after she joins — see updateGirlfriend()'s own departure
+  // check for exactly when this fires.
+  on(EVENTS.GIRLFRIEND_DEPART, () =>
+    triggerCommunication("gfplayer", "gfGoodbye", "audio/vo/gf_goodbye.mp3", [
+      "audio/vo/player_goodbyegf.mp3",
+      "playerGoodbyeGf",
     ]),
   );
   // The medic ship's own entrance line. Fires from triggerMedicShip() itself (see
@@ -1109,6 +1123,13 @@ function rememberDiscoveredCharacter(id) {
   saveGame(save);
 }
 
+/** @param {string} id an ENEMIES id, see data/enemies.js */
+function rememberDiscoveredEnemy(id) {
+  if (save.discoveredEnemies.includes(id)) return;
+  save.discoveredEnemies.push(id);
+  saveGame(save);
+}
+
 function onDeath(payload) {
   if (!run) return;
   mode = "dead";
@@ -1128,11 +1149,11 @@ function onDeath(payload) {
   if (!run.wavesMode) save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
   if (run.wavesMode) save.stats.bestWave = Math.max(save.stats.bestWave, run.room?.waveIndex ?? 0);
   if (payload?.won) save.stats.wins++;
-  // The pink hull: winning a run at some point after picking up "Tu Novia Se Une A La
-  // Batalla" — the flag stays set on the stat sheet for the rest of that run the instant it's
-  // acquired, so checking it here at the very end still catches a win that happened rooms
-  // later, not just an immediate one.
-  if (payload?.won && run.player.stats.girlfriend) save.pinkUnlocked = true;
+  // The pink hull: winning a run the girlfriend was ever picked up in — run.girlfriendMet
+  // stays true for the rest of the run even after her own two rooms end and she leaves (see
+  // girlfriend.js), so checking it here at the very end still catches a win that happened long
+  // after she'd already said goodbye, not just one while she was still on screen.
+  if (payload?.won && run.girlfriendMet) save.pinkUnlocked = true;
   // A plain Arcade run just ended, one way or another — Modo Infinity unlocks from here on.
   if (!run.infinityMode && !run.wavesMode) save.infinityUnlocked = true;
   // Beating Infinity itself (not just surviving one) unlocks its own harder variant.

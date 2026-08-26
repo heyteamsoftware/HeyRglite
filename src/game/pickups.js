@@ -8,6 +8,7 @@
 import { createPool } from "../core/pool.js";
 import { emit, EVENTS } from "../core/events.js";
 import { arena } from "./arena.js";
+import { activateGirlfriend } from "./girlfriend.js";
 
 /* ------------------------------------------------------------------ *
  * Pickups: gold and healing dropped by enemies
@@ -51,7 +52,7 @@ export const pickups = createPool(createPickup, resetPickup, 128);
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
  * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' | 'medicCall' |
- *   'emergencyCall' | 'bossOrb'
+ *   'girlfriendCall' | 'emergencyCall' | 'bossOrb'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -169,6 +170,11 @@ function collect(run, p) {
     emit(EVENTS.CRUISER_CALL, {});
   } else if (p.kind === "medicCall") {
     emit(EVENTS.MEDIC_CALL, {});
+  } else if (p.kind === "girlfriendCall") {
+    // Unlike the calls above, this one has real per-run state to set up (which room she's due
+    // to leave in, whether she's ever been met at all) — see activateGirlfriend()'s own doc —
+    // so it's called directly rather than left to whoever happens to be listening for an event.
+    activateGirlfriend(run);
   } else if (p.kind === "emergencyCall") {
     // Test-menu only: every other pickup here calls in a ship or a ship squad, but the
     // "protect the allies" distress call itself is normally just a line the rescue room's

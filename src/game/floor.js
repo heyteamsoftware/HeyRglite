@@ -14,7 +14,7 @@ import { FLOORS, FLOOR_PLANS } from "../data/floors.js";
  * two are hand-tuned per floor rather than following one fixed pattern.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} floorIndex 1-based
- * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number, snakeRoomIndex: number}}
+ * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number, snakeRoomIndices: number[]}}
  */
 export function generateFloorPlan(rng, floorIndex) {
   const clamped = Math.min(Math.max(floorIndex, 1), FLOOR_PLANS.length);
@@ -47,21 +47,27 @@ export function generateFloorPlan(rng, floorIndex) {
   }, /** @type {number[]} */ ([]));
   const cometRoomIndex = combatIndices.length > 0 ? rng.pick(combatIndices) : -1;
 
-  // The snake: one guaranteed appearance per floor, floors 1 through 4 only, in any room that
-  // actually fights (combat or elite — a shop or altar never enters combat at all, so queuing
-  // it there would just be a wasted encounter). Picked the same "once, not left to chance" way
-  // the comet is, and independently of it — the two sharing a room is fine, they don't interact.
-  // Same 1-1 exemption as the comet: the player's first room stays a plain introduction.
-  let snakeRoomIndex = -1;
-  if (floorIndex <= 4) {
-    const fightIndices = types.reduce((acc, t, i) => {
-      if ((t === "combat" || t === "elite") && !(floorIndex === 1 && i === 0)) acc.push(i);
-      return acc;
-    }, /** @type {number[]} */ ([]));
-    snakeRoomIndex = fightIndices.length > 0 ? rng.pick(fightIndices) : -1;
+  // The snake: one guaranteed appearance per floor on floors 1-3, two on floors 4 and 5 (see
+  // room.js's own CHAINER_FLOOR_LIMIT for the chainer's matching floor-4/5 bump), in any room
+  // that actually fights (combat or elite — a shop or altar never enters combat at all, so
+  // queuing it there would just be a wasted encounter). Picked the same "guaranteed, not left
+  // to chance" way the comet is, and independently of it — sharing a room with the comet, or
+  // with each other, is fine, none of them interact. Same 1-1 exemption as the comet: the
+  // player's first room stays a plain introduction.
+  const snakeRoomIndices = /** @type {number[]} */ ([]);
+  const snakeCount = floorIndex >= 4 ? 2 : 1;
+  const fightIndices = types.reduce((acc, t, i) => {
+    if ((t === "combat" || t === "elite") && !(floorIndex === 1 && i === 0)) acc.push(i);
+    return acc;
+  }, /** @type {number[]} */ ([]));
+  const pool = [...fightIndices];
+  for (let n = 0; n < snakeCount && pool.length > 0; n++) {
+    const pickIndex = rng.int(0, pool.length - 1);
+    snakeRoomIndices.push(pool[pickIndex]);
+    pool.splice(pickIndex, 1);
   }
 
-  return { types, rewards, cometRoomIndex, snakeRoomIndex };
+  return { types, rewards, cometRoomIndex, snakeRoomIndices };
 }
 
 /**
