@@ -174,7 +174,7 @@ public class MusicPlayerPlugin extends Plugin {
 
     /**
      * Saves a track from the app's own bundled assets into the device's public Downloads
-     * folder, under a HeyRglite subfolder — reachable afterwards from any file manager or the
+     * folder, under a Halcyon subfolder — reachable afterwards from any file manager or the
      * Downloads app, not just from inside this game. Replaces the earlier Blob-and-`&lt;a
      * download&gt;` trick, which relied on the WebView happening to hand it off to Android's
      * download handling and left no way to tell the player where — or whether — it landed.
@@ -207,7 +207,7 @@ public class MusicPlayerPlugin extends Plugin {
         }
         try (AssetFileDescriptor afd = getContext().getAssets().openFd("public/" + url);
              InputStream input = afd.createInputStream()) {
-            String displayPath = "Download/HeyRglite/" + fileName;
+            String displayPath = "Download/Halcyon/" + fileName;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 writeViaMediaStore(input, fileName);
             } else {
@@ -232,7 +232,7 @@ public class MusicPlayerPlugin extends Plugin {
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg");
-        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HeyRglite");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Halcyon");
         Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
         Uri item = resolver.insert(collection, values);
         if (item == null) throw new IOException("MediaStore insert failed");
@@ -245,9 +245,9 @@ public class MusicPlayerPlugin extends Plugin {
     /** Pre-Android 10: a direct file write into the legacy public Downloads directory. */
     private void writeLegacy(InputStream input, String fileName) throws IOException {
         File dir = new File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HeyRglite"
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Halcyon"
         );
-        if (!dir.exists() && !dir.mkdirs()) throw new IOException("could not create Downloads/HeyRglite");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("could not create Downloads/Halcyon");
         File target = new File(dir, fileName);
         try (FileOutputStream out = new FileOutputStream(target)) {
             copy(input, out);

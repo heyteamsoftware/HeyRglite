@@ -873,7 +873,7 @@ export function buildJukeboxScreen(actions) {
 }
 
 /**
- * Saves a track into the device's public Downloads/HeyRglite folder via the native plugin,
+ * Saves a track into the device's public Downloads/Halcyon folder via the native plugin,
  * which also raises a Toast with the path — the earlier Blob-and-`<a download>` version left
  * the player with no idea where (or whether) the file actually went.
  * @param {{url:string, name:string}} track

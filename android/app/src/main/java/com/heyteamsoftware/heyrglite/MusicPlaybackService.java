@@ -74,7 +74,7 @@ public class MusicPlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         createChannel();
-        session = new MediaSessionCompat(this, "HeyRglite Jukebox");
+        session = new MediaSessionCompat(this, "Halcyon Jukebox");
         session.setCallback(
             new MediaSessionCompat.Callback() {
                 @Override
@@ -223,7 +223,7 @@ public class MusicPlaybackService extends Service {
         session.setMetadata(
             new MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "HeyRglite")
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Halcyon")
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art)
                 .build()
         );
@@ -267,7 +267,7 @@ public class MusicPlaybackService extends Service {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setLargeIcon(BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))
             .setContentTitle(title)
-            .setContentText("HeyRglite")
+            .setContentText("Halcyon")
             .setContentIntent(contentIntent)
             .setDeleteIntent(
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_STOP)

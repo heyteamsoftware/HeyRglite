@@ -1,6 +1,6 @@
 {
   "appId": "com.heyteamsoftware.heyrglite",
-  "appName": "HeyRglite",
+  "appName": "Halcyon",
   "webDir": "dist",
   "android": {
     "allowMixedContent": false,

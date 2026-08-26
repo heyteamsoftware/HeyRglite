@@ -75,7 +75,7 @@ export async function stopTrack() {
 }
 
 /**
- * Saves a track to the device's public Downloads/HeyRglite folder via the native plugin, and
+ * Saves a track to the device's public Downloads/Halcyon folder via the native plugin, and
  * shows a Toast with the path. Falls back to null (no download, no toast — nothing to show
  * for it) outside the Android shell.
  * @param {string} url @param {string} fileName
