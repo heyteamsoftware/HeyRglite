@@ -1077,58 +1077,133 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
 }
 
 /**
- * A single drifting planet for the main menu, self-contained rather than reusing
- * drawBackgroundPlanet(): the menu has no arena and no room, so this writes its own centre,
- * radius and drift instead of borrowing gameplay state that doesn't exist yet.
+ * A supermassive black hole dressed as a "star": a true-black event horizon at the centre, a
+ * blinding, flattened accretion disk wrapped around it (with a thin lensed sliver of the
+ * disk's own far side bent up over the top of the horizon — the one deliberately "impossible"
+ * cheat every real photo of one of these shows), and all of it wrapped in a huge, slowly
+ * roiling red envelope of gas that is what actually reads as a "star" from a distance. Built
+ * from the same "many faint stacked rings instead of a canvas blur filter" trick every other
+ * soft body in this game's own menu/HUD art already uses, just scaled up and layered several
+ * times over.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
- * @param {number} seed @param {number} homeX @param {number} homeY
- * @param {number} radius @param {string} color
+ * @param {number} cx @param {number} cy @param {number} radius the event horizon's own radius
  */
-function drawMenuPlanet(ctx, time, seed, homeX, homeY, radius, color) {
-  const cx = homeX + Math.sin(time * 0.05 + seed * 4) * radius * 0.18;
-  const cy = homeY + Math.cos(time * 0.037 + seed * 2.3) * radius * 0.14;
-
+function drawBlackHoleStar(ctx, time, cx, cy, radius) {
   ctx.save();
-  for (let i = 14; i >= 1; i--) {
-    ctx.globalAlpha = 0.026;
-    ctx.fillStyle = hexToRgba(color, 1);
+
+  // The envelope: a huge, off-round nebula, its edges wobbling slowly rather than sitting
+  // static, fading to fully translucent well before its own outer edge.
+  const envelopeRadius = radius * 2.1;
+  for (let i = 18; i >= 1; i--) {
+    const wobble = Math.sin(time * 0.13 + i * 0.6) * radius * 0.06;
+    ctx.globalAlpha = 0.022;
+    ctx.fillStyle = "#c8202c";
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * (1 + i * 0.09), 0, TAU);
+    ctx.ellipse(
+      cx + wobble * 0.4,
+      cy - wobble * 0.25,
+      envelopeRadius * (1 + i * 0.045),
+      envelopeRadius * (0.85 + i * 0.045),
+      Math.sin(time * 0.025) * 0.18,
+      0,
+      TAU,
+    );
     ctx.fill();
   }
-  const gradient = ctx.createRadialGradient(
-    cx - radius * 0.3, cy - radius * 0.3, radius * 0.05, cx, cy, radius,
-  );
-  gradient.addColorStop(0, hexToRgba(color, 0.8));
-  gradient.addColorStop(0.7, hexToRgba(color, 0.42));
-  gradient.addColorStop(1, hexToRgba(color, 0.12));
+  const envelopeGradient = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, envelopeRadius);
+  envelopeGradient.addColorStop(0, "rgba(255,90,60,0.5)");
+  envelopeGradient.addColorStop(0.5, "rgba(196,30,44,0.26)");
+  envelopeGradient.addColorStop(1, "rgba(110,10,18,0)");
   ctx.globalAlpha = 1;
-  ctx.fillStyle = gradient;
+  ctx.fillStyle = envelopeGradient;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, envelopeRadius, envelopeRadius * 0.86, 0, 0, TAU);
+  ctx.fill();
+
+  // Dark filaments: a few slow-drifting arcs of cooler, denser gas threaded through the glow,
+  // multiplied on rather than drawn flat so they read as shadow within the cloud, not paint
+  // on top of it.
+  ctx.globalCompositeOperation = "multiply";
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.31 + time * 0.02;
+    const fx = cx + Math.cos(a) * envelopeRadius * 0.38;
+    const fy = cy + Math.sin(a) * envelopeRadius * 0.3;
+    ctx.strokeStyle = "rgba(60,4,10,0.3)";
+    ctx.lineWidth = radius * 0.06;
+    ctx.beginPath();
+    ctx.arc(fx, fy, envelopeRadius * (0.28 + i * 0.07), a, a + 1.7);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "source-over";
+
+  // The accretion disk: flattened, blinding at its inner edge, cooling outward from white to
+  // gold to a translucent orange fringe.
+  const diskRx = radius * 1.6;
+  const diskRy = radius * 0.4;
+  const diskGradient = ctx.createRadialGradient(cx, cy, radius * 0.25, cx, cy, diskRx);
+  diskGradient.addColorStop(0, "rgba(255,255,238,0.95)");
+  diskGradient.addColorStop(0.32, "rgba(255,214,120,0.88)");
+  diskGradient.addColorStop(0.68, "rgba(255,150,60,0.55)");
+  diskGradient.addColorStop(1, "rgba(255,120,40,0)");
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = diskGradient;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, diskRx, diskRy, 0, 0, TAU);
+  ctx.fill();
+
+  // The event horizon itself: total black, painted over the disk's own middle so the matter
+  // reads as swallowed rather than the hole being punched out from behind it.
+  ctx.fillStyle = "#020103";
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fill();
-  // A thin lit rim on the side the light is notionally coming from, so it reads as a sphere
-  // rather than a soft disc even at a glance.
+
+  // The lensed sliver: the disk's far side, bent by gravity into a thin bright arc over the
+  // top of the horizon.
   ctx.globalCompositeOperation = "lighter";
-  ring(ctx, cx, cy, radius * 0.98, hexToRgba(color, 0.35), 2);
+  ctx.strokeStyle = "rgba(255,236,195,0.8)";
+  ctx.lineWidth = radius * 0.07;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 1.1, Math.PI * 1.08, Math.PI * 1.92);
+  ctx.stroke();
+  ctx.restore();
+
+  // A handful of small, soft, distant galaxies scattered well outside the envelope — the
+  // "entorno cosmico" that sells this thing's scale against the rest of the universe.
+  ctx.save();
+  const galaxyCount = 5;
+  for (let i = 0; i < galaxyCount; i++) {
+    const angle = (i / galaxyCount) * TAU + time * 0.008 + i * 1.7;
+    const dist = envelopeRadius * (1.15 + (i % 3) * 0.22);
+    const gx = cx + Math.cos(angle) * dist;
+    const gy = cy + Math.sin(angle) * dist * 0.55;
+    const gr = radius * (0.05 + (i % 2) * 0.025);
+    const galaxyGradient = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+    galaxyGradient.addColorStop(0, "rgba(255,175,120,0.4)");
+    galaxyGradient.addColorStop(1, "rgba(255,175,120,0)");
+    ctx.fillStyle = galaxyGradient;
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr, 0, TAU);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
 /**
- * The whole main-menu backdrop: a full-screen scrolling grid and two slow planets, on their
+ * The whole main-menu backdrop: a full-screen scrolling grid and a black-hole "star" — a true
+ * event horizon wrapped in a blinding accretion disk and a huge roiling red envelope — on its
  * own free-running clock rather than any room's. Nothing here reads game state, so it is safe
  * to call before a run exists. The travelling-through-space feel comes from the starfield
  * itself (see main.js's own drawStarfield() call, a small constant warp rather than anything
- * drawn here) — kept here to a quiet grid and two drifting planets, deliberately with nothing
- * that competes for attention against the title and buttons sitting on top of it.
+ * drawn here). Positioned off to one side, bleeding past the top edge, so its own scale reads
+ * without ever sitting behind the title or the buttons.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  */
 export function drawMenuBackdrop(ctx, time) {
   const w = viewport.width;
   const h = viewport.height;
 
-  drawMenuPlanet(ctx, time, 0, w * 0.16, h * 0.24, Math.min(w, h) * 0.3, "#7fa8c9");
-  drawMenuPlanet(ctx, time, 1, w * 0.88, h * 0.66, Math.min(w, h) * 0.2, "#c98f5f");
+  drawBlackHoleStar(ctx, time, w * 0.86, h * 0.18, Math.min(w, h) * 0.16);
 
   // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
   // on its own slow clock instead of a room's beat.
