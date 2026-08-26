@@ -192,14 +192,18 @@ export const FLOORS = [
 export const FLOOR_PLANS = [
   {
     // Floor 1: no altar yet — trading max health away wants a build worth protecting first,
-    // not the very first room of the run.
+    // not the very first room of the run. Treasure moved up to room 3 and the shop to room 5
+    // so both land earlier in the floor; both the ability and heal pedestals in the treasure
+    // room are free (see TREASURE_PRICE in pickups.js), and the shop already caps every price
+    // to the player's own gold on floor 1 (see stockShop() in run.js) so at least one of its
+    // three slots is always affordable on sight.
     rooms: [
       { type: "combat", reward: true },
-      { type: "combat", reward: false },
       { type: "combat", reward: false },
       { type: "treasure", reward: false },
       { type: "combat", reward: false },
       { type: "shop", reward: false },
+      { type: "combat", reward: false },
       { type: "elite", reward: false },
     ],
   },
@@ -212,7 +216,7 @@ export const FLOOR_PLANS = [
       { type: "combat", reward: false },
       { type: "combat", reward: true },
       { type: "combat", reward: false },
-      { type: "combat", reward: false },
+      { type: "combat", reward: true },
       { type: "combat", reward: false },
     ],
     altarRandom: true,
@@ -220,8 +224,8 @@ export const FLOOR_PLANS = [
   {
     rooms: [
       { type: "combat", reward: false },
-      { type: "combat", reward: false },
       { type: "combat", reward: true },
+      { type: "combat", reward: false },
       { type: "shop", reward: false },
       { type: "combat", reward: false },
       { type: "combat", reward: true },
@@ -232,8 +236,8 @@ export const FLOOR_PLANS = [
     // Same shape as floor 3 — the difficulty curve does the differentiating, not the layout.
     rooms: [
       { type: "combat", reward: false },
-      { type: "combat", reward: false },
       { type: "combat", reward: true },
+      { type: "combat", reward: false },
       { type: "shop", reward: false },
       { type: "combat", reward: false },
       { type: "combat", reward: true },
@@ -241,14 +245,16 @@ export const FLOOR_PLANS = [
     ],
   },
   {
-    // Floor 5: the sparsest of all — one reward on the way to the final boss, nothing else.
+    // Floor 5: the sparsest of all — two rewards on the way to the final boss (which, unlike
+    // every earlier boss, grants none itself — see the floorIndex >= FLOOR_COUNT check in
+    // BOSS_STRIKE_COMPLETE, run.js), nothing else.
     rooms: [
-      { type: "combat", reward: false },
       { type: "combat", reward: false },
       { type: "combat", reward: true },
       { type: "combat", reward: false },
       { type: "combat", reward: false },
       { type: "combat", reward: false },
+      { type: "combat", reward: true },
       { type: "elite", reward: false },
     ],
   },

@@ -319,7 +319,7 @@ export function destroyPickupsInRadius(x, y, radius) {
  * @returns {Pedestal[]}
  */
 /** Gold price of either treasure-room pedestal — taking one always costs, whichever is picked. */
-const TREASURE_PRICE = 40;
+const TREASURE_PRICE = 0;
 
 export function createPedestals(type, rng, floorIndex) {
   const midY = arena.top + arena.height * 0.42;
