@@ -1386,7 +1386,9 @@ function render(alpha) {
     // read as a different, flatter piece of software from the game it opens into.
     ctx.fillStyle = "#05060a";
     ctx.fillRect(0, 0, viewport.width, viewport.height);
-    drawStarfield(ctx, menuTime);
+    // A small constant warp rather than 0 — the stars stretch and drift just enough to read as
+    // an actual interstellar cruise behind the menu, not the stationary sky a fight pauses on.
+    drawStarfield(ctx, menuTime, 0.1);
     drawMenuBackdrop(ctx, menuTime);
     applyPost(0, 0);
   }
