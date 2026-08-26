@@ -113,15 +113,35 @@ export function renderScene(run, alpha, hint) {
 
   // Each floor tints its walls and ground, so progress is visible without a single word.
   const theme = run.room?.floor;
+  // A real boss fight, or one of Modo Oleadas' own injected mini-bosses (see wavesmode.js,
+  // which reuses this same `room.boss` slot on purpose to get this exact backdrop for free).
   const isBossRoom = Boolean(run.room?.boss);
+  // The whole of Modo Oleadas gets the menu's own black-hole star, boss moment or not — it has
+  // no floor of its own to be lit by a planet, and reads as the one place in the game closest
+  // in spirit to "the menu you just came from, now hostile".
+  const isWavesMode = run.room?.type === "waves";
+  const isShopTreasureAltar =
+    run.room?.type === "shop" || run.room?.type === "treasure" || run.room?.type === "altar";
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
   drawStarfield(ctx, run.time, warpIntensity(run));
   ctx.fillStyle = theme?.floorColor ?? COLORS.floor;
   ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-  // A boss room is eclipsed rather than lit by its planet: the arena darkens and the sky
-  // above it is taken over by the occulted disc and its corona.
-  if (isBossRoom) {
+  if (isBossRoom || isWavesMode) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(arena.left, arena.top, arena.width, arena.height);
+    ctx.clip();
+    drawBlackHoleStar(
+      ctx, run.time, arena.left + arena.width * 0.5, arena.top + arena.height * 0.3, arena.width * 0.22,
+    );
+    ctx.restore();
+  } else if (isShopTreasureAltar) {
+    // A shop, treasure or altar room borrows the boss room's own eclipse instead of a fixed
+    // planet — none of the three have a fight of their own to light, so the same "dead black
+    // disc, corona burning around the rim" reads as the moment's own quiet gravity instead.
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
     drawEclipse(ctx, run.time);
