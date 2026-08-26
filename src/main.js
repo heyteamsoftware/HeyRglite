@@ -667,7 +667,7 @@ const RG_LINE_GROUPS = {
   /** Clearing a room / a kill streak. */
   clear: [1, 2, 3, 4, 5],
   /** Picking up gold. */
-  gold: [6, 7, 8],
+  gold: [6, 7],
   /** A dodge, or any close call that reads as "that shouldn't have worked". */
   dodge: [9, 10, 11, 12],
   /** Taking a real hit. */
@@ -720,7 +720,11 @@ function grantRandomTestAbilities(run, count) {
 
 /** Pushes saved settings into every subsystem that cares. */
 function applySettings() {
-  setAudioSettings({ sound: save.settings.sound, music: save.settings.music });
+  setAudioSettings({
+    musicVolume: save.settings.musicVolume,
+    voiceVolume: save.settings.voiceVolume,
+    sfxVolume: save.settings.sfxVolume,
+  });
   setEffectSettings({ screenshake: save.settings.screenshake });
   setHaptics(save.settings.vibration);
 }
@@ -782,6 +786,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/medical2.mp3");
   for (const [clip] of PLAYER_REPLIES) preloadVoice(clip);
   preloadVoice("audio/vo/playervsbounty_youagain.mp3");
+  preloadVoice("audio/vo/player_firstbounty.mp3");
   preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
@@ -864,12 +869,20 @@ function startRun(options = {}) {
     // and without this check the tail of this chain would open a "bounty" conversation the
     // new run never actually had.
     const encounteredIn = run;
+    if (!encounteredIn) return;
     // A real chain now, same shape announceRoom() already uses for every other room: the
     // narrator's own line goes first because it's queued first, full stop — not because
     // nothing else happened to be playing at the right moment. Its `onDone` is what plays the
     // bounty hunter's own line, and *that* clip's own `onDone` is what queues the player's
     // reply — each step only starts once the one before it has actually finished, so this can
     // never race, skip a step, or land out of order regardless of how long any one line runs.
+    // The very first time this run ever meets the bounty hunter, the player has no idea who
+    // just intercepted them — "you again" makes no sense yet. Every meeting after that really
+    // is a rematch. Captured (and flipped) right here, once, rather than re-derived later —
+    // bountyHunterFiredOnFloor gets overwritten with the current floor by beginBountyWarp()
+    // before this handler ever runs, so it can't answer "have we met before" on its own.
+    const isFirstMeeting = !encounteredIn.bountyMetBefore;
+    encounteredIn.bountyMetBefore = true;
     playSequencedVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP, () => {
       if (run !== encounteredIn) return;
       const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
@@ -884,8 +897,13 @@ function startRun(options = {}) {
           if (!run || run !== encounteredIn) return;
           setTimeout(() => {
             if (!run || run !== encounteredIn) return;
-            triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
-            playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+            if (isFirstMeeting) {
+              triggerCharacterAnnounce("rgplayer", t("playerFirstBounty"), run.time);
+              playSequencedVoice("audio/vo/player_firstbounty.mp3");
+            } else {
+              triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+              playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+            }
           }, SILENT_REPLY_DELAY);
         });
       }, SILENT_REPLY_DELAY);

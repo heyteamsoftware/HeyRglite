@@ -8,8 +8,9 @@
  */
 
 import { arena, arenaCenter } from "./arena.js";
-import { findNearestEnemy, enemies } from "./enemies.js";
+import { enemies } from "./enemies.js";
 import { enemyShots, playerShots, fire } from "./projectiles.js";
+import { findTarget } from "./combat.js";
 import { emit, EVENTS } from "../core/events.js";
 import { clamp, TAU } from "../core/math.js";
 
@@ -111,6 +112,27 @@ const ESCORT_EXTRA_ROOMS_MAX = 3;
  * time brings her back for another stretch rather than being a no-op.
  * @param {import('./run.js').Run} run
  */
+/**
+ * Walks forward through the floor's own room plan from the current room, counting only rooms
+ * that actually have something in them for her to escort — a shop, a treasure room or an
+ * altar never do, so passing through one doesn't use up any of her stay. Capped at the boss
+ * room regardless of the count still owed, same as before: the boss slot is always the plan's
+ * last entry, so clamping to it is what makes "she always leaves before the boss dies" true
+ * even when the roll would otherwise have carried her further.
+ * @param {import('./run.js').Run} run @param {number} extraRooms
+ */
+function computeDepartRoomIndex(run, extraRooms) {
+  const bossRoomIndex = run.plan.length - 1;
+  let index = run.roomIndex;
+  let counted = 0;
+  while (index < bossRoomIndex && counted < extraRooms) {
+    index++;
+    const type = run.plan[index];
+    if (type !== "shop" && type !== "treasure" && type !== "altar") counted++;
+  }
+  return Math.min(index, bossRoomIndex);
+}
+
 export function activateGirlfriend(run) {
   const g = run.girlfriend;
   if (g.active) return;
@@ -122,14 +144,11 @@ export function activateGirlfriend(run) {
   g.wanderX = g.x;
   g.wanderY = g.y;
   g.facing = -Math.PI / 2;
-  // Due to leave a few rooms from here — see the departure check in updateGirlfriend(), which
-  // fires once that room is down to its last enemy or two (or, for a boss room, just before
-  // the kill). Never past the floor's own boss regardless of the roll: the boss slot is
-  // always the plan's last entry, so clamping to it is what makes "she always leaves before
-  // the boss dies" true even when the dice would otherwise have carried her further.
+  // Due to leave a few real rooms from here — see computeDepartRoomIndex() above and the
+  // departure check in updateGirlfriend(), which fires once that room is down to its last
+  // enemy or two (or, for a boss room, just before the kill).
   const extraRooms = run.rng.int(ESCORT_EXTRA_ROOMS_MIN, ESCORT_EXTRA_ROOMS_MAX);
-  const bossRoomIndex = run.plan.length - 1;
-  run.girlfriendDepartRoomIndex = Math.min(run.roomIndex + extraRooms, bossRoomIndex);
+  run.girlfriendDepartRoomIndex = computeDepartRoomIndex(run, extraRooms);
   run.girlfriendMet = true;
   emit(EVENTS.GIRLFRIEND_JOIN, {});
 }
@@ -167,14 +186,21 @@ export function updateGirlfriend(run, dt) {
   // net for landing her exit room past this one somehow (should never happen, but costs
   // nothing to guard).
   const room = run.room;
-  if (run.roomIndex >= run.girlfriendDepartRoomIndex && room) {
+  // Shop, treasure and altar rooms never trip this at all — computeDepartRoomIndex() only ever
+  // counts a real, escortable room toward her stay, so her own departure room is never one of
+  // these three; passing through one along the way just leaves her idling with nothing to do,
+  // same as any room with no live enemies left, rather than triggering an early goodbye.
+  if (
+    run.roomIndex >= run.girlfriendDepartRoomIndex &&
+    room &&
+    room.type !== "shop" &&
+    room.type !== "treasure" &&
+    room.type !== "altar"
+  ) {
     let due = false;
     if (room.boss) {
       // Just before the kill, not at the fight's own start — health starts full.
       due = !room.boss.dead && room.boss.health / room.boss.maxHealth <= 0.1;
-    } else if (room.type === "shop" || room.type === "treasure" || room.type === "altar") {
-      // Nothing here for her to escort at all.
-      due = true;
     } else if (room.type === "waves") {
       // Modo Oleadas has no "last wave" to wait for — a lull between waves is the closest
       // equivalent, good enough for the rare case of her showing up here at all.
@@ -226,10 +252,13 @@ export function updateGirlfriend(run, dt) {
     g.dashAimY = Math.sin(g.facing);
   }
 
-  // Pick a target of her own — the nearest live enemy in a generous radius, independent of
-  // whatever the player is currently shooting at.
-  const targetIndex = findNearestEnemy(g.x, g.y, s.range * 1.4);
-  const target = targetIndex >= 0 ? enemies.items[targetIndex] : null;
+  // Pick a target of her own — the nearest live enemy in a generous radius, or the boss when
+  // one is up (see findTarget() in combat.js, the same boss-vs-enemy priority the player's own
+  // fire uses) — independent of whatever the player is currently shooting at. She used to only
+  // ever look at the ordinary enemy pool, which a boss was never part of, so she stood around
+  // during every boss fight in the run without ever actually joining it.
+  const picked = findTarget(run, g.x, g.y, s.range * 1.4);
+  const target = picked ? { x: picked.x, y: picked.y } : null;
 
   let desiredX = g.wanderX;
   let desiredY = g.wanderY;

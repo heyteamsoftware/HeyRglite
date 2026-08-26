@@ -174,16 +174,22 @@ const COURAGE_NEARBY_FACTOR = 0.35;
 /** An emboldened evasive charges harder than even the aggressive temperament does. */
 const EVASIVE_CHARGE_MULTIPLIER = 1.4;
 
-/** How long an enemy can go without dying before it gets yanked to the arena's own centre —
- *  see the `aliveTime` field's own doc and the check in updateEnemies(). A minute is long
- *  enough that this never fires on an ordinary fight; it only ever catches the genuinely stuck
- *  case (camped behind cover, cornered where nothing can reach it). */
-const STALL_TELEPORT_TIME = 60;
-/** Behaviours deliberately exempt from the stall teleport — the sentry and the mothership
- *  family are meant to hold their position (see their own "stay predictable on purpose" note
- *  elsewhere in this file), and the chainer/snake's own mechanics assume a continuous, un-
- *  teleported position. */
-const STALL_TELEPORT_EXEMPT = new Set(["sentry", "mothership", "chainer", "snake"]);
+/** How long an enemy can go without actually taking damage before it gets yanked to the
+ *  arena's own centre — see the `timeSinceHit` field's own doc and the check in
+ *  updateEnemies(). Short enough to actually fix a stalled room instead of just eventually
+ *  fixing it: a rocket-armed enemy (sentry, bounty hunter) that drifts to the far side of the
+ *  arena and out of the player's own effective range used to be able to sit there, confined to
+ *  the grid but still functionally unreachable, for a full minute before the old alive-timer
+ *  version of this caught it. Keyed on damage rather than survival time so a genuinely tanky
+ *  enemy taking regular chip damage is never yanked mid-fight for no reason. */
+const STALL_TELEPORT_TIME = 20;
+/** Behaviours deliberately exempt from the stall teleport — the chainer and the snake's own
+ *  mechanics assume a continuous, un-teleported position (the chain's tension math, the
+ *  snake's own segment trail), so teleporting either mid-fight would corrupt state a position
+ *  jump can't just be reset from. Sentries and motherships used to be exempt too, for "holding
+ *  position is the whole point of the archetype" — but that predictability is a softer
+ *  requirement than "a room must never be permanently unreachable", so they no longer are. */
+const STALL_TELEPORT_EXEMPT = new Set(["chainer", "snake"]);
 
 /**
  * The 10-unit invader swarm: enters as a single connected row, Galaga-style, sweeping and
@@ -326,10 +332,13 @@ function createEnemy() {
     courageThreshold: COURAGE_PATIENCE_MIN,
     /** Fixed left/right bias for the "sidestep" behaviour's flanking curve: 1 or -1. */
     flankSide: 1,
-    /** Seconds this individual has been alive without dying — see STALL_TELEPORT_TIME: an
-     *  enemy that survives a full minute (stuck behind cover, camped in a corner, whatever the
-     *  reason) is yanked to the arena's own centre instead of letting a fight stall forever. */
-    aliveTime: 0,
+    /** Seconds since this individual last actually took damage — see STALL_TELEPORT_TIME: an
+     *  enemy nothing can land a hit on for that long (stuck behind cover, camped in a corner
+     *  the player's own range never reaches, whatever the reason) is yanked to the arena's own
+     *  centre instead of letting the room stall forever. Reset in damageEnemy(), not just on a
+     *  kill — a tanky enemy taking regular chip damage never trips this, only one that has
+     *  genuinely gone untouched. */
+    timeSinceHit: 0,
     /** The "invade" behaviour's own state: 'formation' | 'dispersed'. */
     invadePhase: "formation",
     invadeTimer: INVADE_FORMATION_TIME,
@@ -433,7 +442,7 @@ function resetEnemy(e) {
   e.spinAngle = 0;
   e.temperament = "aggressive";
   e.emboldened = false;
-  e.aliveTime = 0;
+  e.timeSinceHit = 0;
   e.shyTime = 0;
   e.courageThreshold = COURAGE_PATIENCE_MIN;
   e.flankSide = 1;
@@ -2145,17 +2154,17 @@ export function updateEnemies(target, dt, altTarget = null) {
       }
     }
 
-    e.aliveTime += dt;
-    if (e.aliveTime >= STALL_TELEPORT_TIME && !STALL_TELEPORT_EXEMPT.has(e.behavior)) {
+    e.timeSinceHit += dt;
+    if (e.timeSinceHit >= STALL_TELEPORT_TIME && !STALL_TELEPORT_EXEMPT.has(e.behavior)) {
       const center = arenaCenter();
       e.x = center.x;
       e.y = center.y;
       e.prevX = e.x;
       e.prevY = e.y;
-      // Counts from zero again rather than staying pinned at the threshold — a fight that
-      // still hasn't finished it off a minute later gets another free teleport instead of
-      // firing every single frame from here on.
-      e.aliveTime = 0;
+      // Counts from zero again rather than staying pinned at the threshold — still untouched
+      // 20s after landing at the centre gets another free teleport instead of firing every
+      // single frame from here on.
+      e.timeSinceHit = 0;
     }
 
     if (e.dashPhase === "winding") {
@@ -2350,6 +2359,9 @@ export function applyKnockback(index, dirX, dirY, strength) {
 export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, finisher = false) {
   const e = enemies.items[index];
 
+  // Any real hit resets the stall-teleport clock — see STALL_TELEPORT_TIME's own doc.
+  e.timeSinceHit = 0;
+
   // A shy (evasive) enemy's nerve breaks the instant it actually takes a hit, not just once
   // its own patience clock runs out (see updateEvasiveCourage()) — getting shot at is a much
   // more direct reason to stop being cautious than a timer no one on screen can see ticking.
@@ -2482,12 +2494,14 @@ function tickStatuses(e, dt) {
   if (e.burnTime > 0) {
     e.burnTime -= dt;
     e.health -= e.burnDps * dt;
+    e.timeSinceHit = 0;
     if (e.burnTime <= 0) e.burnDps = 0;
     protectFleeingBountyHunter(e);
   }
   if (e.poisonTime > 0) {
     e.poisonTime -= dt;
     e.health -= e.poisonDps * dt;
+    e.timeSinceHit = 0;
     if (e.poisonTime <= 0) e.poisonDps = 0;
     protectFleeingBountyHunter(e);
   }

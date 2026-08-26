@@ -27,7 +27,16 @@ let reverb = null;
 /** @type {GainNode|null} */
 let reverbSend = null;
 
-let enabled = { sound: true, music: true };
+/** User volume levels, 0..1 each, independent of one another — see setAudioSettings(). 0 is
+ *  the same as the old on/off toggles' "off"; anything in between is new. */
+let levels = { musicVolume: 1, voiceVolume: 1, sfxVolume: 1 };
+
+/** The real MP3 soundtrack's own target volume at the current music level — every place that
+ *  used to assign the bare `MUSIC.volume` constant to a track element now reads this instead,
+ *  so the slider actually reaches the music however it happens to be playing. */
+function trackTargetVolume() {
+  return MUSIC.volume * levels.musicVolume;
+}
 
 /** Starts the audio context. Safe to call repeatedly; only the first call does work. */
 export function initAudio() {
@@ -168,17 +177,17 @@ function panned(bus) {
   }
 }
 
-/** @param {{sound?:boolean, music?:boolean}} settings */
+/** @param {{musicVolume?:number, voiceVolume?:number, sfxVolume?:number}} settings each 0..1 */
 export function setAudioSettings(settings) {
-  enabled = { ...enabled, ...settings };
-  if (musicBus) musicBus.gain.value = enabled.music ? 0.35 : 0;
-  if (sfxBus) sfxBus.gain.value = enabled.sound ? 0.9 : 0;
+  levels = { ...levels, ...settings };
+  if (musicBus) musicBus.gain.value = 0.35 * levels.musicVolume;
+  if (sfxBus) sfxBus.gain.value = 0.9 * levels.sfxVolume;
 
-  // The soundtracks are media elements, outside the mixer, so they are muted separately.
+  // The soundtracks are media elements, outside the mixer, so they are set separately.
   for (const entry of tracks.values()) {
-    if (entry.el) entry.el.volume = enabled.music ? MUSIC.volume : 0;
+    if (entry.el) entry.el.volume = trackTargetVolume();
   }
-  if (!enabled.music) pauseTrack();
+  if (levels.musicVolume <= 0) pauseTrack();
   else playTrack();
 }
 
@@ -801,7 +810,7 @@ function getTrack(url) {
     el.src = url;
     el.loop = true;
     el.preload = "auto";
-    el.volume = MUSIC.volume;
+    el.volume = trackTargetVolume();
 
     const entry = { el, failed: false, ready: false };
     el.addEventListener("canplaythrough", () => {
@@ -909,8 +918,8 @@ export function playTrackUrl(url) {
   if (currentUrl === url) {
     // Already the current track: just make sure it is running, since a gesture or a resume
     // may have been needed.
-    if (enabled.music && entry.el.paused) {
-      entry.el.volume = enabled.music ? MUSIC.volume : 0;
+    if (levels.musicVolume > 0 && entry.el.paused) {
+      entry.el.volume = trackTargetVolume();
       entry.el.play().catch(() => {});
     }
     return true;
@@ -920,10 +929,10 @@ export function playTrackUrl(url) {
   if (previous?.el && !previous.el.paused) fadeElementVolume(previous.el, 0);
 
   currentUrl = url;
-  if (enabled.music) {
+  if (levels.musicVolume > 0) {
     entry.el.volume = entry.el.paused ? 0 : entry.el.volume;
     entry.el.play().catch(() => {});
-    fadeElementVolume(entry.el, MUSIC.volume);
+    fadeElementVolume(entry.el, trackTargetVolume());
   }
   return true;
 }
@@ -1068,7 +1077,7 @@ export function updateMusic(dt, floorIndex, bossFight, random) {
   // The soundtrack wins when it exists. Layering the procedural arpeggio on top of an
   // authored track would just be noise.
   if (hasTrack()) return;
-  if (!ctx || !musicBus || !enabled.music) return;
+  if (!ctx || !musicBus || levels.musicVolume <= 0) return;
 
   musicTimer -= dt;
   if (musicTimer > 0) return;
@@ -1140,12 +1149,12 @@ export function preloadVoice(url) {
   if (voiceClips.has(url)) return;
   const el = new Audio(url);
   el.preload = "auto";
-  el.volume = VOICE_VOLUME;
+  el.volume = VOICE_VOLUME * levels.voiceVolume;
   voiceClips.set(url, el);
 }
 
 export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
-  if (!enabled.sound) {
+  if (levels.voiceVolume <= 0) {
     onEnded?.();
     return;
   }
@@ -1154,7 +1163,7 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
     el = new Audio(url);
     voiceClips.set(url, el);
   }
-  el.volume = volume;
+  el.volume = volume * levels.voiceVolume;
   if (onEnded) el.onended = onEnded;
   el.currentTime = 0;
   el.play().catch(() => {

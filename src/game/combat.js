@@ -225,12 +225,16 @@ export function updateAutoFire(run, dt) {
  * Picks what the player is shooting at: the nearest enemy, or the boss when one is present.
  *
  * The boss lives outside the enemy pool, so targeting has to consider it explicitly.
- * Forgetting that is what made boss rooms unclearable: the player simply never fired.
+ * Forgetting that is what made boss rooms unclearable: the player simply never fired. Exported
+ * for girlfriend.js to reuse rather than growing its own, second copy of the same boss-vs-part-
+ * vs-nearest-enemy priority — her shots land in the same shared `playerShots` pool the player's
+ * own fire uses, so aiming her at whatever this returns is the whole fix; the actual damage
+ * resolution already treats every shot in that pool the same way regardless of who fired it.
  * @param {import('./run.js').Run} run
  * @param {number} x @param {number} y @param {number} range
  * @returns {{x:number, y:number, entity:{health:number, maxHealth:number}|null, unlimited:boolean}|null}
  */
-function findTarget(run, x, y, range) {
+export function findTarget(run, x, y, range) {
   const index = findNearestEnemy(x, y, range);
   /** @type {any} */
   let best = index >= 0 ? enemies.items[index] : null;

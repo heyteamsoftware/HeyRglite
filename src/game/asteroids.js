@@ -51,8 +51,10 @@ const CRUISER_CALL_CHANCE = 0.012;
  *  visit is a real boon, but not one every asteroid field should be expected to hand out. */
 const MEDIC_CALL_CHANCE = 0.02;
 
-/** Same rarity as the medic ship's own orb — a real, memorable find, not a routine one. */
-const GIRLFRIEND_CALL_CHANCE = 0.02;
+/** The rarest of the three rare allies — a little below even the cruiser's own 1.2%, so
+ *  meeting her stays the genuine outlier of a run rather than matching the cadence of the
+ *  other two. Was 0.02, level with the medic ship's own orb. */
+const GIRLFRIEND_CALL_CHANCE = 0.01;
 
 /** Silhouettes get real variety: each asteroid rolls its own corner count and jaggedness. */
 const SHAPE_SIDES_RANGE = [6, 11];

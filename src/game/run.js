@@ -313,6 +313,12 @@ export function createRun(
     /** Which floor the bounty hunter has already intercepted, so it never fires twice on the
      * same floor. -1 until the first encounter. */
     bountyHunterFiredOnFloor: -1,
+    /** True once the player has met the bounty hunter at all this run — checked (and set) by
+     * main.js's own BOUNTY_HUNTER_ENCOUNTER handler, which needs to know whether this is the
+     * very first meeting (its own "who are you" line) or a rematch (the "you again" one), and
+     * can't tell from bountyHunterFiredOnFloor alone since that is already overwritten with
+     * the current floor by the time the handler runs. */
+    bountyMetBefore: false,
     /** Which room-exit this floor's encounter actually fires on — see
      * pickBountyTriggerRoomIndex(). -1 on a floor with no encounter at all. */
     bountyTriggerRoomIndex: -1,

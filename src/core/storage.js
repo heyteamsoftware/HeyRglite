@@ -93,7 +93,7 @@ export function defaultSave() {
     /** False until the player has played the tutorial once. "Jugar" is redirected to it on
      * first launch so nobody's very first room is the real game with no explanation. */
     tutorialDone: false,
-    settings: { sound: true, music: true, vibration: true, screenshake: true },
+    settings: { musicVolume: 1, voiceVolume: 1, sfxVolume: 1, vibration: true, screenshake: true },
     stats: {
       runs: 0,
       wins: 0,
@@ -169,7 +169,26 @@ function migrate(version, data) {
       ? data.unlockedClasses
       : base.unlockedClasses,
     purchasedColors: Array.isArray(data?.purchasedColors) ? data.purchasedColors : base.purchasedColors,
-    settings: { ...base.settings, ...(data?.settings ?? {}) },
+    // musicVolume/sfxVolume replaced the old on/off `music`/`sound` booleans — a save written
+    // before the sliders existed still has those, never the new numeric fields, so an old
+    // `false` becomes 0 and an old `true` (or nothing at all) falls through to the default of
+    // full volume. voiceVolume has no old boolean to migrate from; it simply defaults on.
+    settings: {
+      ...base.settings,
+      ...(data?.settings ?? {}),
+      musicVolume:
+        typeof data?.settings?.musicVolume === "number"
+          ? data.settings.musicVolume
+          : data?.settings?.music === false
+            ? 0
+            : base.settings.musicVolume,
+      sfxVolume:
+        typeof data?.settings?.sfxVolume === "number"
+          ? data.settings.sfxVolume
+          : data?.settings?.sound === false
+            ? 0
+            : base.settings.sfxVolume,
+    },
     stats: { ...base.stats, ...(data?.stats ?? {}) },
   };
 }

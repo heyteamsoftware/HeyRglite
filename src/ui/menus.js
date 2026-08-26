@@ -753,9 +753,51 @@ export function buildSettingsScreen(save, actions) {
   const { screen, body } = shell(t("settings"), actions.onBack);
 
   /** @type {[keyof typeof save.settings, string][]} */
+  const volumeSliders = [
+    ["musicVolume", t("music")],
+    ["voiceVolume", t("voices")],
+    ["sfxVolume", t("sound")],
+  ];
+
+  for (const [key, label] of volumeSliders) {
+    const row = document.createElement("div");
+    row.className = "row row-slider";
+
+    const info = document.createElement("div");
+    info.className = "row-slider-info";
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = label;
+    const percent = document.createElement("span");
+    percent.className = "row-slider-value";
+    const refreshPercent = () => {
+      percent.textContent = `${Math.round(/** @type {number} */ (save.settings[key]) * 100)}%`;
+    };
+    refreshPercent();
+    info.append(name, percent);
+
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.className = "volume-slider";
+    slider.min = "0";
+    slider.max = "100";
+    slider.step = "5";
+    slider.value = `${Math.round(/** @type {number} */ (save.settings[key]) * 100)}`;
+    // `input` fires continuously while dragging, so the level actually being heard changes
+    // live under the thumb — waiting for `change` (fires once, on release) would mean
+    // dragging past the right spot with no audio feedback until the finger lifts.
+    slider.addEventListener("input", () => {
+      /** @type {any} */ (save.settings)[key] = Number(slider.value) / 100;
+      refreshPercent();
+      actions.onChange();
+    });
+
+    row.append(info, slider);
+    body.append(row);
+  }
+
+  /** @type {[keyof typeof save.settings, string][]} */
   const toggles = [
-    ["sound", t("sound")],
-    ["music", t("music")],
     ["vibration", t("vibration")],
     ["screenshake", t("screenshake")],
   ];
@@ -771,7 +813,7 @@ export function buildSettingsScreen(save, actions) {
     const toggle = button(
       save.settings[key] ? t("on") : t("off"),
       () => {
-        save.settings[key] = !save.settings[key];
+        /** @type {any} */ (save.settings)[key] = !save.settings[key];
         toggle.textContent = save.settings[key] ? t("on") : t("off");
         toggle.classList.toggle("btn-disabled", !save.settings[key]);
         actions.onChange();
