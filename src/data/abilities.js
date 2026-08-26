@@ -1640,3 +1640,73 @@ export const ABILITIES = [
 export const ABILITIES_BY_ID = new Map(ABILITIES.map((a) => [a.id, a]));
 
 export const ABILITY_COUNT = ABILITIES.length;
+
+/**
+ * Which small icon (see menuicons.js's ICONS map) the Codex draws next to an ability — picked
+ * from what the ability's own `apply()` actually touches, not just its broad category, so two
+ * abilities in the same category read as visibly different things (a pure damage buff and a
+ * crit-chance buff are both "offense", but nothing about them otherwise looks alike).
+ *
+ * A prioritised list of stat-name checks against `apply.toString()` rather than a 226-entry
+ * hand-maintained table: every ability already states exactly what it does in its own code, so
+ * asking it directly can't drift out of sync with a separate mapping the way a hardcoded list
+ * eventually would. Order matters — checked most-distinctive-first, so a dual-effect ability
+ * (say, +damage/−fire-rate) lands on whichever of the two reads as its more specific trait
+ * rather than always the same one. Falls all the way back to the category glyph only for the
+ * handful of abilities that genuinely don't touch any single recognisable stat on their own
+ * (the chaos pool's own bespoke flags, mostly).
+ * @param {Ability} ability
+ * @returns {string} a drawMenuIcon() kind
+ */
+export function abilityIconKey(ability) {
+  // Matched on the property name alone, with a leading "." to tell a bare stat (".damage")
+  // apart from a compound one that happens to contain it (".rocketDamage") — never on "s.",
+  // since a production build's minifier is free to rename that local parameter (property
+  // names themselves are not mangled by the build this project uses, confirmed by grepping the
+  // built bundle), and matching against the renamed local would silently stop working there
+  // while still passing in dev.
+  const src = ability.apply.toString();
+  const has = (...names) => names.some((name) => src.includes(name));
+
+  if (has("starKills", "starDamage", "starSpeed", "starTime")) return "ico_star";
+  if (has("bombardCharges", "bombardThreshold", "bombardShells")) return "cat_panic";
+  if (has("chainCount", "chainDamage")) return "ico_lightning";
+  if (has(".burn")) return "cat_elemental";
+  if (has(".poison")) return "ico_poison";
+  if (has(".chill", "freezeChance")) return "ico_frost";
+  if (has(".acid")) return "ico_acid";
+  if (has("explosionDamage", "explosionRadius")) return "ico_explosion";
+  if (has("shieldMax", "shieldRecharge", "shieldBurst")) return "ico_shield_energy";
+  if (has(".thorns", "reflect")) return "cat_defense";
+  if (has(".armor")) return "cat_defense";
+  if (has("maxHealth")) return "ico_health";
+  if (has(".regen", "lifesteal")) return "ico_regen";
+  if (has(".dodge")) return "ico_dodge";
+  if (has("critChance", "critMultiplier")) return "ico_crit";
+  if (has(".pierce")) return "ico_pierce";
+  if (has(".bounce")) return "ico_bounce";
+  if (has("homing")) return "ico_homing";
+  if (has("projectiles", "spread", "backShots", "sideShots", "diagonalShots", "burst", "echo")) {
+    return "cat_pattern";
+  }
+  if (has("interceptors")) return "cat_defense";
+  if (has("invulnerability", "revives")) return "ico_health";
+  if (has(".damage")) return "cat_offense";
+  if (has("fireRate")) return "ico_firerate";
+  if (has(".range", "projectileSpeed", ".speed")) return "ico_speed";
+  if (has("luck", "goldMultiplier", "shopDiscount", "startingGold")) return "ico_luck";
+  if (has("rerolls", "choiceCount")) return "ico_dice";
+  if (has("magnet")) return "ico_magnet";
+  if (has("rockets", "rocketDamage", "rocketRadius", "rocketRate")) return "cat_arsenal";
+  if (has(".mines", "mineDamage")) return "cat_arsenal";
+  if (has("beamDamage", "beamWidth", "beamTime", "beamRate")) return "cat_arsenal";
+  if (has(".turrets")) return "cat_arsenal";
+  if (has(".drones")) return "cat_summon";
+  if (has(".orbs", "orbDamage", "orbSpeed")) return "cat_summon";
+  if (has("auraRadius", "auraDamage", "nova", "blackHole", "timeWarp", "overload")) return "ico_aura";
+  if (has("companions", "companionDamage", "companionTime")) return "cat_companion";
+  if (has(".clones")) return "cat_companion";
+  if (has(".weapon")) return "ico_weapon";
+  if (ability.category === "chaos") return "cat_chaos";
+  return `cat_${ability.category}`;
+}

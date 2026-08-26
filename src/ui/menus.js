@@ -6,7 +6,7 @@
  */
 
 import { t } from "../data/texts.js";
-import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
+import { ABILITIES, RARITY_COLORS, abilityIconKey } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
@@ -529,7 +529,7 @@ function buildAbilitiesTab(body, discovered) {
       icon.height = 40;
       const iconCtx = /** @type {CanvasRenderingContext2D} */ (icon.getContext("2d"));
       iconCtx.translate(20, 20);
-      drawMenuIcon(iconCtx, `cat_${ability.category}`, 26, RARITY_COLORS[ability.rarity]);
+      drawMenuIcon(iconCtx, abilityIconKey(ability), 26, RARITY_COLORS[ability.rarity]);
 
       const info = document.createElement("div");
       info.className = "row-info";

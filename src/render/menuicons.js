@@ -312,4 +312,332 @@ const ICONS = {
     ctx.stroke();
     dot(ctx, 0, 5.5, 1.3);
   },
+
+  // Ability icons proper, one per real effect rather than per broad category — see
+  // abilityIconKey() in data/abilities.js for how an ability picks one of these.
+
+  /** Fire rate: a fast-forward double chevron. */
+  ico_firerate(ctx) {
+    ctx.lineWidth = 2;
+    for (const dx of [-3, 3]) {
+      ctx.beginPath();
+      ctx.moveTo(dx - 4, -7);
+      ctx.lineTo(dx + 3, 0);
+      ctx.lineTo(dx - 4, 7);
+      ctx.stroke();
+    }
+  },
+
+  /** Critical hits: a small four-point sparkle. */
+  ico_crit(ctx) {
+    for (const [cx, cy, s] of [
+      [0, 0, 1],
+      [7, -6, 0.5],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 8 * s);
+      ctx.lineTo(cx + 2.2 * s, cy - 2.2 * s);
+      ctx.lineTo(cx + 8 * s, cy);
+      ctx.lineTo(cx + 2.2 * s, cy + 2.2 * s);
+      ctx.lineTo(cx, cy + 8 * s);
+      ctx.lineTo(cx - 2.2 * s, cy + 2.2 * s);
+      ctx.lineTo(cx - 8 * s, cy);
+      ctx.lineTo(cx - 2.2 * s, cy - 2.2 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  },
+
+  /** Piercing: an arrow running straight through two rings. */
+  ico_pierce(ctx) {
+    ctx.lineWidth = 1.6;
+    for (const cx of [-3, 3]) {
+      ctx.beginPath();
+      ctx.arc(cx, 0, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-9, 0);
+    ctx.lineTo(8, 0);
+    ctx.moveTo(5, -3);
+    ctx.lineTo(9, 0);
+    ctx.lineTo(5, 3);
+    ctx.stroke();
+  },
+
+  /** Bounce: a zigzag caroming off a wall. */
+  ico_bounce(ctx) {
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-8, -7);
+    ctx.lineTo(2, -2);
+    ctx.lineTo(-4, 3);
+    ctx.lineTo(6, 8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(8, -9);
+    ctx.lineTo(8, 9);
+    ctx.stroke();
+  },
+
+  /** Homing: a target-lock reticle. */
+  ico_homing(ctx) {
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    for (const [x1, y1, x2, y2] of [
+      [0, -9, 0, -10.5],
+      [0, 9, 0, 10.5],
+      [-9, 0, -10.5, 0],
+      [9, 0, 10.5, 0],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    dot(ctx, 0, 0, 1.6);
+  },
+
+  /** Poison: a dripping toxic droplet. */
+  ico_poison(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.quadraticCurveTo(7, 3, 0, 9);
+    ctx.quadraticCurveTo(-7, 3, 0, -9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 0.5;
+    dot(ctx, 0, 1, 2);
+    ctx.globalAlpha = 1;
+  },
+
+  /** Frost: a snowflake. */
+  ico_frost(ctx) {
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * -9, Math.sin(a) * -9);
+      ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+      ctx.stroke();
+      for (const t of [-5, 5]) {
+        const bx = Math.cos(a) * t;
+        const by = Math.sin(a) * t;
+        const perp = a + Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(bx - Math.cos(perp) * 2.2, by - Math.sin(perp) * 2.2);
+        ctx.lineTo(bx + Math.cos(perp) * 2.2, by + Math.sin(perp) * 2.2);
+        ctx.stroke();
+      }
+    }
+  },
+
+  /** Acid: a corroding drop with a ring eating into whatever it lands on. */
+  ico_acid(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(0, -9);
+    ctx.quadraticCurveTo(7, 3, 0, 9);
+    ctx.quadraticCurveTo(-7, 3, 0, -9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    dot(ctx, 0, 2, 2.6);
+    ctx.globalCompositeOperation = "source-over";
+  },
+
+  /** Chain lightning: a jagged bolt. */
+  ico_lightning(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(1, -9);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-1, 9);
+    ctx.lineTo(5, -1);
+    ctx.lineTo(1, -1);
+    ctx.closePath();
+    ctx.fill();
+  },
+
+  /** Explosion: a radial burst. */
+  ico_explosion(ctx) {
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const inner = i % 2 === 0 ? 3.5 : 5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+      ctx.stroke();
+    }
+  },
+
+  /** Health: a heart. */
+  ico_health(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.bezierCurveTo(-9, 0, -8, -8, -3, -8);
+    ctx.bezierCurveTo(0, -8, 0, -5, 0, -3);
+    ctx.bezierCurveTo(0, -5, 0, -8, 3, -8);
+    ctx.bezierCurveTo(8, -8, 9, 0, 0, 8);
+    ctx.closePath();
+    ctx.fill();
+  },
+
+  /** Regeneration / lifesteal: a heart with a healing drop beside it. */
+  ico_regen(ctx) {
+    ctx.save();
+    ctx.translate(-2, 0);
+    ctx.scale(0.8, 0.8);
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.bezierCurveTo(-9, 0, -8, -8, -3, -8);
+    ctx.bezierCurveTo(0, -8, 0, -5, 0, -3);
+    ctx.bezierCurveTo(0, -5, 0, -8, 3, -8);
+    ctx.bezierCurveTo(8, -8, 9, 0, 0, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(8, -2);
+    ctx.lineTo(8, 4);
+    ctx.moveTo(5, 1);
+    ctx.lineTo(11, 1);
+    ctx.stroke();
+  },
+
+  /** Shield energy: a hexagonal charge, distinct from armour's rounded plate. */
+  ico_shield_energy(ctx) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * 8.5;
+      const y = Math.sin(a) * 8.5;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.globalAlpha = 0.4;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  },
+
+  /** Dodge: a curved motion-swirl. */
+  ico_dodge(ctx) {
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 1, 7, Math.PI * 1.1, Math.PI * 2.3);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(6.5, -5.5);
+    ctx.lineTo(9.5, -6.5);
+    ctx.lineTo(8.5, -3.2);
+    ctx.closePath();
+    ctx.fill();
+  },
+
+  /** Luck / gold: a coin. */
+  ico_luck(ctx) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.globalAlpha = 0.4;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, -4);
+    ctx.lineTo(0, 4);
+    ctx.moveTo(-2.4, -2.4);
+    ctx.lineTo(2.4, -2.4);
+    ctx.stroke();
+  },
+
+  /** Rerolls / extra choices: a die. */
+  ico_dice(ctx) {
+    ctx.beginPath();
+    ctx.roundRect(-7.5, -7.5, 15, 15, 3);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    dot(ctx, -3, -3, 1.4);
+    dot(ctx, 3, 3, 1.4);
+    dot(ctx, 0, 0, 1.4);
+  },
+
+  /** Magnet: a horseshoe with poles. */
+  ico_magnet(ctx) {
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 6, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    for (const dx of [-6, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, 2);
+      ctx.lineTo(dx, 8);
+      ctx.stroke();
+    }
+  },
+
+  /** Aura / nova / time / overload: concentric rings radiating outward. */
+  ico_aura(ctx) {
+    ctx.lineWidth = 1.5;
+    for (const r of [3, 6, 9]) {
+      ctx.globalAlpha = r === 3 ? 1 : r === 6 ? 0.6 : 0.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  /** Speed: motion chevrons — used for movement speed, range and projectile speed alike. */
+  ico_speed(ctx) {
+    ctx.lineWidth = 2;
+    for (const dx of [-5, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dx - 3, -7);
+      ctx.lineTo(dx + 4, 0);
+      ctx.lineTo(dx - 3, 7);
+      ctx.stroke();
+    }
+  },
+
+  /** A reconfigured weapon: the plain gun silhouette, for a legendary with no single cleaner
+   *  read than "this ability replaces the gun itself". */
+  ico_weapon(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(-8, 3);
+    ctx.lineTo(6, 3);
+    ctx.lineTo(6, -2);
+    ctx.lineTo(9, -2);
+    ctx.lineTo(9, 2);
+    ctx.lineTo(6, 2);
+    ctx.lineTo(-2, -6);
+    ctx.lineTo(-8, -6);
+    ctx.closePath();
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  },
+
+  /** Star invincibility: a bright radial sunburst, rounder than the legendary star. */
+  ico_star(ctx) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const r = i % 2 === 0 ? 9 : 4;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  },
 };
