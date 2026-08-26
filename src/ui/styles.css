@@ -530,6 +530,12 @@ body {
   opacity: 0.45;
 }
 
+.row-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+}
+
 .row-info {
   display: flex;
   flex-direction: column;

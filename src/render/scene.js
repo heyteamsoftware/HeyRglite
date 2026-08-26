@@ -1135,47 +1135,63 @@ function drawBlackHoleStar(ctx, time, cx, cy, radius) {
   ctx.globalCompositeOperation = "source-over";
 
   // The event horizon itself: total black, painted straight over the envelope's own middle.
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#020103";
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, TAU);
-  ctx.fill();
-
   // Infalling matter, unseen as a ring but still very much there: a rotating hotspot and a
-  // handful of embers spiralling inward along the same invisible orbit, the one piece of this
-  // that reads as real motion rather than just a slow drift, even at a glance.
+  // handful of embers spiralling inward along the same invisible orbit. Each one is sorted by
+  // which half of that orbit it is currently on — sin(angle) < 0 stands in for "the far side,
+  // behind the horizon" — and drawn in the matching pass around the event horizon itself, so
+  // the orbit actually reads as passing behind the black core on one side and in front of it
+  // on the other, rather than every last one always floating on top of it.
   const orbitRx = radius * 1.6;
   const orbitRy = radius * 0.4;
   const spinAngle = time * 0.4;
-  const hx = cx + Math.cos(spinAngle) * orbitRx * 0.7;
-  const hy = cy + Math.sin(spinAngle) * orbitRy * 0.7;
-  const hotspot = ctx.createRadialGradient(hx, hy, 0, hx, hy, radius * 0.6);
-  hotspot.addColorStop(0, "rgba(255,255,255,0.5)");
-  hotspot.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.globalCompositeOperation = "lighter";
-  ctx.fillStyle = hotspot;
-  ctx.beginPath();
-  ctx.arc(hx, hy, radius * 0.6, 0, TAU);
-  ctx.fill();
-
+  const glows = [];
+  glows.push({
+    x: cx + Math.cos(spinAngle) * orbitRx * 0.7,
+    y: cy + Math.sin(spinAngle) * orbitRy * 0.7,
+    r: radius * 0.6,
+    inner: "rgba(255,255,255,0.5)",
+    outer: "rgba(255,255,255,0)",
+    behind: Math.sin(spinAngle) < 0,
+  });
   const emberCount = 9;
   for (let i = 0; i < emberCount; i++) {
     const cycle = 4.4;
     const t = (time / cycle + i / emberCount) % 1;
     const angle = i * 2.33 + time * 1.1;
     const fall = 1 - t;
-    const px = cx + Math.cos(angle) * orbitRx * (0.22 + fall * 0.85);
-    const py = cy + Math.sin(angle) * orbitRy * (0.22 + fall * 0.85);
     const emberAlpha = Math.sin(t * Math.PI) * 0.85;
-    const emberRadius = radius * 0.05 * (0.5 + fall);
-    const emberGradient = ctx.createRadialGradient(px, py, 0, px, py, emberRadius);
-    emberGradient.addColorStop(0, `rgba(255,244,214,${emberAlpha.toFixed(3)})`);
-    emberGradient.addColorStop(1, "rgba(255,180,90,0)");
-    ctx.fillStyle = emberGradient;
-    ctx.beginPath();
-    ctx.arc(px, py, emberRadius, 0, TAU);
-    ctx.fill();
+    glows.push({
+      x: cx + Math.cos(angle) * orbitRx * (0.22 + fall * 0.85),
+      y: cy + Math.sin(angle) * orbitRy * (0.22 + fall * 0.85),
+      r: radius * 0.05 * (0.5 + fall),
+      inner: `rgba(255,244,214,${emberAlpha.toFixed(3)})`,
+      outer: "rgba(255,180,90,0)",
+      behind: Math.sin(angle) < 0,
+    });
   }
+
+  const drawGlow = (glow) => {
+    const gradient = ctx.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, glow.r);
+    gradient.addColorStop(0, glow.inner);
+    gradient.addColorStop(1, glow.outer);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(glow.x, glow.y, glow.r, 0, TAU);
+    ctx.fill();
+  };
+
+  ctx.globalCompositeOperation = "lighter";
+  for (const glow of glows) if (glow.behind) drawGlow(glow);
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#020103";
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, TAU);
+  ctx.fill();
+
+  ctx.globalCompositeOperation = "lighter";
+  for (const glow of glows) if (!glow.behind) drawGlow(glow);
   ctx.restore();
 
   // A handful of small, soft, distant galaxies scattered well outside the envelope — the

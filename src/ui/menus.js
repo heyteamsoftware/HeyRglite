@@ -10,6 +10,7 @@ import { ABILITIES, RARITY_COLORS } from "../data/abilities.js";
 import { META_UPGRADES, upgradeCost, CLASSES } from "../data/meta.js";
 import { JUKEBOX_TRACKS, SHIP_COLORS, applyShipColor } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
+import { drawMenuIcon } from "../render/menuicons.js";
 import { drawPortraitSquare, onPortraitReady } from "../render/portraits.js";
 import { ENEMIES } from "../data/enemies.js";
 import { FLOORS } from "../data/floors.js";
@@ -518,6 +519,18 @@ function buildAbilitiesTab(body, discovered) {
       const row = document.createElement("div");
       row.className = found ? "row row-clickable" : "row row-locked";
 
+      // A small square glyph for the ability's own category — offense, pattern, elemental...
+      // — coloured by rarity like its name. Undiscovered rows still get one: `.row-locked`
+      // already dims the whole row, and the category alone gives away far less than the name
+      // or description would.
+      const icon = document.createElement("canvas");
+      icon.className = "row-icon";
+      icon.width = 40;
+      icon.height = 40;
+      const iconCtx = /** @type {CanvasRenderingContext2D} */ (icon.getContext("2d"));
+      iconCtx.translate(20, 20);
+      drawMenuIcon(iconCtx, `cat_${ability.category}`, 26, RARITY_COLORS[ability.rarity]);
+
       const info = document.createElement("div");
       info.className = "row-info";
       const name = document.createElement("span");
@@ -530,7 +543,7 @@ function buildAbilitiesTab(body, discovered) {
       desc.className = "row-desc";
       desc.textContent = found ? ability.desc : "—";
       info.append(name, desc);
-      row.append(info);
+      row.append(icon, info);
       body.append(row);
 
       // A discovered ability expands into its own detail card on tap: a real paragraph
