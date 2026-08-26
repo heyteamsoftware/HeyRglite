@@ -2411,15 +2411,7 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
   }
 
   e.health -= incoming;
-
-  // Before floor 5, the bounty hunter can never actually die — a single overkill hit crossing
-  // straight through its own 20% flee threshold in one frame must still leave it alive to
-  // shield up and escape, never explode. Its own behaviour (below) is what notices the
-  // threshold and starts the shield/flee sequence; this only guarantees there's still a ship
-  // left for it to run on once that happens.
-  if (e.id === "bountyHunter" && e.canFlee && e.health <= 0) {
-    e.health = 1;
-  }
+  protectFleeingBountyHunter(e);
 
   // The snake's own tail-only rule: a killing blow on the current tail doesn't actually kill
   // the whole thing while segments remain — it destroys that one segment and moves the
@@ -2469,16 +2461,35 @@ export function damageEnemy(index, amount, crit = false, fromX = 0, fromY = 0, f
  * enemies, so routing it through the armour arc would defeat its whole reason to exist.
  * @param {Enemy} e @param {number} dt
  */
+/**
+ * Before floor 5, the bounty hunter can never actually die — a single overkill hit (or a tick
+ * of burn/poison, which lands outside the ordinary hit-damage path entirely — see tickStatuses()
+ * below) crossing straight through its own 20% flee threshold in one step must still leave it
+ * alive to shield up and escape, never explode. Its own behaviour is what notices the threshold
+ * and starts the shield/flee sequence (see the bountyHunter behaviour in the BEHAVIORS table);
+ * this only guarantees there is still a ship left for it to run on once that happens. Called
+ * from every place enemy health can drop, not just damageEnemy() — a status tick that skipped
+ * this the same overkill could still slip through and kill it outright.
+ * @param {Enemy} e
+ */
+function protectFleeingBountyHunter(e) {
+  if (e.id === "bountyHunter" && e.canFlee && e.health <= 0) {
+    e.health = 1;
+  }
+}
+
 function tickStatuses(e, dt) {
   if (e.burnTime > 0) {
     e.burnTime -= dt;
     e.health -= e.burnDps * dt;
     if (e.burnTime <= 0) e.burnDps = 0;
+    protectFleeingBountyHunter(e);
   }
   if (e.poisonTime > 0) {
     e.poisonTime -= dt;
     e.health -= e.poisonDps * dt;
     if (e.poisonTime <= 0) e.poisonDps = 0;
+    protectFleeingBountyHunter(e);
   }
   if (e.slowTime > 0) {
     e.slowTime -= dt;

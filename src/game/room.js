@@ -12,7 +12,7 @@ import { emit, EVENTS } from "../core/events.js";
 import { MUSIC } from "../data/balance.js";
 import { pickWavePattern } from "../data/waves.js";
 import { ENEMIES_BY_ID } from "../data/enemies.js";
-import { arena } from "./arena.js";
+import { arena, arenaCenter } from "./arena.js";
 import { enemies, spawnEnemy, clearEnemies, resetDashers } from "./enemies.js";
 import { resetMissiles } from "./missiles.js";
 import { resetAsteroids } from "./asteroids.js";
@@ -21,7 +21,7 @@ import { createCruiser } from "./cruiser.js";
 import { createBoss } from "./bosses.js";
 import { timeToBeat } from "../core/rhythm.js";
 import { clearProjectiles, clearEnemyShots } from "./projectiles.js";
-import { createPedestals, clearPickups } from "./pickups.js";
+import { createPedestals, clearPickups, dropPickup } from "./pickups.js";
 import { pickRoomTrack } from "./soundtrack.js";
 
 /** Fraction of the current wave still allowed to be alive before the next one starts — the
@@ -537,6 +537,23 @@ export function updateRoom(room, run, rng, dt) {
   if (room.asteroidField) updateAsteroidField(rng, dt, room.state === "fighting");
 
   if (room.state !== "fighting") return;
+
+  // The guaranteed rare-ally pickup: armed by enterRoom() in run.js, but only actually dropped
+  // here, once real gameplay has resumed — see ALLY_GUARANTEED_DELAY's own comment there for
+  // why dropping it any earlier (during the jump itself) put it exactly where the ship flies
+  // through. Re-checks allyMetThisFloor at the moment it fires, not just when it was armed: the
+  // ordinary asteroid roll could still have produced one of the three in the meantime.
+  if (run.allyGuaranteedTimer > 0) {
+    run.allyGuaranteedTimer -= dt;
+    if (run.allyGuaranteedTimer <= 0) {
+      run.allyGuaranteedTimer = 0;
+      if (!run.allyMetThisFloor) {
+        const kind = run.rng.pick(["cruiserCall", "medicCall", "girlfriendCall"]);
+        const center = arenaCenter();
+        dropPickup(kind, center.x, center.y, 0, run.rng.next);
+      }
+    }
+  }
 
   // Mothership arrivals run on their own clock, independent of the alarm, the wave scheduler
   // and everything else below — a queued ship counts down and drops in the instant its timer

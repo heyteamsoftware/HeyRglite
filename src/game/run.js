@@ -133,6 +133,10 @@ const ORB_GATHER_MAX_TIME = 2;
 /** How long the collected boss orbs hold their victory-lap orbit before the strike wing is
  * actually called in. Long enough to register as a deliberate beat, not a hitch. */
 export const BOSS_ORBIT_HOLD_TIME = 1.1;
+/** Seconds after a real arrival (not the jump's own midpoint — see enterRoom()'s own comment)
+ * before the guaranteed rare-ally pickup actually drops. Long enough that the jump has visibly
+ * finished and the fight has started before anything new appears. */
+const ALLY_GUARANTEED_DELAY = 1.4;
 
 /**
  * @param {number} [seed]
@@ -306,6 +310,9 @@ export function createRun(
      * whether from the ordinary asteroid roll or from the guaranteed room above — so the
      * guarantee never fires a redundant second one. Reset on every floor change. */
     allyMetThisFloor: false,
+    /** Counts down to the guaranteed rare-ally pickup's own drop, once armed by enterRoom() —
+     * see ALLY_GUARANTEED_DELAY and updateRoom() in room.js. 0 means nothing is pending. */
+    allyGuaranteedTimer: 0,
     /** What to resume once a bounty hunter encounter resolves — either the plain walkout
      * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
      * options rather than re-rolled after the fight. See bountyhunter.js. */
@@ -946,19 +953,27 @@ function enterRoom(run) {
   // The guaranteed rare-ally encounter: only actually fires if the ordinary low-probability
   // asteroid roll hasn't already produced Halcyona, the medic ship or the cruiser somewhere
   // earlier this floor (see collect() in pickups.js, which sets allyMetThisFloor the instant
-  // any of the three is actually picked up). Dropped mid-arena a beat into the fight rather
-  // than right at the door, the same "arm it once the room is real" reasoning the comet above
-  // uses — and only in a room that actually fights (type is always combat/elite here, since
-  // allyRoomIndex is only ever drawn from those, but boss and the forced-combat drag room
-  // never carry it, so this is belt-and-braces rather than load-bearing).
+  // any of the three is actually picked up) — and only in a room that actually fights (type is
+  // always combat/elite here, since allyRoomIndex is only ever drawn from those, but boss and
+  // the forced-combat drag room never carry it, so this is belt-and-braces rather than
+  // load-bearing).
+  //
+  // Armed here rather than dropped here: enterRoom() itself runs at the jump's own midpoint
+  // (see updateWarp() in this file), while the streak field is still up and the player has not
+  // actually arrived yet — dropping a bright, stationary, glowing pickup dead in the arena's
+  // centre at that exact instant put it right where the ship flies through, poking out through
+  // the streaks well before the room was meant to be seen. `allyGuaranteedTimer` below instead
+  // counts down once real gameplay resumes (see updateRoom() in room.js), so it appears a beat
+  // into the fight the same way the comet above only starts counting down once armed, not the
+  // instant it exists.
   if (
     run.roomIndex === run.allyRoomIndex &&
     !run.allyMetThisFloor &&
     (type === "combat" || type === "elite")
   ) {
-    const kind = run.rng.pick(["cruiserCall", "medicCall", "girlfriendCall"]);
-    const center = arenaCenter();
-    dropPickup(kind, center.x, center.y, 0, run.rng.next);
+    run.allyGuaranteedTimer = ALLY_GUARANTEED_DELAY;
+  } else {
+    run.allyGuaranteedTimer = 0;
   }
 
   // The ship always glides to the arena's centre before a jump launches (see
