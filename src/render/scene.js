@@ -1077,14 +1077,12 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
 }
 
 /**
- * A supermassive black hole dressed as a "star": a true-black event horizon at the centre, a
- * blinding, flattened accretion disk wrapped around it (with a thin lensed sliver of the
- * disk's own far side bent up over the top of the horizon — the one deliberately "impossible"
- * cheat every real photo of one of these shows), and all of it wrapped in a huge, slowly
- * roiling red envelope of gas that is what actually reads as a "star" from a distance. Built
- * from the same "many faint stacked rings instead of a canvas blur filter" trick every other
- * soft body in this game's own menu/HUD art already uses, just scaled up and layered several
- * times over.
+ * A supermassive black hole dressed as a "star": a true-black event horizon at the centre —
+ * no visible ring or disk drawn around it, just a rotating hotspot and a handful of embers
+ * tracing its own unseen orbit — wrapped in a huge, slowly roiling red envelope of gas that is
+ * what actually reads as a "star" from a distance. Built from the same "many faint stacked
+ * rings instead of a canvas blur filter" trick every other soft body in this game's own
+ * menu/HUD art already uses, just scaled up and layered several times over.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
  * @param {number} cx @param {number} cy @param {number} radius the event horizon's own radius
  */
@@ -1136,62 +1134,38 @@ function drawBlackHoleStar(ctx, time, cx, cy, radius) {
   }
   ctx.globalCompositeOperation = "source-over";
 
-  // The accretion disk: flattened, blinding at its inner edge, cooling outward from white to
-  // gold to a translucent orange fringe.
-  const diskRx = radius * 1.6;
-  const diskRy = radius * 0.4;
-  const diskGradient = ctx.createRadialGradient(cx, cy, radius * 0.25, cx, cy, diskRx);
-  diskGradient.addColorStop(0, "rgba(255,255,238,0.95)");
-  diskGradient.addColorStop(0.32, "rgba(255,214,120,0.88)");
-  diskGradient.addColorStop(0.68, "rgba(255,150,60,0.55)");
-  diskGradient.addColorStop(1, "rgba(255,120,40,0)");
+  // The event horizon itself: total black, painted straight over the envelope's own middle.
   ctx.globalAlpha = 1;
-  ctx.fillStyle = diskGradient;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, diskRx, diskRy, 0, 0, TAU);
-  ctx.fill();
-
-  // The event horizon itself: total black, painted over the disk's own middle so the matter
-  // reads as swallowed rather than the hole being punched out from behind it.
   ctx.fillStyle = "#020103";
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fill();
 
-  // The lensed sliver: the disk's far side, bent by gravity into a thin bright arc over the
-  // top of the horizon.
-  ctx.globalCompositeOperation = "lighter";
-  ctx.strokeStyle = "rgba(255,236,195,0.8)";
-  ctx.lineWidth = radius * 0.07;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.1, Math.PI * 1.08, Math.PI * 1.92);
-  ctx.stroke();
-
-  // A rotating hotspot: the disk is spinning even where nothing else here visibly moves, so
-  // one bright patch of infalling matter sweeps slowly around it, brightest as it passes the
-  // near side.
+  // Infalling matter, unseen as a ring but still very much there: a rotating hotspot and a
+  // handful of embers spiralling inward along the same invisible orbit, the one piece of this
+  // that reads as real motion rather than just a slow drift, even at a glance.
+  const orbitRx = radius * 1.6;
+  const orbitRy = radius * 0.4;
   const spinAngle = time * 0.4;
-  const hx = cx + Math.cos(spinAngle) * diskRx * 0.7;
-  const hy = cy + Math.sin(spinAngle) * diskRy * 0.7;
+  const hx = cx + Math.cos(spinAngle) * orbitRx * 0.7;
+  const hy = cy + Math.sin(spinAngle) * orbitRy * 0.7;
   const hotspot = ctx.createRadialGradient(hx, hy, 0, hx, hy, radius * 0.6);
   hotspot.addColorStop(0, "rgba(255,255,255,0.5)");
   hotspot.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.globalCompositeOperation = "lighter";
   ctx.fillStyle = hotspot;
   ctx.beginPath();
   ctx.arc(hx, hy, radius * 0.6, 0, TAU);
   ctx.fill();
 
-  // Infalling matter: small embers spiralling in along the disk's own plane, born at its outer
-  // edge and swallowed at its inner one — the one piece of this that reads as motion rather
-  // than just a slow drift, even at a glance.
   const emberCount = 9;
   for (let i = 0; i < emberCount; i++) {
     const cycle = 4.4;
     const t = (time / cycle + i / emberCount) % 1;
     const angle = i * 2.33 + time * 1.1;
     const fall = 1 - t;
-    const px = cx + Math.cos(angle) * diskRx * (0.22 + fall * 0.85);
-    const py = cy + Math.sin(angle) * diskRy * (0.22 + fall * 0.85);
+    const px = cx + Math.cos(angle) * orbitRx * (0.22 + fall * 0.85);
+    const py = cy + Math.sin(angle) * orbitRy * (0.22 + fall * 0.85);
     const emberAlpha = Math.sin(t * Math.PI) * 0.85;
     const emberRadius = radius * 0.05 * (0.5 + fall);
     const emberGradient = ctx.createRadialGradient(px, py, 0, px, py, emberRadius);
