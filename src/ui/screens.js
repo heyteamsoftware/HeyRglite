@@ -96,8 +96,8 @@ export function showLanguageScreen(onPick) {
 
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
- * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean, hardUnlocked:boolean}} progress
- * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onShipColor: () => void,
+ * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean, hardUnlocked:boolean, wavesModeUnlocked:boolean, bestWave:number}} progress
+ * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onWavesMode: () => void, onShipColor: () => void,
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
@@ -158,6 +158,32 @@ export function showInfinityIntroScreen(actions) {
   present(screen);
 }
 
+/**
+ * Explains Modo Oleadas before it starts: one fixed arena, no exit, an escalating cadence of
+ * waves/elites/bounty/mini-bosses/swarm events — see wavesmode.js for the exact numbers.
+ * @param {{ onStart: () => void, onBack: () => void }} actions
+ */
+export function showWavesIntroScreen(actions) {
+  const screen = document.createElement("div");
+  screen.className = "screen";
+
+  const title = document.createElement("h1");
+  title.textContent = t("wavesModeIntroTitle");
+
+  const body = document.createElement("p");
+  body.className = "menu-subtitle";
+  body.style.whiteSpace = "pre-line";
+  body.textContent = t("wavesModeIntroBody");
+
+  screen.append(
+    title,
+    body,
+    button(t("infinityStart"), actions.onStart),
+    button(t("back"), actions.onBack),
+  );
+  present(screen);
+}
+
 export function showMenuScreen(progress, actions, testTools) {
   const screen = document.createElement("div");
   screen.className = "screen screen-menu";
@@ -203,6 +229,12 @@ export function showMenuScreen(progress, actions, testTools) {
     const hard = button(t("infinityHard"), actions.onInfinityHard);
     hard.classList.add("btn-infinity");
     screen.append(hard);
+  }
+  // Hidden until the player has actually won a plain Arcade run — see save.wavesModeUnlocked.
+  if (progress.wavesModeUnlocked) {
+    const waves = button(t("wavesMode"), actions.onWavesMode);
+    waves.classList.add("btn-infinity");
+    screen.append(waves);
   }
 
   // Temporary: two direct one-tap tests for the newest additions, so they don't have to be
@@ -282,7 +314,7 @@ function shipHero(onPick) {
  * Career progress across every run so far. All three numbers were already being handed to this
  * screen and simply never drawn — the menu knew the player had 1200 cores and a floor-4 best
  * and said nothing about either.
- * @param {{cores:number, bestFloor:number, wins:number}} progress
+ * @param {{cores:number, bestFloor:number, wins:number, bestWave:number}} progress
  */
 function statsStrip(progress) {
   const strip = document.createElement("div");
@@ -292,6 +324,7 @@ function statsStrip(progress) {
     [progress.cores, t("menuCores"), "#ffc83d"],
     [progress.bestFloor, t("menuBestFloor"), COLORS.ally],
     [progress.wins, t("menuWins"), "#5dffa0"],
+    [progress.bestWave, t("menuBestWave"), "#ff9a5c"],
   ];
   for (const [value, label, color] of cells) {
     const cell = document.createElement("div");

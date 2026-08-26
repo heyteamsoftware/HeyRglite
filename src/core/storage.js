@@ -86,7 +86,7 @@ export function defaultSave() {
      * first launch so nobody's very first room is the real game with no explanation. */
     tutorialDone: false,
     settings: { sound: true, music: true, vibration: true, screenshake: true },
-    stats: { runs: 0, wins: 0, bestFloor: 0 },
+    stats: { runs: 0, wins: 0, bestFloor: 0, bestWave: 0 },
     /** False until a plain Arcade run has actually ended once (death or victory) — Modo
      * Infinity's menu button stays hidden until then, so a brand-new player's very first run
      * is always a normal one. */
@@ -95,6 +95,11 @@ export function defaultSave() {
      *  own `payload.won && run.infinityMode` check. Unlocks "INFINITY HARD" on the menu, a
      *  harder wave-pacing variant of Infinity for whoever's already beaten the normal one. */
     hardUnlocked: false,
+    /** False until the player has actually won a plain Arcade run — unlocks "MODO OLEADAS" on
+     *  the menu, an endless single-arena mode with its own event cadence (see wavesmode.js).
+     *  Unlike infinityUnlocked above, merely finishing a run is not enough here — it has to be
+     *  a win. */
+    wavesModeUnlocked: false,
     /** The ship's own hull colour, picked from the colour screen next to "Arcade" — one of
      * SHIP_COLORS' ids, "yellow" (the game's original colour) by default. */
     shipColor: "yellow",

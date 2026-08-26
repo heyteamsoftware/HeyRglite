@@ -16,6 +16,7 @@ const ROOM_LABELS = {
   shop: "TIENDA",
   altar: "ALTAR",
   rest: "DESCANSO",
+  waves: "OLEADAS",
 };
 
 /**
@@ -38,6 +39,7 @@ const ROOM_LABEL_COLORS = {
   shop: "#ffc83d",
   altar: "#ff4d6d",
   rest: "#5dffa0",
+  waves: "#5dffbe",
 };
 
 /**
@@ -236,7 +238,11 @@ export function renderHud(run, showPause = true) {
   // mid-fight, with the room-type callout given the most prominent spot on it rather than
   // being tucked away under the bars.
   if (showPause) drawPauseButton(ctx);
-  const position = run.tutorial ? "TUTORIAL" : `${run.floorIndex}-${run.roomIndex + 1}`;
+  const position = run.tutorial
+    ? "TUTORIAL"
+    : run.wavesMode
+      ? `OLEADA ${run.room?.waveIndex ?? 0}`
+      : `${run.floorIndex}-${run.roomIndex + 1}`;
   text(ctx, position, left, top + 6, 22, COLORS.text, "left");
   const goldRight = right - PAUSE_BUTTON.size - 20;
   text(ctx, `${run.gold}`, goldRight, top + 6, 14, "#ffc83d", "right");
@@ -246,7 +252,7 @@ export function renderHud(run, showPause = true) {
       ? "RESCATA AL CRUCERO"
       : run.room.special
         ? "COMBATE ESPECIAL"
-        : run.room.type === "boss" && run.room.boss
+        : run.room.boss
           ? `JEFE - ${run.room.boss.name}`
           : ROOM_LABELS[run.room.type];
     if (label) {
@@ -254,7 +260,9 @@ export function renderHud(run, showPause = true) {
         ? COLORS.ally
         : run.room.special
           ? "#ff9a5c"
-          : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
+          : run.room.boss
+            ? "#ff4d6d"
+            : ROOM_LABEL_COLORS[run.room.type] ?? COLORS.muted;
       text(ctx, label, left + (right - left) / 2, top + 6, 13, color, "center");
     }
   }

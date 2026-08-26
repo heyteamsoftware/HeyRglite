@@ -342,13 +342,15 @@ export function createRoom(
   // field on FLOORS itself.
   const waveRange = hard ? HARD_MODE_WAVES[floor.index - 1] ?? floor.waves : floor.waves;
   const waveCount =
-    type === "boss" || mothershipSwarm
-      ? 0
-      : survival
-        ? SURVIVAL_WAVE_COUNT
-        : asteroidField
-          ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.5))
-          : rng.int(waveRange[0], waveRange[1]);
+    type === "waves"
+      ? Number.POSITIVE_INFINITY
+      : type === "boss" || mothershipSwarm
+        ? 0
+        : survival
+          ? SURVIVAL_WAVE_COUNT
+          : asteroidField
+            ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.5))
+            : rng.int(waveRange[0], waveRange[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
@@ -363,7 +365,13 @@ export function createRoom(
     pedestals: createPedestals(type, rng, floor.index),
     /** @type {'fighting'|'cleared'} */
     state:
-      type === "combat" || type === "elite" || type === "boss" ? "fighting" : "cleared",
+      type === "combat" || type === "elite" || type === "boss" || type === "waves"
+        ? "fighting"
+        : "cleared",
+    /** Modo Oleadas only: set true for one frame by updateRoom() when a mini-boss it injected
+     *  into `boss` dies, since a "waves" room must never actually clearRoom() the way a real
+     *  boss room does — see wavesmode.js's updateWavesMode(), which reads and clears this. */
+    wavesModeBossDefeated: false,
     survival,
     survivalTimer: SURVIVAL_DURATION,
     minefield,
@@ -549,11 +557,20 @@ export function updateRoom(room, run, rng, dt) {
     room.eliteSpawns.splice(i, 1);
   }
 
-  // A boss room is cleared when the boss dies, whatever else is on screen.
+  // A boss room is cleared when the boss dies, whatever else is on screen. Modo Oleadas
+  // injects a mini-boss into this same `boss` field (see wavesmode.js) to get this exact
+  // spawn-pausing behaviour for free, but a "waves" room must never actually clearRoom() —
+  // there is no next room to jump to. It just drops the boss and flags the kill for
+  // updateWavesMode() to grant its own reward and let waves resume.
   if (room.boss) {
     if (room.boss.dead) {
       enemies.clear();
-      clearRoom(room);
+      if (room.type === "waves") {
+        room.boss = null;
+        room.wavesModeBossDefeated = true;
+      } else {
+        clearRoom(room);
+      }
     }
     return;
   }
@@ -695,6 +712,10 @@ function ensureDoorVariety(slots, doorCount) {
  * @param {Room} room
  */
 function waveSize(room) {
+  // Modo Oleadas has no floor to key off — its own curve grows continuously with the wave
+  // count instead. See wavesModeWaveSize()'s own doc for the formula.
+  if (room.type === "waves") return wavesModeWaveSize(room);
+
   const floor = room.floor;
   // The whole game doubled its enemy counts across the board — the previous version was
   // reading as too easy even after earlier difficulty passes.
@@ -712,6 +733,21 @@ function waveSize(room) {
   // 6x instead of the intended 3x, which is what blew a single elite room's total headcount
   // out past what the room's alarm-then-fight structure can actually clear in time.
   const capped = room.type === "elite" ? Math.min(60, base * 3) : Math.min(40, base * 2);
+  return Math.round(capped * room.waveScale);
+}
+
+/**
+ * Modo Oleadas' own wave-size curve: grows with `room.waveIndex` directly instead of
+ * `floor.index`, since an endless single arena has no floor to key off. Same doubled-base
+ * shape as an ordinary combat room's own formula, just continuous rather than a five-step
+ * staircase, and capped higher since there is no elite/combat split to cap separately —
+ * the elite/miniboss/swarm/bounty events layer their own enemies on top via the delayed-
+ * arrival queues instead of through this count. See wavesmode.js for the event cadence.
+ * @param {Room} room
+ */
+function wavesModeWaveSize(room) {
+  const base = 4 + Math.floor(room.waveIndex * 0.35);
+  const capped = Math.min(80, base * 2);
   return Math.round(capped * room.waveScale);
 }
 

@@ -43,6 +43,7 @@ import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad }
 import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
 import { createMedicShip, triggerMedicShip, updateMedicShip } from "./medicship.js";
 import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
+import { createWavesArena, updateWavesMode, WAVES_MODE_ROOM_INDEX } from "./wavesmode.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arena, arenaCenter, confine } from "./arena.js";
 import {
@@ -156,6 +157,7 @@ export function createRun(
   startAtBoss = false,
   forceRoomVariant = "",
   forceEnemyId = "",
+  wavesMode = false,
 ) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
@@ -195,6 +197,14 @@ export function createRun(
     },
     floorIndex: Math.min(Math.max(startFloor, 1), FLOOR_COUNT),
     roomIndex: 0,
+    /** Modo Oleadas: one fixed arena, no floor/room progression at all — see enterRoom()'s own
+     *  branch and wavesmode.js. Set once, at creation, and never changed for the rest of the
+     *  run. */
+    wavesMode,
+    /** Modo Oleadas' own per-run state (wave-milestone tracking, boss rotation) — lazily
+     *  created by wavesmode.js the first time it runs; null outside Modo Oleadas.
+     *  @type {{lastHandledWave:number, bossCycleIndex:number, swarmMinisPending:boolean}|null} */
+    wavesModeState: null,
     /** @type {string[]} */
     plan: [],
     /** Parallel to `plan`: whether the room at that index pays an ability reward on clear —
@@ -668,7 +678,7 @@ function dropAbilityOrb(run) {
  * @param {Run} run
  * @param {string} [minRarity]
  */
-function offerChoice(run, minRarity = "") {
+export function offerChoice(run, minRarity = "") {
   if (run.over) return;
   const options = rollChoices(run, undefined, minRarity, true);
   // An empty roll means everything that could still appear is already owned. Skipping is
@@ -844,6 +854,33 @@ function waveScaleFor(run) {
 
 /** Builds the room at the run's current position and places the player in it. */
 function enterRoom(run) {
+  // Modo Oleadas: one arena, built exactly once, that never calls clearRoom() — see
+  // wavesmode.js. This function otherwise only ever runs again on a real floor/room
+  // transition, which Modo Oleadas has none of, so the `!run.room` guard is really just
+  // defensive; the player-placement/audio setup below it still runs every call, harmlessly.
+  if (run.wavesMode) {
+    if (!run.room) {
+      run.roomIndex = WAVES_MODE_ROOM_INDEX;
+      run.room = createWavesArena(run.rng);
+    }
+    run.bossOrbs = 0;
+    run.player.roomTime = 0;
+    run.player.invulnerableFor = 0;
+    run.forbiddenDamageMult = 1;
+    run.player.x = arena.left + arena.width * run.nextSpawnFx;
+    run.player.y = arena.top + arena.height * run.nextSpawnFy;
+    run.player.prevX = run.player.x;
+    run.player.prevY = run.player.y;
+    run.player.velocityX = 0;
+    run.player.velocityY = 0;
+    setBpm(run.room.track.bpm);
+    replantTurrets(run.summons);
+    deployCompanions(run.summons, run.player.stats);
+    clearArsenal(run.arsenal);
+    emit(EVENTS.ENTER_ROOM, { run, room: run.room });
+    return;
+  }
+
   const floor = getFloor(run.floorIndex);
   // Losing the chain drags the player straight into a fight with the hunter — a shop, altar
   // or any other non-combat room that happened to be waiting here wouldn't have anywhere for
@@ -1631,6 +1668,7 @@ export function updateRun(run, dt) {
   }
   if (run.tutorial) updateTutorial(run, dt);
   else if (run.room) updateRoom(run.room, run, run.rng, dt);
+  if (run.wavesMode) updateWavesMode(run, dt);
 
   // Minefield rooms carry no wave state at all — the only hazard is walking into a mine, so
   // that check lives here rather than in updateRoom (which never runs for a "cleared" room).

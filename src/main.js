@@ -92,6 +92,7 @@ import {
   showBuiltScreen,
   showResumePrompt,
   showInfinityIntroScreen,
+  showWavesIntroScreen,
 } from "./ui/screens.js";
 import {
   buildClassScreen,
@@ -298,6 +299,8 @@ function enterMenu() {
       playerName,
       infinityUnlocked: save.infinityUnlocked,
       hardUnlocked: save.hardUnlocked,
+      wavesModeUnlocked: save.wavesModeUnlocked,
+      bestWave: save.stats.bestWave,
     },
     {
       // Wrapped rather than passed directly: button() hands the click event through as the
@@ -353,6 +356,12 @@ function enterMenu() {
       onInfinityHard: () => {
         showInfinityIntroScreen({
           onStart: () => startRun({ infinity: true, hard: true }),
+          onBack: enterMenu,
+        });
+      },
+      onWavesMode: () => {
+        showWavesIntroScreen({
+          onStart: () => startRun({ waves: true }),
           onBack: enterMenu,
         });
       },
@@ -469,6 +478,10 @@ function announceRoom(room, time) {
   } else if (room.type === "combat") {
     clip = ROUND_CLIPS[Math.min(room.roomIndex, ROUND_CLIPS.length - 1)];
     triggerAnnounceText(`ROUND ${room.roomIndex + 1}`, time);
+  } else if (room.type === "waves") {
+    // No dedicated voice line recorded for this yet — the banner alone still marks the start
+    // clearly. `clip` stays empty, so the guard right below returns before trying to play one.
+    triggerAnnounceText("MODO OLEADAS", time);
   }
   if (!clip) return;
 
@@ -669,7 +682,8 @@ function applySettings() {
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
- *   grantRandomAbilities?: number, infinity?: boolean, hard?: boolean, testMedic?: boolean,
+ *   grantRandomAbilities?: number, infinity?: boolean, hard?: boolean, waves?: boolean,
+ *   testMedic?: boolean,
  *   testCommsKind?: 'girlfriend'|'bounty'|'bomber'|'cruiser', testCommsBalls?: boolean }} [options]
  */
 function startRun(options = {}) {
@@ -678,6 +692,9 @@ function startRun(options = {}) {
     infinity = false,
     // Infinity Hard: only ever true alongside `infinity` — see the menu's own onInfinityHard.
     hard = false,
+    // Modo Oleadas: mutually exclusive with infinity/hard in practice (the menu never offers
+    // both at once), but nothing here enforces that — see createRun()'s own `wavesMode` param.
+    waves = false,
     forceRoomType = "",
     forceRoomVariant = "",
     forceEnemyId = "",
@@ -737,6 +754,7 @@ function startRun(options = {}) {
     startAtBoss,
     forceRoomVariant,
     forceEnemyId,
+    waves,
   );
   run.infinityMode = infinity;
   run.hardMode = hard;
@@ -1061,10 +1079,17 @@ function onDeath(payload) {
   setMothershipPresence(false);
 
   // Cores are the meta currency: earned for depth reached and for the run's kills, and
-  // always kept, which is what makes a failed run still worth something.
-  const earned = Math.round(run.floorIndex * 12 + run.roomIndex * 2 + run.kills * 0.4);
+  // always kept, which is what makes a failed run still worth something. Modo Oleadas has no
+  // rooms to count (`roomIndex` sits pinned at its own sentinel — see WAVES_MODE_ROOM_INDEX in
+  // wavesmode.js) so it credits waves survived instead, at a comparable rate.
+  const earned = Math.round(
+    run.floorIndex * 12 + (run.wavesMode ? (run.room?.waveIndex ?? 0) * 3 : run.roomIndex * 2) + run.kills * 0.4,
+  );
   save.cores += earned;
-  save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
+  // Modo Oleadas' own synthetic floorIndex (see wavesmode.js) tracks its internal difficulty
+  // tier, not real Arcade depth — it must never feed the Arcade "best floor" stat.
+  if (!run.wavesMode) save.stats.bestFloor = Math.max(save.stats.bestFloor, run.floorIndex);
+  if (run.wavesMode) save.stats.bestWave = Math.max(save.stats.bestWave, run.room?.waveIndex ?? 0);
   if (payload?.won) save.stats.wins++;
   // The pink hull: winning a run at some point after picking up "Tu Novia Se Une A La
   // Batalla" — the flag stays set on the stat sheet for the rest of that run the instant it's
@@ -1072,37 +1097,56 @@ function onDeath(payload) {
   // later, not just an immediate one.
   if (payload?.won && run.player.stats.girlfriend) save.pinkUnlocked = true;
   // A plain Arcade run just ended, one way or another — Modo Infinity unlocks from here on.
-  if (!run.infinityMode) save.infinityUnlocked = true;
+  if (!run.infinityMode && !run.wavesMode) save.infinityUnlocked = true;
   // Beating Infinity itself (not just surviving one) unlocks its own harder variant.
   if (payload?.won && run.infinityMode) save.hardUnlocked = true;
-  unlockClasses(run.floorIndex, Boolean(payload?.won));
+  // Modo Oleadas unlocks only by actually winning a plain Arcade run — unlike Infinity above,
+  // "the run ended" is not enough here; see the mode's own request: "una vez que el jugador se
+  // haya pasado el modo arcade".
+  if (payload?.won && !run.infinityMode && !run.wavesMode) save.wavesModeUnlocked = true;
+  // Class unlocks are keyed on "how many bosses deep did this run get" (see unlockClasses()'s
+  // own floorReached math) — a proxy that only holds for a real Arcade/Infinity run, where the
+  // floors and their bosses are fought in a fixed order. Modo Oleadas' mini-bosses rotate
+  // independently of its synthetic floorIndex, so that proxy no longer holds; skipped rather
+  // than risk a class unlocking without its boss ever actually having been beaten.
+  if (!run.wavesMode) unlockClasses(run.floorIndex, Boolean(payload?.won));
   saveGame(save);
 
   // Floor reached dominates the ranking, kills break ties within the same floor, a full win
   // adds a flat bonus no amount of kills on a lesser run could ever match, and whatever gold
   // is still unspent when the run ends now counts too — with the Lab gone there is nothing
   // else left for it to buy, so it goes straight into the score instead of just evaporating.
-  submitScore(run.floorIndex * 1000 + run.kills * 2 + run.gold + (payload?.won ? 5000 : 0));
+  // Modo Oleadas keeps its own separate stat (bestWave, above) rather than feeding this
+  // Arcade/Infinity leaderboard, which a synthetic floorIndex has no honest place in.
+  if (!run.wavesMode) {
+    submitScore(run.floorIndex * 1000 + run.kills * 2 + run.gold + (payload?.won ? 5000 : 0));
+  }
 
   const build = describeBuild(run).build;
   // Captured now, not read off `run` later: retrying must land back in whichever mode this
-  // run actually was, infinity or arcade, not silently default back to arcade.
+  // run actually was, infinity, hard, waves or arcade, not silently default back to arcade.
   const wasInfinity = run.infinityMode;
   const wasHard = run.hardMode;
+  const wasWaves = run.wavesMode;
 
   showDeathScreen(
     {
       time: run.time,
       kills: run.kills,
       floor: run.floorIndex,
-      room: run.roomIndex + 1,
+      // Modo Oleadas' own `roomIndex` is a sentinel (see WAVES_MODE_ROOM_INDEX), meaningless
+      // as a room count — the wave reached is the number worth showing instead.
+      room: run.wavesMode ? (run.room?.waveIndex ?? 0) : run.roomIndex + 1,
       damageDealt: run.damageDealt,
       damageTaken: run.damageTaken,
       cores: earned,
       build,
       won: Boolean(payload?.won),
     },
-    { onRetry: () => startRun({ infinity: wasInfinity, hard: wasHard }), onMenu: enterMenu },
+    {
+      onRetry: () => startRun({ infinity: wasInfinity, hard: wasHard, waves: wasWaves }),
+      onMenu: enterMenu,
+    },
   );
 }
 
