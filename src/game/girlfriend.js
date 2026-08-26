@@ -98,12 +98,17 @@ function steer(g, desiredVX, desiredVY, dt) {
   g.vy = Math.sin(turned) * speed;
 }
 
+/** She escorts the pickup room plus this many more — a fresh roll of 1 to 3 every time she's
+ *  picked up, for a total stay of 2 to 4 rooms. */
+const ESCORT_EXTRA_ROOMS_MIN = 1;
+const ESCORT_EXTRA_ROOMS_MAX = 3;
+
 /**
  * Turns her on the instant her pickup is actually collected (see pickups.js's own `collect()`)
  * — she flies in from the bottom edge of the arena rather than simply appearing, and is due to
- * leave again two rooms from here (see updateGirlfriend()'s own departure check below). Safe to
- * call more than once in a run: each pickup re-arms the same two-room clock, so finding her a
- * second time brings her back for another stretch rather than being a no-op.
+ * leave again a few rooms from here (see updateGirlfriend()'s own departure check below). Safe
+ * to call more than once in a run: each pickup re-arms her own clock, so finding her a second
+ * time brings her back for another stretch rather than being a no-op.
  * @param {import('./run.js').Run} run
  */
 export function activateGirlfriend(run) {
@@ -117,9 +122,14 @@ export function activateGirlfriend(run) {
   g.wanderX = g.x;
   g.wanderY = g.y;
   g.facing = -Math.PI / 2;
-  // Due to leave partway through the *next* room, not this one — see the departure check in
-  // updateGirlfriend(), which fires once that room's own wave pool is down to its last 10%.
-  run.girlfriendDepartRoomIndex = run.roomIndex + 1;
+  // Due to leave a few rooms from here — see the departure check in updateGirlfriend(), which
+  // fires once that room is down to its last enemy or two (or, for a boss room, just before
+  // the kill). Never past the floor's own boss regardless of the roll: the boss slot is
+  // always the plan's last entry, so clamping to it is what makes "she always leaves before
+  // the boss dies" true even when the dice would otherwise have carried her further.
+  const extraRooms = run.rng.int(ESCORT_EXTRA_ROOMS_MIN, ESCORT_EXTRA_ROOMS_MAX);
+  const bossRoomIndex = run.plan.length - 1;
+  run.girlfriendDepartRoomIndex = Math.min(run.roomIndex + extraRooms, bossRoomIndex);
   run.girlfriendMet = true;
   emit(EVENTS.GIRLFRIEND_JOIN, {});
 }
