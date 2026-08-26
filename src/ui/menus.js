@@ -443,11 +443,11 @@ export function buildClassScreen(save, actions) {
     info.className = "row-info";
     const name = document.createElement("span");
     name.className = "row-name";
-    name.textContent = playerClass.name;
+    name.textContent = t(/** @type {any} */ (`class_${playerClass.id}_name`));
     const desc = document.createElement("span");
     desc.className = "row-desc";
     desc.textContent = unlocked
-      ? playerClass.desc
+      ? t(/** @type {any} */ (`class_${playerClass.id}_desc`))
       : playerClass.unlockedBy
         ? `${t("locked")}: ${t("beatBoss")} ${playerClass.unlockedBy}`
         : `${t("locked")}: ${t("winRequiredLabel")} ${playerClass.winsRequired} ${t("timesLabel")}`;
@@ -487,7 +487,7 @@ export function describeAbility(ability) {
 
   // The one-line desc already sitting in the row is the actual mechanic — the paragraph opens
   // with it as a full sentence rather than paraphrasing it into something vaguer.
-  const desc = ability.desc.trim();
+  const desc = t(/** @type {any} */ (`ability_${ability.id}_desc`)).trim();
   sentences.push(`${desc.charAt(0).toUpperCase()}${desc.slice(1)}${/[.!?]$/.test(desc) ? "" : "."}`);
 
   sentences.push(t(/** @type {any} */ (`catDesc_${ability.category}`)));
@@ -501,11 +501,15 @@ export function describeAbility(ability) {
   }
 
   if (ability.requires && ability.requires.length > 0) {
-    const list = ability.requires.map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id).join(", ");
+    const list = ability.requires
+      .map((id) => (ABILITIES.find((a) => a.id === id) ? t(/** @type {any} */ (`ability_${id}_name`)) : id))
+      .join(", ");
     sentences.push(t("abilityRequiresInfo").replace("{list}", list));
   }
   if (ability.excludes && ability.excludes.length > 0) {
-    const list = ability.excludes.map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id).join(", ");
+    const list = ability.excludes
+      .map((id) => (ABILITIES.find((a) => a.id === id) ? t(/** @type {any} */ (`ability_${id}_name`)) : id))
+      .join(", ");
     sentences.push(t("abilityExcludesInfo").replace("{list}", list));
   }
 
@@ -598,10 +602,11 @@ function buildAbilitiesTab(body, discovered) {
       name.style.color = found ? RARITY_COLORS[ability.rarity] : "#3a4759";
       // Undiscovered abilities keep their shape but not their identity, which is what makes
       // the list worth filling in.
-      name.textContent = found ? ability.name : "?".repeat(Math.min(12, ability.name.length));
+      const abilityName = t(/** @type {any} */ (`ability_${ability.id}_name`));
+      name.textContent = found ? abilityName : "?".repeat(Math.min(12, abilityName.length));
       const desc = document.createElement("span");
       desc.className = "row-desc";
-      desc.textContent = found ? ability.desc : "—";
+      desc.textContent = found ? t(/** @type {any} */ (`ability_${ability.id}_desc`)) : "—";
       info.append(name, desc);
       row.append(icon, info);
       body.append(row);
@@ -656,7 +661,7 @@ function buildAbilitiesTab(body, discovered) {
             reqLabel.textContent = t("requiresLabel");
             const reqValue = document.createElement("span");
             reqValue.textContent = ability.requires
-              .map((id) => ABILITIES.find((a) => a.id === id)?.name ?? id)
+              .map((id) => (ABILITIES.find((a) => a.id === id) ? t(/** @type {any} */ (`ability_${id}_name`)) : id))
               .join(", ");
             reqRow.append(reqLabel, reqValue);
             detail.append(reqRow);

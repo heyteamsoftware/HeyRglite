@@ -17,6 +17,7 @@ import { on } from "../core/events.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
 import { CLASSES_BY_ID } from "../data/meta.js";
+import { t } from "../data/texts.js";
 
 /**
  * The complete stat sheet. Every field exists from the start with a neutral value, so an
@@ -444,7 +445,8 @@ export function rerollEntireBuild(run) {
 export function abilityLevelName(ability, acquired) {
   const owned = acquired.find((entry) => entry.id === ability.id);
   const nextLevel = (owned?.stacks ?? 0) + 1;
-  return nextLevel > 1 ? `${ability.name} V${nextLevel}` : ability.name;
+  const baseName = t(/** @type {any} */ (`ability_${ability.id}_name`));
+  return nextLevel > 1 ? `${baseName} V${nextLevel}` : baseName;
 }
 
 /**

@@ -454,10 +454,11 @@ function pauseAbilityRow(ability, stacks) {
   const name = document.createElement("span");
   name.className = "row-name";
   name.style.color = RARITY_COLORS[ability.rarity];
-  name.textContent = stacks > 1 ? `${ability.name} x${stacks}` : ability.name;
+  const abilityName = t(/** @type {any} */ (`ability_${ability.id}_name`));
+  name.textContent = stacks > 1 ? `${abilityName} x${stacks}` : abilityName;
   const desc = document.createElement("span");
   desc.className = "row-desc";
-  desc.textContent = ability.desc;
+  desc.textContent = t(/** @type {any} */ (`ability_${ability.id}_desc`));
   info.append(name, desc);
   row.append(icon, info);
 
@@ -556,7 +557,7 @@ export function showChoiceScreen(options, state, actions, cruising = false) {
 
     const desc = document.createElement("span");
     desc.className = "card-desc";
-    desc.textContent = option.desc;
+    desc.textContent = t(/** @type {any} */ (`ability_${option.id}_desc`));
 
     card.append(name, desc);
     card.addEventListener("click", () => guard(() => actions.onPick(option.id)));
@@ -601,7 +602,7 @@ export function showDeniedRewardScreen(options, reasonKey, onContinue) {
 
     const desc = document.createElement("span");
     desc.className = "card-desc";
-    desc.textContent = option.desc;
+    desc.textContent = t(/** @type {any} */ (`ability_${option.id}_desc`));
 
     card.append(name, desc);
     screen.append(card);

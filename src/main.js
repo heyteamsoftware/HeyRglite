@@ -1336,7 +1336,8 @@ function describeBuild(run) {
   return {
     build: run.acquired.map((entry) => {
       const ability = ABILITIES_BY_ID.get(entry.id);
-      return entry.stacks > 1 ? `${ability?.name} x${entry.stacks}` : `${ability?.name}`;
+      const abilityName = ability ? t(/** @type {any} */ (`ability_${ability.id}_name`)) : undefined;
+      return entry.stacks > 1 ? `${abilityName} x${entry.stacks}` : `${abilityName}`;
     }),
     // The pause screen's own clickable build list needs the real ability objects, not just
     // the death screen's flattened display strings above — passed through as acquired instead
