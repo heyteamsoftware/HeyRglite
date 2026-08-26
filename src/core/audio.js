@@ -26,6 +26,15 @@ let trackBus = null;
 let reverb = null;
 /** @type {GainNode|null} */
 let reverbSend = null;
+/** A lowpass the whole soundtrack runs through, wide open except when something closes it. */
+/** @type {BiquadFilterNode|null} */
+let musicFilter = null;
+
+/** Wide enough to be completely transparent — the filter's resting state. */
+const MUSIC_FILTER_OPEN = 20000;
+/** Where the filter closes to for the boss's last moments: enough of the top end gone that the
+ *  track drops back into the room without actually stopping. */
+const MUSIC_FILTER_CLOSED = 380;
 
 let enabled = { sound: true, music: true };
 
@@ -54,7 +63,13 @@ export function initAudio() {
 
     trackBus = ctx.createGain();
     trackBus.gain.value = 1;
-    trackBus.connect(master);
+    // Everything the soundtrack plays goes through one filter on its way out, parked wide open
+    // so it is inaudible until something actually asks for it — see duckMusicForFinish().
+    musicFilter = ctx.createBiquadFilter();
+    musicFilter.type = "lowpass";
+    musicFilter.frequency.value = MUSIC_FILTER_OPEN;
+    musicFilter.connect(master);
+    trackBus.connect(musicFilter);
 
     // A reverb tail, generated rather than loaded: the impulse response is exponentially
     // decaying stereo noise, the standard way to build an algorithmic reverb with nothing
@@ -80,26 +95,115 @@ export function initAudio() {
 const BASE_REVERB_SEND = 0.6;
 
 /**
- * How roomy every sound that sends to reverb feels, by the kind of room it's playing in —
- * combat and elite stay close and dry (a fight is not the moment for the room to sound huge),
- * a boss arena opens up a little for its scale, and the decision rooms (treasure, shop, altar)
- * get the longest tail: nothing is chasing the player there, so the space gets to actually
- * sound like a space.
+ * How roomy every sound that sends to reverb feels, by what kind of space the player is
+ * actually standing in. The keys are not raw room types: a combat room floating in an asteroid
+ * belt and a combat room in a corridor are the same `type` and should sound nothing alike, so
+ * the caller resolves the room's own variant flags into one of these first (see reverbKeyFor()
+ * in main.js).
+ *
+ * The scale runs from enclosed to open, and it is a real spread rather than a nudge — a value
+ * this far apart is what makes two rooms sound like different places instead of like the same
+ * place with the knob moved:
+ *
+ *  - The decision rooms are *interiors*. A shop, a vault, a shrine: walls close enough to touch,
+ *    so their reverb is short and tight. This is the opposite of what these used to do (they
+ *    had the longest tail in the game), and the old version was the wrong read — a long tail
+ *    made a shop sound like a cathedral rather than like somewhere you had stepped inside.
+ *  - A fight stays dry and close. The room sounding huge during combat costs clarity for
+ *    atmosphere, which is never the trade to make while something is shooting at you.
+ *  - A boss arena and the endless Modo Oleadas arena open up for their scale.
+ *  - An asteroid field is open vacuum with nothing to bounce off but rock, and gets by far the
+ *    longest tail in the game — it is the one room that should sound like nowhere at all.
  * @type {Record<string, number>}
  */
 const ROOM_REVERB_SCALE = {
+  // Interiors: walls you could reach out and touch.
+  shop: 0.35,
+  treasure: 0.4,
+  altar: 0.5,
+  // Fights: close and dry, so the mix stays legible.
   combat: 0.6,
   elite: 0.65,
-  boss: 0.85,
-  treasure: 1.5,
-  shop: 1.5,
-  altar: 1.6,
+  minefield: 0.6,
+  rescue: 0.75,
+  survival: 0.8,
+  // Open arenas.
+  boss: 1,
+  waves: 1.2,
+  // Open vacuum.
+  asteroidField: 1.9,
 };
 
 /** @param {string} [roomType] */
 export function setRoomReverb(roomType) {
   if (!reverbSend) return;
   reverbSend.gain.value = BASE_REVERB_SEND * (ROOM_REVERB_SCALE[roomType ?? ""] ?? 1);
+}
+
+/**
+ * Where in the stereo field the next sounds are placed, -1 hard left to 1 hard right.
+ *
+ * Sticky rather than passed per call: essentially every gameplay sound originates from
+ * feedback.js, which already knows where in the arena the event happened, so it sets this once
+ * per event and every tone the event goes on to make inherits it. Sounds that belong to the
+ * player or to the interface rather than to a place — a pickup, a menu blip, a room-clear gong —
+ * reset it to 0 first, so nothing ever inherits a stale position from the last explosion.
+ */
+let sfxPan = 0;
+
+/**
+ * @param {number} pan -1..1. Clamped, so a caller can hand it a raw ratio without checking.
+ */
+export function setSfxPan(pan) {
+  sfxPan = clamp(pan, -1, 1);
+}
+
+/**
+ * Pulls the soundtrack down behind a lowpass, or lets it back up.
+ *
+ * Used for exactly one thing: the moment a boss drops into its last sliver of health. The music
+ * does not stop — stopping it would read as a bug or a track ending — it drops back into the
+ * room, as if heard through a wall, and the kill lands in the gap that opens up. Ramped rather
+ * than switched, and the way back up is slower than the way down, so the track swells back in
+ * behind the explosion rather than snapping back the instant the boss dies.
+ * @param {boolean} closed
+ */
+export function duckMusicForFinish(closed) {
+  if (!ctx || !musicFilter) return;
+  try {
+    const now = ctx.currentTime;
+    const target = closed ? MUSIC_FILTER_CLOSED : MUSIC_FILTER_OPEN;
+    musicFilter.frequency.cancelScheduledValues(now);
+    musicFilter.frequency.setValueAtTime(musicFilter.frequency.value, now);
+    musicFilter.frequency.exponentialRampToValueAtTime(target, now + (closed ? 0.45 : 1.2));
+  } catch {
+    // Same policy as every other sound path here: audio never interrupts a frame.
+  }
+}
+
+/**
+ * Builds the node a sound should connect to instead of the bus, when it needs placing in the
+ * stereo field — a panner wired to the bus. Returns the bus itself when the sound is centred
+ * (by far the common case), so a centred sound costs exactly what it always did and no extra
+ * node is created for it.
+ * @param {GainNode|null} bus
+ * @returns {AudioNode|null}
+ */
+function panned(bus) {
+  if (!ctx || !bus) return bus;
+  // Below this the offset is inaudible and the node would be pure overhead.
+  if (Math.abs(sfxPan) < 0.02) return bus;
+  try {
+    const panner = ctx.createStereoPanner();
+    // Never hard-panned, however far off-centre the source is: a sound that vanishes completely
+    // from one ear reads as a bug on headphones, and the arena is only a few hundred units wide.
+    panner.pan.value = sfxPan * 0.75;
+    panner.connect(bus);
+    return panner;
+  } catch {
+    // StereoPannerNode is missing on a few old WebViews. Centred audio is the right fallback.
+    return bus;
+  }
 }
 
 /** @param {{sound?:boolean, music?:boolean}} settings */
@@ -164,7 +268,9 @@ function tone({
     env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(env);
-    env.connect(bus);
+    // The dry path is the one that gets placed in the stereo field; the reverb send below stays
+    // centred on purpose, since a room's own tail comes from everywhere, not from the source.
+    env.connect(panned(bus) ?? bus);
 
     if (reverbAmount > 0 && reverb) {
       const wet = ctx.createGain();
@@ -224,7 +330,7 @@ function noise({ duration = 0.2, gain = 0.3, cutoff = 1200, sweepTo = 0, reverbA
 
     source.connect(filter);
     filter.connect(env);
-    env.connect(sfxBus);
+    env.connect(panned(sfxBus) ?? sfxBus);
 
     // An optional send to the reverb tail, in parallel with the dry signal above — the
     // explosion is heard twice: once close and sharp, once as a decaying wash a beat behind.
@@ -318,6 +424,60 @@ const SHOOT_VARIANTS = {
  * The game's sound vocabulary. Each entry is deliberately short: this is a game where a lot
  * happens per second, and long sounds would turn into mush.
  */
+/**
+ * The voice each family of weapon transform speaks in — see sfx.legendary() below, which plays
+ * the same three-part shape through whichever of these the weapon belongs to.
+ *
+ * `root` sets the pitch the whole event is built around, `fall` is where the strike lands
+ * relative to it (a fifth down reads heroic, a tritone down reads wrong on purpose), and the
+ * noise burst's own length and colour are what separate a metallic clang from a roar.
+ * @type {Record<string, {chargeType:string, strikeType:string, root:number, fall:number,
+ *   grit:number, cutoff:number}>}
+ */
+const WEAPON_FAMILY_SOUND = {
+  /** Guns, barrels, blades. A struck-metal clang. */
+  steel: { chargeType: "sawtooth", strikeType: "square", root: 220, fall: 1.0, grit: 0.3, cutoff: 2600 },
+  /** Lenses and sights. Thin, bright, precise — glass rather than metal. */
+  glass: { chargeType: "triangle", strikeType: "triangle", root: 440, fall: 1.5, grit: 0.16, cutoff: 5200 },
+  /** Reactors and cores. A pure tone winding up, almost no grit at all. */
+  energy: { chargeType: "sine", strikeType: "sine", root: 330, fall: 2.0, grit: 0.14, cutoff: 3400 },
+  /** Crystalline hulls. Rings high and long, like something struck that then refuses to stop. */
+  crystal: { chargeType: "triangle", strikeType: "triangle", root: 523, fall: 2.0, grit: 0.2, cutoff: 6000 },
+  /** Chains, tendrils, anything electric. A sawtooth crack. */
+  arc: { chargeType: "sawtooth", strikeType: "sawtooth", root: 392, fall: 1.33, grit: 0.22, cutoff: 4200 },
+  /** Singularities and time. Low, dark, and it falls to a tritone rather than a fifth. */
+  shadow: { chargeType: "sine", strikeType: "sawtooth", root: 110, fall: 0.71, grit: 0.42, cutoff: 900 },
+  /** Armour and casings. A dull, heavy stone thud with almost no ring to it. */
+  stone: { chargeType: "square", strikeType: "square", root: 147, fall: 0.75, grit: 0.5, cutoff: 700 },
+  /** Fire and blood. The longest, roughest burst of the set. */
+  fire: { chargeType: "sawtooth", strikeType: "sawtooth", root: 175, fall: 0.8, grit: 0.62, cutoff: 1500 },
+  /** Stars and coronas. Blazing and high, the brightest thing in the game. */
+  corona: { chargeType: "triangle", strikeType: "sine", root: 659, fall: 1.5, grit: 0.26, cutoff: 7000 },
+};
+
+/**
+ * Which of the voices above a weapon speaks in, keyed by the `mutation` its own ability already
+ * declares (see data/abilities.js). Reusing that field rather than inventing a second grouping
+ * means a weapon can never sound like one family while visibly being another: the two are the
+ * same fact read twice.
+ * @type {Record<string, string>}
+ */
+export const WEAPON_MUTATION_FAMILY = {
+  cannons: "steel",
+  spikes: "steel",
+  double: "steel",
+  eye: "glass",
+  core: "energy",
+  crystal: "crystal",
+  tendrils: "arc",
+  orbit: "crystal",
+  shadow: "shadow",
+  shell: "stone",
+  wings: "fire",
+  flame: "fire",
+  corona: "corona",
+};
+
 export const sfx = {
   // Shoot, hit, kill and pickup are the four sounds that fire the most per minute by a wide
   // margin — often dozens of times in a few seconds during a busy wave. Kept quiet on
@@ -445,9 +605,45 @@ export const sfx = {
   door: () => tone({ type: "sine", freq: 180, freqTo: 90, duration: 0.35, gain: 0.16 }),
   upgrade: () => {
     // An ascending triad: the reward moment of the whole game.
+    setSfxPan(0);
     tone({ type: "triangle", freq: 523, duration: 0.16, gain: 0.16 });
     setTimeout(() => tone({ type: "triangle", freq: 659, duration: 0.16, gain: 0.16 }), 90);
     setTimeout(() => tone({ type: "triangle", freq: 784, duration: 0.3, gain: 0.18 }), 180);
+  },
+  /**
+   * Taking a weapon transform — the one pick that does not add to the build so much as replace
+   * it. It used to share `upgrade()` above with every +18% damage in the game, which meant the
+   * single loudest decision a run can make sounded exactly like its quietest.
+   *
+   * The shape is the same for all of them so it always reads as the same *kind* of event: a
+   * charge sweeping up out of nothing, a hard strike on the transformation itself, then a long
+   * tail underneath. What changes per family is the timbre and the interval that strike lands
+   * on — so a fire weapon and a shadow weapon are recognisably the same moment happening to two
+   * different machines.
+   * @param {string} family one of WEAPON_FAMILY_SOUND's keys; anything else falls back to steel
+   */
+  legendary: (/** @type {string} */ family) => {
+    setSfxPan(0);
+    const voice = WEAPON_FAMILY_SOUND[family] ?? WEAPON_FAMILY_SOUND.steel;
+    // The charge: a long sweep up to the strike, so the hit itself is arrived at rather than
+    // just played.
+    tone({
+      type: voice.chargeType, freq: voice.root * 0.5, freqTo: voice.root * 1.5,
+      duration: 0.34, attack: 0.18, gain: 0.11,
+    });
+    setTimeout(() => {
+      // The strike: the loudest single sound in the game outside a boss death.
+      tone({
+        type: voice.strikeType, freq: voice.root * 2, freqTo: voice.root * voice.fall,
+        duration: 0.5, gain: 0.26, reverbAmount: 0.5,
+      });
+      noise({ duration: voice.grit, gain: 0.16, cutoff: voice.cutoff, sweepTo: 120, reverbAmount: 0.4 });
+    }, 300);
+    setTimeout(() => {
+      // The tail: a low fifth left ringing under everything, which is what makes it land as a
+      // transformation that has happened rather than a noise that has finished.
+      tone({ type: "sine", freq: voice.root * 0.75, duration: 1.1, gain: 0.15, reverbAmount: 0.6 });
+    }, 420);
   },
   bossPhase: () => {
     tone({ type: "sawtooth", freq: 110, freqTo: 55, duration: 0.7, gain: 0.24 });
@@ -1008,4 +1204,9 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
 export function resetMusic() {
   musicStep = 0;
   musicTimer = 0;
+  // Safety net for duckMusicForFinish(): if a run ended while the boss-finish duck was still
+  // latched closed (the player died to the boss in the same window, say), nothing else would
+  // ever reopen it before the next boss fight. A fresh run starting is the right moment to
+  // guarantee it is open, whatever left it however it was.
+  duckMusicForFinish(false);
 }

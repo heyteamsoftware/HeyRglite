@@ -143,6 +143,13 @@ body {
   max-width: 30ch;
 }
 
+.screen p.death-score {
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  max-width: none;
+}
+
 .btn {
   min-width: 14rem;
   min-height: 3rem;

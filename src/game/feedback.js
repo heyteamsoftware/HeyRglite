@@ -8,7 +8,13 @@
 
 import { Haptics } from "@capacitor/haptics";
 import { on, EVENTS } from "../core/events.js";
-import { sfx, playVoice, BOSS_VOICE_VOLUME } from "../core/audio.js";
+import {
+  sfx,
+  playVoice,
+  BOSS_VOICE_VOLUME,
+  WEAPON_MUTATION_FAMILY,
+  duckMusicForFinish,
+} from "../core/audio.js";
 import {
   burst,
   fragment,
@@ -30,6 +36,20 @@ import {
 } from "../render/effects.js";
 import { shapeSides } from "../render/draw.js";
 import { COLORS, WEAPON_COLORS } from "../data/balance.js";
+import { arena } from "./arena.js";
+import { setSfxPan } from "../core/audio.js";
+
+/**
+ * Where an on-screen x lands in the stereo field, -1 left to 1 right. The arena is a fixed
+ * region of the screen — nothing here ever scrolls a camera — so an entity's own x is already
+ * exactly where it visually sits, and this is just that position rescaled to a pan value.
+ * @param {number} x
+ */
+function panFor(x) {
+  const half = arena.width / 2;
+  if (half <= 0) return 0;
+  return (x - (arena.left + half)) / half;
+}
 
 let haptics = true;
 /**
@@ -119,6 +139,7 @@ export function attachFeedback(run) {
     // ship that may no longer be true.
     const incoming = Math.atan2(enemy.y - fromY, enemy.x - fromX);
     impactSparks(enemy.x, enemy.y, incoming, crit ? "#fff2a8" : "#ffffff", crit ? 8 : 4);
+    setSfxPan(panFor(enemy.x));
     if (crit) {
       sfx.crit();
       // Hitstop on crits only: applied to everything it would just feel like lag.
@@ -141,6 +162,7 @@ export function attachFeedback(run) {
   on(EVENTS.KILL, ({ x, y, color, size, id, finisher, vx, vy, shape, facing, behavior }) => {
     const tint = color ?? COLORS.hostile;
     const radius = size ?? 8;
+    setSfxPan(panFor(x));
     // Debris keeps a fraction of the momentum the body died with, and the silhouette comes
     // apart into its own edges rather than into generic confetti.
     const inheritX = (vx ?? 0) * 0.35;
@@ -171,25 +193,94 @@ export function attachFeedback(run) {
       vibrate([25, 40, 70]);
       return;
     }
-    // Two behaviours get their own death entirely — a turret was never going to fly apart
-    // the way a chaser does, and a shielder's armour giving way should not look like an
-    // ordinary body coming undone. Everything else keeps the usual shape-based shatter.
-    if (behavior === "turret" || behavior === "sentry") {
-      collapseDebris(x, y, tint, radius, shapeSides(shape ?? "square"), facing ?? 0);
+    // Every archetype dies its own way. The four debris functions in effects.js each describe
+    // a different kind of destruction — a body flying apart, a silhouette coming undone along
+    // its own edges, a welded structure crumpling where it stood, armour plating giving way —
+    // so which one a death reaches for says what the thing that just died actually was. The
+    // branches below are ordered most-specific first; anything unmatched falls through to the
+    // ordinary shatter at the bottom, which is still the right death for most of the roster.
+    const sides = shapeSides(shape ?? "square");
+
+    // Capital ships: a hull this size does not burst, it breaks. Plating gives way first, then
+    // the frame behind it crumples, with smoke left hanging over the wreck. Two shatterPlates
+    // offset against each other read as a hull failing in more than one place at once.
+    if (behavior === "mothership") {
+      shatterPlates(x, y, tint, radius, inheritX, inheritY);
+      shatterPlates(x - radius * 0.4, y + radius * 0.3, tint, radius * 0.8, inheritX, inheritY);
+      collapseDebris(x, y, tint, radius * 1.2, Math.max(sides, 8), facing ?? 0);
+      lingeringSmoke(x, y, 6, radius * 0.8);
+      shockwave(x, y, radius * 2.2, tint);
+      addGridImpulse(x, y, 46, 260, 0.85);
+      sfx.killFor(id, pitch);
+      sfx.bigExplosion();
+      addShake(4);
+      return;
+    }
+
+    // The serpent comes apart segment by segment along its own body axis rather than all at
+    // once from a single point — four shatters walked backwards down its facing, so the
+    // dismemberment reads along the length of the thing that was just there.
+    if (behavior === "snake") {
+      const back = (facing ?? 0) + Math.PI;
+      for (let seg = 0; seg < 4; seg++) {
+        const step = radius * 1.5 * seg;
+        const sx = x + Math.cos(back) * step;
+        const sy = y + Math.sin(back) * step;
+        shatterEdges(sx, sy, tint, radius * (1 - seg * 0.15), 6, back, inheritX, inheritY);
+      }
+      fragment(x, y, tint, radius * 1.3, inheritX, inheritY);
+      addGridImpulse(x, y, 34, 200, 0.75);
+      sfx.killFor(id, pitch);
+      addShake(2.2);
+      return;
+    }
+
+    // Welded in place their whole life — a turret, a sentry, a guardian holding its post, a
+    // summoner rooted to its own spawn point. None of them was ever going to fly apart the way
+    // a chaser does: they crumple where they stood.
+    if (behavior === "turret" || behavior === "sentry" || behavior === "guard" || behavior === "summon") {
+      collapseDebris(x, y, tint, radius, sides, facing ?? 0);
       addGridImpulse(x, y, 30, 120, 0.5);
       sfx.killFor(id, pitch);
       addShake(1.5);
       return;
     }
-    if (behavior === "shield") {
+
+    // Armoured: a shielder's plating, and the elite core that spends the whole fight behind its
+    // escorts. Both should read as armour giving way, not as a body coming undone.
+    if (behavior === "shield" || behavior === "escortedCore") {
       shatterPlates(x, y, tint, radius, inheritX, inheritY);
       addGridImpulse(x, y, 22, 150, 0.6);
       sfx.killFor(id, pitch);
       addShake(1.4);
       return;
     }
+
+    // The chain snaps: a magnet-shaped hauler dies with its own tether whipping loose, so the
+    // debris leaves along one axis at speed rather than spreading evenly.
+    if (behavior === "chainer") {
+      shatterPlates(x, y, tint, radius, inheritX, inheritY);
+      shatterEdges(x, y, tint, radius * 1.2, 4, facing ?? 0, inheritX * 2.5, inheritY * 2.5);
+      addGridImpulse(x, y, 26, 170, 0.65);
+      sfx.killFor(id, pitch);
+      addShake(1.6);
+      return;
+    }
+
+    // The small fry — swarmlings, invaders, hivelings, wasps, fragment shards. A full shatter
+    // on something this size is both invisible and expensive, and dozens die at once: they get
+    // a single quick puff instead, which reads as swatted rather than destroyed and keeps the
+    // particle budget for the deaths that matter.
+    if (radius <= 6 || behavior === "swarmRing" || behavior === "invade") {
+      fragment(x, y, tint, radius, inheritX, inheritY);
+      addGridImpulse(x, y, 12, 90, 0.4);
+      sfx.killFor(id, pitch);
+      addShake(0.6);
+      return;
+    }
+
     fragment(x, y, tint, radius, inheritX, inheritY);
-    shatterEdges(x, y, tint, radius, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
+    shatterEdges(x, y, tint, radius, sides, facing ?? 0, inheritX, inheritY);
     addGridImpulse(x, y, 22, 150, 0.6);
     sfx.killFor(id, pitch);
     addShake(1.2);
@@ -223,11 +314,13 @@ export function attachFeedback(run) {
 
   on(EVENTS.HEAL, ({ amount }) => {
     if (amount <= 0) return;
+    setSfxPan(panFor(run.player.x));
     sfx.heal();
     burst(run.player.x, run.player.y, 8, "#5dffa0", { speed: 70, size: 2, life: 0.5 });
   });
 
   on(EVENTS.PICKUP, ({ kind, x, y }) => {
+    setSfxPan(panFor(x));
     if (kind === "gold") {
       sfx.coin();
       burst(x, y, 4, "#ffd35c", { speed: 60, size: 1.6, life: 0.25 });
@@ -248,14 +341,18 @@ export function attachFeedback(run) {
     // loss, the opposite of the bright collection burst.
     const color = kind === "gold" ? "#8a7638" : kind === "heal" ? "#2f6b4f" : "#7a3040";
     burst(x, y, 6, color, { speed: 50, size: 2, life: 0.35 });
+    setSfxPan(panFor(x));
     sfx.poof();
   });
 
   on(EVENTS.CLEAR_ROOM, () => {
+    // Centred: the door is the whole room's own event, not a sound coming from one point in it.
+    setSfxPan(0);
     sfx.door();
   });
 
   on(EVENTS.ROOM_TRANSITION, () => {
+    setSfxPan(0);
     sfx.warp();
     vibrate([20, 40, 30, 40, 80]);
   });
@@ -520,6 +617,21 @@ export function attachFeedback(run) {
     sfx.heartbeat();
   });
 
+  // The music ducks behind a lowpass for the boss's last sliver of health — the same 10%
+  // threshold Halcyona's own departure check uses in girlfriend.js, so both read as marking the
+  // same moment: this fight is basically already won. Latched rather than re-checked every
+  // frame the ratio is low, so the ramp in duckMusicForFinish() only ever fires once per boss,
+  // and reopens the instant there is no boss to be closing for (room cleared, or a fresh boss
+  // room with full health starting a new fight).
+  let musicDuckedForBoss = false;
+  on(EVENTS.TICK, ({ run: r }) => {
+    const boss = r.room?.boss;
+    const closing = Boolean(boss) && !boss.dead && boss.health / boss.maxHealth <= 0.1;
+    if (closing === musicDuckedForBoss) return;
+    musicDuckedForBoss = closing;
+    duckMusicForFinish(closing);
+  });
+
   // The bounty hunter's own voice lines are played from main.js now, ducked under the music
   // the same way the room announcer's own lines are — a quiet clip playing under this
   // encounter's loud track was otherwise inaudible. Only the non-voice feedback stays here.
@@ -579,8 +691,17 @@ export function bossPhaseFeedback() {
   vibrate([30, 40, 90]);
 }
 
-/** The reward moment when an ability is taken. */
-export function upgradeFeedback() {
-  sfx.upgrade();
-  vibrate([20, 30, 60]);
+/**
+ * The reward moment when an ability is taken.
+ * @param {string|null} [mutation] the picked ability's own `mutation` field — passed only for a
+ *   legendary weapon transform, which gets its own family-voiced sound (see sfx.legendary() and
+ *   WEAPON_MUTATION_FAMILY in core/audio.js) instead of the ordinary upgrade chime every other
+ *   pick uses. Every other pick — common through epic — still shares the one chime: the whole
+ *   point is that only the run-defining choice sounds different from the rest.
+ */
+export function upgradeFeedback(mutation = null) {
+  const family = mutation ? WEAPON_MUTATION_FAMILY[mutation] : null;
+  if (family) sfx.legendary(family);
+  else sfx.upgrade();
+  vibrate(family ? [30, 40, 30, 40, 110] : [20, 30, 60]);
 }

@@ -299,6 +299,13 @@ export function createRun(
     /** Which room(s) this floor's own guaranteed snake(s) were assigned to — see
      * generateFloorPlan()'s own snakeRoomIndices. One entry on floors 1-3, two on 4-5. */
     snakeRoomIndices: /** @type {number[]} */ ([]),
+    /** Which room this floor's guaranteed rare-ally encounter is pinned to — see
+     * generateFloorPlan()'s own allyRoomIndex. -1 if the floor has nowhere to put one. */
+    allyRoomIndex: -1,
+    /** True once Halcyona, the medic ship or the cruiser has actually been met this floor —
+     * whether from the ordinary asteroid roll or from the guaranteed room above — so the
+     * guarantee never fires a redundant second one. Reset on every floor change. */
+    allyMetThisFloor: false,
     /** What to resume once a bounty hunter encounter resolves — either the plain walkout
      * transition (null) or the room's own orb-jump reward, banked here with its already-rolled
      * options rather than re-rolled after the fight. See bountyhunter.js. */
@@ -649,6 +656,8 @@ export function createRun(
   run.rewardPlan = openingPlan.rewards;
   run.cometRoomIndex = openingPlan.cometRoomIndex;
   run.snakeRoomIndices = openingPlan.snakeRoomIndices;
+  run.allyRoomIndex = openingPlan.allyRoomIndex;
+  run.allyMetThisFloor = false;
   run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(rng, run.floorIndex);
   run.chainerFloorSpawns = 0;
   // Jumping straight to the boss for testing: every other room in the plan is simply
@@ -933,6 +942,24 @@ function enterRoom(run) {
   // — arming it at floor-generation time would have it fire while the player is still
   // watching the loading/transition rather than mid-fight, which is the whole point.
   if (run.roomIndex === run.cometRoomIndex) scheduleComet(run.comet);
+
+  // The guaranteed rare-ally encounter: only actually fires if the ordinary low-probability
+  // asteroid roll hasn't already produced Halcyona, the medic ship or the cruiser somewhere
+  // earlier this floor (see collect() in pickups.js, which sets allyMetThisFloor the instant
+  // any of the three is actually picked up). Dropped mid-arena a beat into the fight rather
+  // than right at the door, the same "arm it once the room is real" reasoning the comet above
+  // uses — and only in a room that actually fights (type is always combat/elite here, since
+  // allyRoomIndex is only ever drawn from those, but boss and the forced-combat drag room
+  // never carry it, so this is belt-and-braces rather than load-bearing).
+  if (
+    run.roomIndex === run.allyRoomIndex &&
+    !run.allyMetThisFloor &&
+    (type === "combat" || type === "elite")
+  ) {
+    const kind = run.rng.pick(["cruiserCall", "medicCall", "girlfriendCall"]);
+    const center = arenaCenter();
+    dropPickup(kind, center.x, center.y, 0, run.rng.next);
+  }
 
   // The ship always glides to the arena's centre before a jump launches (see
   // captureNextSpawn()), so it always arrives here too — simpler and safer than trying to
@@ -2126,6 +2153,8 @@ function advance(run) {
     run.rewardPlan = nextPlan.rewards;
     run.cometRoomIndex = nextPlan.cometRoomIndex;
     run.snakeRoomIndices = nextPlan.snakeRoomIndices;
+    run.allyRoomIndex = nextPlan.allyRoomIndex;
+    run.allyMetThisFloor = false;
     run.bountyTriggerRoomIndex = pickBountyTriggerRoomIndex(run.rng, run.floorIndex);
     run.chainerFloorSpawns = 0;
     run.comet = createCometState();

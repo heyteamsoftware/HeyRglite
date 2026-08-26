@@ -191,6 +191,28 @@ export function setEffectSettings(next) {
 }
 
 /**
+ * How much of its normal brightness the player's own effect layer is currently allowed. 1 is
+ * untouched; a busy screen pushes it down (see setEffectClarity() below).
+ */
+let particleClarity = 1;
+
+/**
+ * Damps the whole particle layer when the arena gets dangerous.
+ *
+ * Every particle in this system belongs to the player's side of the fight — debris, muzzle
+ * flashes, explosions, the trails a late build throws off by the dozen. Enemy bullets are not
+ * particles at all; they are drawn by the scene. So turning this layer down is not a general
+ * "less effects" quality setting, it is specifically the game getting out of its own way: the
+ * moment there is genuinely a lot to dodge, the spectacle recedes and the threat stays at full
+ * strength. Ramped rather than snapped by the caller, so it reads as the screen calming down
+ * rather than as effects popping off.
+ * @param {number} value 0..1, where 1 is the normal look
+ */
+export function setEffectClarity(value) {
+  particleClarity = clamp(value, 0, 1);
+}
+
+/**
  * @param {number} x @param {number} y @param {number} count
  * @param {string} color
  * @param {{speed?:number, spread?:number, angle?:number, size?:number, life?:number,
@@ -538,8 +560,11 @@ export function drawEffects(ctx) {
     for (let i = 0; i < particles.count; i++) {
       const p = items[i];
       if (p.additive !== additivePass) continue;
+      // `fade` drives geometry as well as opacity below (line widths, radii), so clarity is
+      // folded into the alpha only — dimming the layer must not also shrink it, or a busy
+      // screen would read as the particles being wrong rather than as deliberately quiet.
       const fade = clamp(p.life / p.maxLife, 0, 1);
-      ctx.globalAlpha = fade;
+      ctx.globalAlpha = fade * particleClarity;
 
       if (p.kind === "ring") {
         // Rings expand as they fade, reading as a pressure wave.
@@ -568,7 +593,7 @@ export function drawEffects(ctx) {
       } else if (p.kind === "smoke") {
         // Grows as it dissipates, and never fully opaque.
         ctx.fillStyle = p.color;
-        ctx.globalAlpha = fade * 0.5;
+        ctx.globalAlpha = fade * 0.5 * particleClarity;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * (1.9 - fade), 0, TAU);
         ctx.fill();

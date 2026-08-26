@@ -94,7 +94,21 @@ export function defaultSave() {
      * first launch so nobody's very first room is the real game with no explanation. */
     tutorialDone: false,
     settings: { sound: true, music: true, vibration: true, screenshake: true },
-    stats: { runs: 0, wins: 0, bestFloor: 0, bestWave: 0 },
+    stats: {
+      runs: 0,
+      wins: 0,
+      bestFloor: 0,
+      bestWave: 0,
+      // Three separate high scores, one per mode family — see runScore() in main.js for how
+      // each is computed. Kept apart rather than one shared number because the three modes
+      // are not comparable runs: Infinity's own pacing and Modo Oleadas' endless wave count
+      // would either dwarf or never touch a plain Arcade score on a single number line. Arcade
+      // Hard folds into bestScoreArcade rather than getting a fourth bucket — it is still
+      // fundamentally the same mode, just a harder pacing of it.
+      bestScoreArcade: 0,
+      bestScoreInfinity: 0,
+      bestScoreWaves: 0,
+    },
     /** False until a plain Arcade run has actually ended once (death or victory) — Modo
      * Infinity's menu button stays hidden until then, so a brand-new player's very first run
      * is always a normal one. */

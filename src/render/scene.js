@@ -531,6 +531,86 @@ export function drawRoomAnnouncement(ctx, label, elapsed) {
   ctx.restore();
 }
 
+/** Seconds a floor announcement spends arriving, holding, and receding again. Deliberately
+ *  slower than the room banner's own 2.2s: a floor is a chapter, not a room. */
+const FLOOR_CARD_IN = 1.1;
+const FLOOR_CARD_HOLD = 1.5;
+const FLOOR_CARD_OUT = 0.8;
+const FLOOR_CARD_TOTAL = FLOOR_CARD_IN + FLOOR_CARD_HOLD + FLOOR_CARD_OUT;
+
+/**
+ * The floor's own name, arriving out of the dark at the end of a floor jump.
+ *
+ * Deliberately nothing like drawRoomAnnouncement(): that one rushes in on a hyperspace streak
+ * and is gone in two seconds, because a room is a thing you pass through. A floor is a thing
+ * you arrive at. So this one comes from very far away and very faint, resolving as it grows —
+ * the name of the place readable long before it finishes settling — with a rule drawing itself
+ * out from the centre underneath and the floor's own number sitting above it. The jump already
+ * takes longer for a floor change; this is what that extra time is actually for.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} name the floor's own name, e.g. "MUTACION"
+ * @param {number} index 1-based floor number
+ * @param {string} tint the floor's own wall colour, so each one arrives in its own light
+ * @param {number} elapsed seconds since the announcement started
+ */
+export function drawFloorAnnouncement(ctx, name, index, tint, elapsed) {
+  if (!name || elapsed < 0 || elapsed > FLOOR_CARD_TOTAL) return;
+
+  // Three legs: the approach out of the void, the hold, and the recede back into it.
+  let travel, alpha;
+  if (elapsed < FLOOR_CARD_IN) {
+    const t = elapsed / FLOOR_CARD_IN;
+    // Cubic ease-out: most of the distance is covered early, so the name spends the back half
+    // of its approach almost still — arriving rather than flying past.
+    travel = 1 - Math.pow(1 - t, 3);
+    alpha = Math.min(1, t * 1.8);
+  } else if (elapsed > FLOOR_CARD_TOTAL - FLOOR_CARD_OUT) {
+    const t = (elapsed - (FLOOR_CARD_TOTAL - FLOOR_CARD_OUT)) / FLOOR_CARD_OUT;
+    travel = 1 + t * 0.35;
+    alpha = 1 - t;
+  } else {
+    travel = 1;
+    alpha = 1;
+  }
+
+  const cx = viewport.width / 2;
+  const cy = viewport.height * 0.42;
+  // From a tenth of its final size to full: the whole approach is the scale, not a slide.
+  const scale = 0.1 + travel * 0.9;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = "center";
+
+  // The floor number, small and above — the chapter mark, in the floor's own colour.
+  ctx.font = fontString("700", 13 * Math.max(0.6, scale));
+  ctx.fillStyle = tint;
+  ctx.globalAlpha = alpha * 0.75;
+  ctx.fillText(`PISO ${index}`, cx, cy - 34 * scale);
+
+  // The name itself, lit by the floor's own tint rather than the same white every room gets.
+  ctx.globalAlpha = alpha;
+  const size = 46 * scale;
+  ctx.font = fontString("700", size);
+  withGlow(ctx, tint, 24 * travel, () => {
+    ctx.fillStyle = "#f2f7ff";
+    ctx.fillText(name, cx, cy);
+  });
+
+  // A rule drawing itself out from the centre under the name, finishing exactly as the name
+  // settles — the underline arriving with it rather than being there waiting for it.
+  const ruleWidth = 150 * travel;
+  ctx.globalAlpha = alpha * 0.6;
+  ctx.strokeStyle = tint;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - ruleWidth, cy + 18 * scale);
+  ctx.lineTo(cx + ruleWidth, cy + 18 * scale);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 /** Seconds the character card spends sliding in, holding, then sliding back out. */
 const CHAR_CARD_IN = 0.35;
 const CHAR_CARD_HOLD = 2.3;
@@ -599,6 +679,24 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
     ctx.stroke();
   }
 
+  // How hard the speaker is talking this instant. The portraits are photographs, not sprite
+  // sheets, so there are no mouth frames to cut between — what sells "this person is speaking"
+  // instead is that the bust moves the way a talking head does. Three sines at rates that never
+  // line up give a jittery, syllable-like envelope rather than a clean pulse, which is the
+  // whole difference between speech and a heartbeat. It runs only through the card's hold
+  // window: the slide in and the slide out are the transmission opening and closing, not
+  // someone talking through them.
+  const speaking = elapsed > CHAR_CARD_IN && elapsed < CHAR_CARD_TOTAL - CHAR_CARD_OUT;
+  let voice = 0;
+  if (speaking) {
+    const s = elapsed - CHAR_CARD_IN;
+    const wave =
+      Math.sin(s * 21.3) * 0.5 + Math.sin(s * 13.7 + 1.4) * 0.32 + Math.sin(s * 31.1 + 0.6) * 0.18;
+    // Rectified and floored: a speaker is silent between syllables, not smoothly oscillating
+    // around a midpoint, so the negative half of the wave becomes a pause instead of a dip.
+    voice = Math.max(0, wave);
+  }
+
   // The portrait: a square, framed photo standing taller than the card itself — deliberately
   // overflowing the panel's own top/bottom edge rather than sitting inset inside it, so it
   // reads as something laid over the dialogue box, not an icon boxed into it.
@@ -606,18 +704,42 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   const portraitCx = x + 12 + portraitSize / 2;
   const portraitCy = y + CHAR_CARD_HEIGHT / 2;
   ctx.save();
-  ctx.translate(portraitCx, portraitCy);
-  withGlow(ctx, "rgba(93, 255, 190, 0.5)", 10, () => drawPortraitSquare(ctx, portrait, portraitSize));
+  // Squash and stretch on the jaw axis, plus a small lift — a bust leaning into its own words.
+  // Kept deliberately small: this has to read from the corner of the eye during a fight, and
+  // anything larger turns a portrait into a bouncing icon.
+  ctx.translate(portraitCx, portraitCy + voice * 1.6);
+  ctx.scale(1 - voice * 0.018, 1 + voice * 0.045);
+  withGlow(ctx, `rgba(93, 255, 190, ${(0.5 + voice * 0.35).toFixed(2)})`, 10 + voice * 8, () =>
+    drawPortraitSquare(ctx, portrait, portraitSize),
+  );
   ctx.restore();
 
-  // The line itself, wrapped to the space left of the portrait.
+  // A live level meter standing between the portrait and the line, driven by the same envelope.
+  // Four bars at staggered phases, growing from a shared centre line: the unmistakable visual
+  // grammar for "there is a voice coming through this channel right now", and the thing that
+  // makes the card read as a transmission rather than a caption that happens to have a face on
+  // it. Sitting here rather than under the text keeps it clear of a line that wraps to two rows.
+  const meterX = portraitCx + portraitSize / 2 + 12;
+  const meterMid = y + CHAR_CARD_HEIGHT / 2;
+  ctx.fillStyle = "#5dffbe";
+  for (let bar = 0; bar < 4; bar++) {
+    const level = speaking
+      ? Math.max(0.12, voice * (0.55 + 0.45 * Math.sin(elapsed * 24 + bar * 1.9)))
+      : 0.12;
+    const barHeight = 4 + level * 20;
+    ctx.globalAlpha = eased * (0.3 + level * 0.7);
+    ctx.fillRect(meterX + bar * 5, meterMid - barHeight / 2, 3, barHeight);
+  }
+  ctx.globalAlpha = eased;
+
+  // The line itself, wrapped to whatever the portrait and the meter leave.
+  const textX = meterX + 4 * 5 + 12;
   ctx.fillStyle = "#dffff2";
   ctx.font = fontString("700", 15);
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const textX = portraitCx + portraitSize / 2 + 18;
   const maxWidth = x + cardWidth - 14 - textX;
-  wrapText(ctx, message, textX, y + CHAR_CARD_HEIGHT / 2, maxWidth, 17);
+  wrapText(ctx, message, textX, meterMid, maxWidth, 17);
 
   ctx.restore();
 }

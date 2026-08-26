@@ -1513,6 +1513,197 @@ const LEGENDARY_2 = [
 ];
 
 /* ------------------------------------------------------------------ *
+ * 11b. Overcharge (30) — the second level for a weapon transform already owned.
+ *
+ * A legendary is maxStacks:1 and, once owned, hasWeaponTransform() removes every other
+ * legendary from the pool outright (see rollChoices() in game/abilities.js) — so meeting the
+ * same weapon card a second time used to mean nothing at all, and meeting a *different* one
+ * meant nothing could ever be done with it either. These give the repeat encounter a real
+ * prize: one Mk. II per weapon, gated by `requires` on its own base id so it only ever enters
+ * the pool once that weapon is actually equipped, deliberately kept off the "legendary"
+ * category so hasWeaponTransform()'s own exclusion never touches it.
+ *
+ * Each one pushes further into what its base already traded for — the same stats the original
+ * touched, not a new mechanic bolted on — plus a flat damage bump, since a weapon this deep
+ * into its own build has earned the raw number too. `rarity: "legendary"` on purpose: this is
+ * still the loudest card the reward screen can deal, just a different way of being one.
+ * ------------------------------------------------------------------ */
+
+const OVERCHARGE = [
+  ability({
+    id: "wpn_shotgun_mk2", name: "Escopeta Mk. II", desc: "Diez perdigones, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_shotgun"], mutation: "cannons",
+    apply: (s) => { s.projectiles += 2; s.damage *= 1.25; s.fireRate *= 1.1; },
+  }),
+  ability({
+    id: "wpn_sniper_mk2", name: "Francotirador Mk. II", desc: "+60% de dmg, +2 de perforacion",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_sniper"], mutation: "eye",
+    apply: (s) => { s.damage *= 1.6; s.pierce += 2; s.critChance += 0.08; },
+  }),
+  ability({
+    id: "wpn_minigun_mk2", name: "Metralleta Mk. II", desc: "+50% de cadencia, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_minigun"], mutation: "cannons",
+    apply: (s) => { s.fireRate *= 1.5; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_laser_mk2", name: "Laser Continuo Mk. II", desc: "+80% de dmg, proyectil mas ancho",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_laser"], mutation: "core",
+    apply: (s) => { s.damage *= 1.8; s.projectileSize += 1.2; },
+  }),
+  ability({
+    id: "wpn_railgun_mk2", name: "Riel Mk. II", desc: "+40% de dmg, +30% de velocidad de carga",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_railgun"], mutation: "crystal",
+    apply: (s) => { s.damage *= 1.4; s.fireRate *= 1.3; },
+  }),
+  ability({
+    id: "wpn_swarm_mk2", name: "Enjambre Mk. II", desc: "+4 proyectiles, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_swarm"], mutation: "tendrils",
+    apply: (s) => { s.projectiles += 4; s.damage *= 1.25; s.homing = Math.max(s.homing, 0.9); },
+  }),
+  ability({
+    id: "wpn_boomerang_mk2", name: "Hoja Retornante Mk. II", desc: "+3 de perforacion, +30% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_boomerang"], mutation: "orbit",
+    apply: (s) => { s.pierce += 3; s.damage *= 1.3; s.fireRate *= 1.15; },
+  }),
+  ability({
+    id: "wpn_singularity_mk2", name: "Singularidad Mk. II", desc: "Pozos mas grandes, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_singularity"], mutation: "shadow",
+    apply: (s) => {
+      s.explosionRadius = Math.max(s.explosionRadius, 78);
+      s.explosionDamage += 10; s.damage *= 1.25;
+    },
+  }),
+  ability({
+    id: "wpn_whip_mk2", name: "Latigo Giratorio Mk. II", desc: "+40% de dmg, mas alcance de barrido",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_whip"], mutation: "spikes",
+    apply: (s) => { s.damage *= 1.4; s.range *= 1.2; },
+  }),
+  ability({
+    id: "wpn_chain_mk2", name: "Cadena Electrica Mk. II", desc: "+3 saltos, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_chain"], mutation: "tendrils",
+    apply: (s) => { s.chainCount += 3; s.chainDamage = Math.max(s.chainDamage, 0.75); s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_mine_mk2", name: "Mina Sismica Mk. II", desc: "Radio y dmg de explosion mayores",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_mine"], mutation: "shell",
+    apply: (s) => {
+      s.explosionRadius = Math.max(s.explosionRadius, 105);
+      s.explosionDamage += 35; s.fireRate *= 1.25;
+    },
+  }),
+  ability({
+    id: "wpn_ricochet_mk2", name: "Perdigones Rebotantes Mk. II", desc: "+2 proyectiles, +6 rebotes",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_ricochet"], mutation: "cannons",
+    apply: (s) => { s.projectiles += 2; s.bounce += 6; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_focus_mk2", name: "Lente de Precision Mk. II", desc: "+20% critico, +0,6 al multiplicador",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_focus"], mutation: "eye",
+    apply: (s) => { s.critChance += 0.2; s.critMultiplier += 0.6; s.damage *= 1.2; },
+  }),
+  ability({
+    id: "wpn_barrage_mk2", name: "Bateria de Artilleria Mk. II", desc: "+3 de salva, +2 de eco",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_barrage"], mutation: "cannons",
+    apply: (s) => { s.burst += 3; s.echo += 2; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_vampire_mk2", name: "Colmillo Sanguijuela Mk. II", desc: "+20% de robo de vida, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_vampire"], mutation: "wings",
+    apply: (s) => { s.lifesteal += 0.2; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_drones_mk2", name: "Enjambre de Drones Mk. II", desc: "+3 drones, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_drones"], mutation: "orbit",
+    apply: (s) => { s.drones += 3; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_tracer_mk2", name: "Rayo Trazador Mk. II", desc: "+50% de cadencia, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_tracer"], mutation: "eye",
+    apply: (s) => { s.fireRate *= 1.5; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_thorns_mk2", name: "Corona de Espinas Mk. II", desc: "+2 descargas, +25% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_thorns"], mutation: "spikes",
+    apply: (s) => { s.nova += 2; s.damage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_detonator_mk2", name: "Detonador en Cadena Mk. II", desc: "+2 saltos, mas radio de explosion",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_detonator"], mutation: "core",
+    apply: (s) => {
+      s.chainCount += 2; s.explosionRadius = Math.max(s.explosionRadius, 58);
+      s.explosionDamage += 12; s.damage *= 1.2;
+    },
+  }),
+  ability({
+    id: "wpn_fusion_mk2", name: "Cannon de Fusion Mk. II", desc: "+40% de dmg, +40% de velocidad de carga",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_fusion"], mutation: "core",
+    apply: (s) => { s.damage *= 1.4; s.fireRate *= 1.4; },
+  }),
+  ability({
+    id: "wpn_rocketeer_mk2", name: "Artillero Mk. II", desc: "+2 cohetes, mas dmg y radio",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_rocketeer"], mutation: "cannons",
+    apply: (s) => {
+      s.rockets = Math.max(s.rockets, 6); s.rocketDamage += 20;
+      s.rocketRadius = Math.max(s.rocketRadius, 88); s.rocketRate *= 1.3;
+    },
+  }),
+  ability({
+    id: "wpn_prism_mk2", name: "Prisma Mk. II", desc: "Haz mas ancho, +40% de dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_prism"], mutation: "core",
+    apply: (s) => { s.beamDamage += 40; s.beamWidth = Math.max(s.beamWidth, 12); s.beamRate *= 1.2; },
+  }),
+  ability({
+    id: "wpn_starlord_mk2", name: "Mr Estelar Mk. II", desc: "Se enciende antes, arde mas fuerte",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_starlord"], mutation: "corona",
+    apply: (s) => { s.starKills = Math.max(2, s.starKills - 2); s.starDamage += 45; s.starTime += 1.5; },
+  }),
+  ability({
+    id: "wpn_bulwark_mk2", name: "Fortaleza Mk. II", desc: "+20% de reflejo, +25% de dmg reflejado",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_bulwark"], mutation: "shell",
+    apply: (s) => { s.reflectChance += 0.2; s.reflectDamage += 1; s.armor += 0.08; },
+  }),
+  ability({
+    id: "wpn_admiral_mk2", name: "Almirante Mk. II", desc: "+2 naves de escuadra, +25% de su dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_admiral"], mutation: "double",
+    apply: (s) => { s.companions = Math.max(s.companions, 6); s.companionDamage *= 1.25; },
+  }),
+  ability({
+    id: "wpn_minefield_mk2", name: "Sembrador Mk. II", desc: "+3 minas activas, +30% de su dmg",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_minefield"], mutation: "shell",
+    apply: (s) => { s.mines = Math.max(s.mines, 9); s.mineDamage *= 1.3; },
+  }),
+  ability({
+    id: "wpn_doomsday_mk2", name: "Juicio Final Mk. II", desc: "+3 cargas, dispara mas bajo el umbral",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_doomsday"], mutation: "flame",
+    apply: (s) => {
+      s.bombardCharges += 3; s.bombardThreshold = Math.min(0.95, s.bombardThreshold + 0.1);
+      s.bombardShells += 4;
+    },
+  }),
+  ability({
+    id: "wpn_overlord_mk2", name: "Sobrecarga Total Mk. II", desc: "Acumula y estalla mas fuerte",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_overlord"], mutation: "core",
+    apply: (s) => { s.overload += 0.35; s.overloadCap += 80; },
+  }),
+  ability({
+    id: "wpn_chronos_mk2", name: "Cronos Mk. II", desc: "Mas alcance y fuerza de ralentizacion",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_chronos"], mutation: "shadow",
+    apply: (s) => {
+      s.timeWarpRadius += 70; s.timeWarpStrength = Math.min(0.85, s.timeWarpStrength + 0.15);
+      s.chill = Math.min(0.9, s.chill + 0.15);
+    },
+  }),
+  ability({
+    id: "wpn_arsenal_mk2", name: "Arsenal Completo Mk. II", desc: "Cohetes, minas y haz aun mas fuertes",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_arsenal"], mutation: "cannons",
+    apply: (s) => {
+      s.rocketDamage += 18; s.mineDamage += 30; s.beamDamage += 25;
+      s.rocketRate *= 1.2; s.beamRate *= 1.2;
+    },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
  * 12. Chaotic (13) — the "rainbow" pool. Wild, unpredictable, single-level. Every one of
  * these is checked by its own stat flag from specific engine call sites (run.js's
  * updateChaoticAbilities()/KILL listener, combat.js's updateAutoFire()/updateConstellation())
@@ -1627,6 +1818,7 @@ export const ABILITIES = [
   ...DEFENSIVE_2,
   ...UTILITY_2,
   ...LEGENDARY_2,
+  ...OVERCHARGE,
   ...CHAOTIC,
 ];
 

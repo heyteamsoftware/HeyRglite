@@ -464,6 +464,10 @@ function resetEnemy(e) {
   e.bountyChainUsed = false;
   e.bountyShieldTimer = 3;
   e.bountyMissileTimer = 6;
+  // How much faster than base its missiles reload, set per meeting by spawnBountyHunterShip()
+  // in bountyhunter.js — 1 until then, so nothing here divides by zero for any other enemy
+  // that happens to share this reset function.
+  e.bountyMissileRate = 1;
   e.knockX = 0;
   e.knockY = 0;
   e.knockSpin = 0;
@@ -900,7 +904,8 @@ const BEHAVIORS = {
     e.bountyMissileTimer -= dt;
     if (e.bountyMissileTimer <= 0) {
       launchMissileFrom(e.x, e.y, target.x, target.y);
-      e.bountyMissileTimer = 6 + 4 * Math.abs(Math.sin(e.stateTime * 0.31 + e.phase * 2.1));
+      e.bountyMissileTimer =
+        (6 + 4 * Math.abs(Math.sin(e.stateTime * 0.31 + e.phase * 2.1))) / e.bountyMissileRate;
     }
 
     // Once the shield is up it is genuinely just running — no manoeuvre, no sniper phase, no

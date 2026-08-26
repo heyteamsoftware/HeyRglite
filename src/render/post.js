@@ -64,8 +64,14 @@ function scratch(which, w, h) {
  * draws through is reset for the duration and put back on the way out.
  * @param {number} flash 0..1 white blow-out
  * @param {number} aberration 0..1 colour-fringe split
+ * @param {number} [clarity] 0..1, how much bloom the frame is allowed right now. Bloom is what
+ *   makes the game beautiful and it is also what makes a crowded arena hard to read: every
+ *   bright thing bleeds light over everything near it, including over the bullets the player
+ *   needs to see. Dropping it while the screen is genuinely dangerous trades some of the look
+ *   back for legibility, exactly when that is the better trade. See setEffectClarity() in
+ *   effects.js, which damps the particle layer off the same number.
  */
-export function applyPost(flash, aberration) {
+export function applyPost(flash, aberration, clarity = 1) {
   const canvas = viewport.canvas;
   const ctx = viewport.ctx;
   const w = canvas.width;
@@ -75,7 +81,7 @@ export function applyPost(flash, aberration) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  if (enabled.bloom) drawBloom(ctx, canvas, w, h);
+  if (enabled.bloom) drawBloom(ctx, canvas, w, h, clarity);
   if (aberration > 0.01) drawAberration(ctx, canvas, w, h, aberration);
 
   if (flash > 0.01) {
@@ -91,8 +97,9 @@ export function applyPost(flash, aberration) {
   ctx.imageSmoothingEnabled = false;
 }
 
-/** @param {CanvasRenderingContext2D} ctx @param {HTMLCanvasElement} canvas */
-function drawBloom(ctx, canvas, w, h) {
+/** @param {CanvasRenderingContext2D} ctx @param {HTMLCanvasElement} canvas
+ *  @param {number} clarity 0..1 scale on how much of the blurred frame is added back */
+function drawBloom(ctx, canvas, w, h, clarity = 1) {
   const bw = Math.max(2, Math.round(w / BLOOM_DIVISOR));
   const bh = Math.max(2, Math.round(h / BLOOM_DIVISOR));
 
@@ -120,11 +127,12 @@ function drawBloom(ctx, canvas, w, h) {
 
   // Back up, added to the frame. Two passes at slightly different scales give a tighter core
   // glow sitting inside a wider halo, which is what a real bloom looks like.
+  const strength = BLOOM_STRENGTH * clarity;
   ctx.globalCompositeOperation = "lighter";
   ctx.imageSmoothingEnabled = true;
-  ctx.globalAlpha = BLOOM_STRENGTH;
+  ctx.globalAlpha = strength;
   ctx.drawImage(b.canvas, 0, 0, w, h);
-  ctx.globalAlpha = BLOOM_STRENGTH * 0.5;
+  ctx.globalAlpha = strength * 0.5;
   const spread = Math.round(w * 0.012);
   ctx.drawImage(b.canvas, -spread, -spread, w + spread * 2, h + spread * 2);
   ctx.globalAlpha = 1;

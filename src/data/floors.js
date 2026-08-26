@@ -97,8 +97,14 @@ export const FLOORS = [
     // the gap between what the player can do and what the room can take widens all through
     // the back half. From here on the scale steps up faster than it did earlier, so difficulty
     // keeps pace with the build instead of going flat.
-    healthScale: 2.2,
-    damageScale: 1.7,
+    //
+    // Second pass: this floor's own step off floor 2 (+0.7 health, +0.42 damage) was the
+    // single biggest jump on the whole curve — bigger than 2->3's neighbours on either side —
+    // landing on a build that has only had floor 1 and 2's own two-or-so reward rooms to grow
+    // into. Eased back so the escalation keeps climbing (floor 4 and 5 are untouched) without
+    // this one step being the wall a still-forming build hits hardest.
+    healthScale: 1.95,
+    damageScale: 1.55,
   },
   {
     index: 4,

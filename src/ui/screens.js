@@ -624,7 +624,8 @@ function guard(action) {
  * Death screen. Shows what the player achieved before offering the retry: the run has to be
  * legible as a story, not just a failure.
  * @param {{ time:number, kills:number, floor:number, room:number, damageDealt:number,
- *   damageTaken:number, cores:number, build:string[], won:boolean }} summary
+ *   damageTaken:number, cores:number, build:string[], won:boolean, score:number,
+ *   bestScore:number, isNewBest:boolean }} summary
  * @param {{ onRetry: () => void, onMenu: () => void }} actions
  */
 export function showDeathScreen(summary, actions) {
@@ -647,7 +648,22 @@ export function showDeathScreen(summary, actions) {
     `${t("coresEarned")}: +${summary.cores}`;
   stats.style.whiteSpace = "pre-line";
 
-  screen.append(title, stats);
+  // The score line sits apart from the stat block above rather than inside it — this is the
+  // one number the run is actually being measured by, and "reason to come back" only works if
+  // it reads as the headline, not as one more line among six. A new best gets its own colour
+  // and its own label; falling short of the old one shows what that old one still is, so the
+  // target for next time is always on screen.
+  const scoreLine = document.createElement("p");
+  scoreLine.className = "death-score";
+  if (summary.isNewBest) {
+    scoreLine.style.color = "#ffc83d";
+    scoreLine.textContent = `${t("newBest")}: ${summary.score}`;
+  } else {
+    scoreLine.style.color = COLORS.muted;
+    scoreLine.textContent = `${t("score")}: ${summary.score}  ·  ${t("menuBest")}: ${summary.bestScore}`;
+  }
+
+  screen.append(title, scoreLine, stats);
   if (summary.build.length > 0) screen.append(buildList(summary.build));
   screen.append(button(t("retry"), actions.onRetry), button(t("quitToMenu"), actions.onMenu));
   present(screen);

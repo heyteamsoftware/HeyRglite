@@ -1,10 +1,12 @@
 /**
  * The bounty hunter: a recurring rival, not part of any floor's normal pool. It intercepts the
- * player mid-jump between room 3 and room 4, on floors 1, 3 and 5 only — the warp's own streak
- * field stays up as the backdrop the whole time, as if the ship were boarded mid-flight rather
- * than having actually arrived anywhere. Floors 1 and 3 end in it fleeing once badly hurt;
- * floor 5 is the one time it can actually be destroyed, and it comes with everything it's
- * picked up along the way.
+ * player mid-jump between room 3 and room 4, on every floor — the warp's own streak field
+ * stays up as the backdrop the whole time, as if the ship were boarded mid-flight rather than
+ * having actually arrived anywhere. Floors 1 through 4 end in it fleeing once badly hurt, each
+ * time meaner than the last: more health and damage, a permanent shield that grows floor over
+ * floor, a second turret from floor 3 on, and missiles that come faster the further the player
+ * has made it. Floor 5 is the one time it can actually be destroyed, and it shows up with
+ * everything it picked up along the way — the sum of every earlier escape.
  */
 
 import { arena, arenaCenter } from "./arena.js";
@@ -12,8 +14,15 @@ import { spawnEnemy, enemies } from "./enemies.js";
 import { dropPickup } from "./pickups.js";
 import { emit, EVENTS } from "../core/events.js";
 
-/** Which floors the encounter fires on, and whether it can be killed there. */
-const ENCOUNTER_FLOORS = { 1: { canFlee: true }, 3: { canFlee: true }, 5: { canFlee: false } };
+/** Which floors the encounter fires on, and whether it can be killed there. Every floor gets a
+ *  visit now; only the last one is fought to an actual finish. */
+const ENCOUNTER_FLOORS = {
+  1: { canFlee: true },
+  2: { canFlee: true },
+  3: { canFlee: true },
+  4: { canFlee: true },
+  5: { canFlee: false },
+};
 
 /** Beat before the hunter itself drops in — the player's own ship sits at the bottom of the
  *  grid first, with the new track already kicking in, so its arrival two seconds later reads
@@ -78,6 +87,21 @@ export function armBountyEncounter(run) {
   emit(EVENTS.BOUNTY_HUNTER_ENCOUNTER, { floorIndex: run.floorIndex });
 }
 
+/** Per-tier stat scale, one entry per floor 1-5 (tier = floorIndex - 1). Health and damage
+ *  both climb every single meeting rather than jumping in the two or three big steps the
+ *  three-floor version used — five real encounters now, so five real steps. */
+const BOUNTY_HEALTH_SCALE = [1, 1.7, 2.7, 4.0, 5.6];
+const BOUNTY_DAMAGE_SCALE = [1, 1.25, 1.55, 1.9, 2.3];
+/** Fire-rate multiplier per tier, on top of the ship's own base rate. */
+const BOUNTY_FIRE_RATE_SCALE = [1, 1.2, 1.45, 1.75, 2.1];
+/** Permanent shield, as a fraction of that meeting's own max health. 0 until it actually has
+ *  one to show off. */
+const BOUNTY_SHIELD_FRACTION = [0, 0, 0.2, 0.3, 0.4];
+/** How many turrets it mounts. One barrel through floor 2, both from floor 3 on. */
+const BOUNTY_TURRET_COUNT = [1, 1, 2, 2, 2];
+/** Missiles arrive faster each tier — this divides the interval, so higher is more frequent. */
+const BOUNTY_MISSILE_RATE = [1, 1.15, 1.35, 1.6, 1.9];
+
 /**
  * Drops the hunter itself into the arena, scaled up for however many times the player has
  * already met it this run. Called once the intro beat (see HUNTER_ENTRY_DELAY) has elapsed.
@@ -85,11 +109,9 @@ export function armBountyEncounter(run) {
  */
 export function spawnBountyHunterShip(run) {
   const config = ENCOUNTER_FLOORS[run.floorIndex];
-  // Every rematch is meaningfully tougher: floor 3 roughly doubles floor 1, floor 5 doubles
-  // floor 3 again and adds a real shield on top, on the way to being genuinely temible.
-  const tier = run.floorIndex === 1 ? 0 : run.floorIndex === 3 ? 1 : 2;
-  const healthScale = [1, 2.4, 5][tier];
-  const damageScale = [1, 1.5, 2.1][tier];
+  const tier = Math.min(run.floorIndex - 1, BOUNTY_HEALTH_SCALE.length - 1);
+  const healthScale = BOUNTY_HEALTH_SCALE[tier];
+  const damageScale = BOUNTY_DAMAGE_SCALE[tier];
 
   const center = arenaCenter();
   // Drops in from above rather than popping straight into position — spawned outside the grid
@@ -103,14 +125,16 @@ export function spawnBountyHunterShip(run) {
     hunter.bountyFloor = run.floorIndex;
     hunter.contactDamage *= damageScale;
     hunter.bulletDamage *= damageScale;
-    // The second and third meetings shoot noticeably faster and mount both barrels — the
-    // "increasing arsenal" the encounter is supposed to read as.
-    if (tier >= 1) hunter.fireRate *= 1.6;
-    if (tier >= 2) {
-      hunter.fireRate *= 1.3;
-      hunter.turretCount = 2;
-      hunter.shield = hunter.maxHealth * 0.35;
-    }
+    // Every meeting arrives with a bigger arsenal than the last: faster guns throughout, a
+    // second turret from floor 3, a permanent shield that grows alongside it, and missiles
+    // that stop giving the player as much breathing room between them. Floor 1 alone gets
+    // none of this — the player's very first look at it is still the plain, single-barrel
+    // ship the lore describes as still learning its target.
+    hunter.fireRate *= BOUNTY_FIRE_RATE_SCALE[tier];
+    hunter.turretCount = BOUNTY_TURRET_COUNT[tier];
+    hunter.shield = hunter.maxHealth * BOUNTY_SHIELD_FRACTION[tier];
+    hunter.bountyMissileRate = BOUNTY_MISSILE_RATE[tier];
+    hunter.bountyMissileTimer /= hunter.bountyMissileRate;
   }
   return hunter;
 }

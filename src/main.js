@@ -32,6 +32,7 @@ import { abilityLevelName } from "./game/abilities.js";
 import {
   renderScene,
   drawRoomAnnouncement,
+  drawFloorAnnouncement,
   drawCharacterAnnouncement,
   drawPedestalLabels,
   drawHintLabels,
@@ -60,6 +61,8 @@ import {
   setRoomReverb,
 } from "./core/audio.js";
 import { enemies } from "./game/enemies.js";
+import { enemyShots } from "./game/projectiles.js";
+import { clamp } from "./core/math.js";
 import { MUSIC, applyShipColor } from "./data/balance.js";
 import { setBpm, reportKick } from "./core/rhythm.js";
 import {
@@ -69,6 +72,7 @@ import {
   endShake,
   clearEffects,
   setEffectSettings,
+  setEffectClarity,
   drawLowHealthVignette,
   flashAmount,
   aberrationAmount,
@@ -539,6 +543,23 @@ function playDuckedVoice(clip) {
   playSequencedVoice(clip);
 }
 
+/**
+ * Which acoustic space a room actually is, as far as the reverb is concerned — see
+ * ROOM_REVERB_SCALE in core/audio.js for what each key sounds like. A room's `type` alone is
+ * not enough: an asteroid-field room and a corridor fight are both `"combat"` and should sound
+ * nothing alike, so the variant flags are resolved here, most distinctive first.
+ * @param {import('./game/room.js').Room|null|undefined} room
+ * @returns {string}
+ */
+function reverbKeyFor(room) {
+  if (!room) return "";
+  if (room.asteroidField) return "asteroidField";
+  if (room.survival) return "survival";
+  if (room.rescue) return "rescue";
+  if (room.minefield) return "minefield";
+  return room.type;
+}
+
 /** The banner's own state: what it says and when it started. Empty label means "not showing". */
 let announceLabel = "";
 let announceStart = 0;
@@ -548,6 +569,17 @@ function triggerAnnounceText(label, time) {
   announceLabel = label;
   announceStart = time;
 }
+
+/** The floor announcement's own state — same "empty name means not showing" pattern as the
+ *  banner above. `floorAnnounceIndex` is the last floor actually announced, which is what stops
+ *  a re-entry into the same floor (a bounty interception resuming its jump, say) announcing it
+ *  twice. */
+let floorAnnounceName = "";
+let floorAnnounceIndex = 0;
+let floorAnnounceTint = "#1d2839";
+let floorAnnounceStart = 0;
+/** Floor last announced, so arriving at the same one again never repeats it. -1 before any. */
+let floorAnnounced = -1;
 
 /** The character card's own state: portrait id, its line, and when it started. An empty
  *  portrait means "not showing" — same pattern the banner text above uses. */
@@ -798,6 +830,10 @@ function startRun(options = {}) {
   // Belt and braces on top of triggerCommunication()'s own run-pinning: nothing from the last
   // run's conversation should still be on screen the instant this one's first frame renders.
   charAnnouncePortrait = "";
+  // Same reasoning for the floor card, plus the "already announced" latch: a fresh run has to
+  // be able to announce floor 1 again, which it could not if the last run left the latch set.
+  floorAnnounceName = "";
+  floorAnnounced = -1;
   rgLineCooldownUntil = 0;
   rgIdleTimer = nextRgIdleDelay();
 
@@ -918,7 +954,21 @@ function startRun(options = {}) {
   });
   on(EVENTS.ENTER_ROOM, ({ room }) => {
     roomSilenced = false;
-    setRoomReverb(room.type);
+    setRoomReverb(reverbKeyFor(room));
+    // Arriving on a floor for the first time gets the floor's own announcement, on top of (and
+    // visually nothing like) whatever the room itself announces — see drawFloorAnnouncement().
+    // Modo Oleadas' synthetic floors are skipped: it has no floors to arrive at, and its own
+    // "MODO OLEADAS" banner already covers the start.
+    if (run && !run.tutorial && !run.wavesMode && run.floorIndex !== floorAnnounced) {
+      floorAnnounced = run.floorIndex;
+      const floor = room.floor;
+      if (floor) {
+        floorAnnounceName = floor.name;
+        floorAnnounceIndex = floor.index;
+        floorAnnounceTint = floor.tint;
+        floorAnnounceStart = run.time;
+      }
+    }
     // A beat of dead air right as the boss room opens, before its track picks up — the tempo
     // jump the boss track already announces lands harder out of real silence than cutting
     // straight over from whatever the elite room was playing.
@@ -947,7 +997,7 @@ function startRun(options = {}) {
   // existed to hear it — so room 1-1 (or the tutorial's own room) gets its announcement here,
   // explicitly, the one time the event itself arrives too early to catch.
   if (!run.tutorial) announceRoom(run.room, run.time);
-  setRoomReverb(run.room?.type);
+  setRoomReverb(reverbKeyFor(run.room));
   // Only now, with every listener above already registered — collecting the orb below fires
   // MEDIC_CALL synchronously, and doing this any earlier meant the voice/announcement `on()`
   // calls above hadn't been wired up yet to hear it.
@@ -1027,10 +1077,13 @@ function presentChoice() {
     {
       onPick: (id) => {
         if (!run) return;
-        const rarity = ABILITIES_BY_ID.get(id)?.rarity;
-        if (rarity === "epic" || rarity === "legendary") triggerRgLine("rare", 1);
+        const picked = ABILITIES_BY_ID.get(id);
+        if (picked?.rarity === "epic" || picked?.rarity === "legendary") triggerRgLine("rare", 1);
         chooseAbility(run, id);
-        upgradeFeedback();
+        // Only a weapon transform gets its own family-voiced sound (see upgradeFeedback()) —
+        // passing the mutation for anything else would misfire for the few common/rare/epic
+        // abilities that also carry one purely for their Codex icon (see menuicons.js).
+        upgradeFeedback(picked?.category === "legendary" ? (picked.mutation ?? null) : null);
         // Everything the player has ever been offered goes into the Codex.
         rememberDiscovered(run.acquired.map((entry) => entry.id));
         clearScreen();
@@ -1130,6 +1183,25 @@ function rememberDiscoveredEnemy(id) {
   saveGame(save);
 }
 
+/**
+ * A single comparable number for "how good was this run", scoped to the run's own mode —
+ * see save.stats.bestScoreArcade/Infinity/Waves in storage.js for why these stay three
+ * separate numbers instead of one.
+ *
+ * Arcade and Infinity share a formula: depth reached is what actually separates a good run
+ * from a great one, kills and leftover gold break ties within the same floor, and a full
+ * clear adds a flat bonus no amount of grinding on a lesser run could ever match. Modo Oleadas
+ * has no floors to weight by — it never ends on its own — so its own formula weights the wave
+ * reached instead, at a scale that keeps it from ever accidentally landing in the same range
+ * as the other two (it never has to: the three never share a screen).
+ * @param {import('./game/run.js').Run} run
+ * @param {boolean} won
+ */
+function runScore(run, won) {
+  if (run.wavesMode) return (run.room?.waveIndex ?? 0) * 100 + run.kills;
+  return run.floorIndex * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
+}
+
 function onDeath(payload) {
   if (!run) return;
   mode = "dead";
@@ -1181,17 +1253,26 @@ function onDeath(payload) {
   // independently of its synthetic floorIndex, so that proxy no longer holds; skipped rather
   // than risk a class unlocking without its boss ever actually having been beaten.
   if (!run.wavesMode) unlockClasses(run.floorIndex, Boolean(payload?.won));
+
+  // The run's own score, and whether it's a new personal best for its mode — see runScore()
+  // and save.stats.bestScoreArcade/Infinity/Waves above.
+  const score = runScore(run, Boolean(payload?.won));
+  const scoreBucket = run.wavesMode
+    ? "bestScoreWaves"
+    : run.infinityMode
+      ? "bestScoreInfinity"
+      : "bestScoreArcade";
+  const isNewBest = score > save.stats[scoreBucket];
+  save.stats[scoreBucket] = Math.max(save.stats[scoreBucket], score);
   saveGame(save);
 
-  // Floor reached dominates the ranking, kills break ties within the same floor, a full win
-  // adds a flat bonus no amount of kills on a lesser run could ever match, and whatever gold
-  // is still unspent when the run ends now counts too — with the Lab gone there is nothing
-  // else left for it to buy, so it goes straight into the score instead of just evaporating.
-  // Modo Oleadas keeps its own separate stat (bestWave, above) rather than feeding this
-  // Arcade/Infinity leaderboard, which a synthetic floorIndex has no honest place in.
-  if (!run.wavesMode) {
-    submitScore(run.floorIndex * 1000 + run.kills * 2 + run.gold + (payload?.won ? 5000 : 0));
-  }
+  // The online leaderboard is Arcade-only: Infinity's own pacing and Modo Oleadas' endless
+  // wave count are not honest points of comparison against a plain Arcade run (or against each
+  // other), so putting all three on one shared ranking would have meant whichever mode simply
+  // racks up the biggest raw numbers dominating a board that says nothing about who is best at
+  // what. Arcade Hard still counts — it is the same mode, just a harder pacing of it, and the
+  // score formula already reflects that through the depth actually reached.
+  if (!run.wavesMode && !run.infinityMode) submitScore(score);
 
   const build = describeBuild(run).build;
   // Captured now, not read off `run` later: retrying must land back in whichever mode this
@@ -1213,6 +1294,9 @@ function onDeath(payload) {
       cores: earned,
       build,
       won: Boolean(payload?.won),
+      score,
+      bestScore: save.stats[scoreBucket],
+      isNewBest,
     },
     {
       onRetry: () => startRun({ infinity: wasInfinity, hard: wasHard, waves: wasWaves }),
@@ -1366,12 +1450,56 @@ function syncMusicToRoom(run) {
 }
 
 /** @param {number} dt */
+/**
+ * How crowded the screen has to get before the game starts turning its own spectacle down, and
+ * how far down it is willing to go. Below the floor nothing happens at all — an ordinary fight
+ * looks exactly as it always did. Past the ceiling the effect is at full strength and stops
+ * deepening, so a genuinely extreme moment never fades the arena out entirely.
+ */
+const CLARITY_BULLET_FLOOR = 18;
+const CLARITY_BULLET_CEILING = 70;
+/** How much of the light show survives at the ceiling. */
+const CLARITY_MIN = 0.45;
+/** Seconds to fall to a new lower clarity, and to climb back up from one. Falling is faster:
+ *  the screen has to clear the instant it gets dangerous, but must not flicker bright again
+ *  between two volleys of the same fight. */
+const CLARITY_FALL = 0.18;
+const CLARITY_RISE = 0.9;
+
+let clarity = 1;
+
+/**
+ * Eases `clarity` toward whatever the current bullet count justifies, then hands the result to
+ * both consumers: the particle layer (effects.js) and the bloom pass (post.js). Lives in the
+ * fixed-step update rather than in render() so the ramp runs on real simulation time.
+ * @param {number} dt
+ */
+function updateClarity(dt) {
+  const bullets = enemyShots.count;
+  const t = clamp(
+    (bullets - CLARITY_BULLET_FLOOR) / (CLARITY_BULLET_CEILING - CLARITY_BULLET_FLOOR),
+    0,
+    1,
+  );
+  const target = 1 - (1 - CLARITY_MIN) * t;
+  const rate = target < clarity ? CLARITY_FALL : CLARITY_RISE;
+  // Exponential approach rather than a linear step, so the ramp is frame-rate independent and
+  // settles smoothly instead of overshooting on a long frame.
+  clarity += (target - clarity) * Math.min(1, dt / rate);
+  setEffectClarity(clarity);
+}
+
 function update(dt) {
   updateEffects(dt);
   if (mode !== "playing" || !run) {
     menuTime += dt;
+    // Nothing to dodge on a menu or a pause: the arena's full look comes back.
+    clarity += (1 - clarity) * Math.min(1, dt / CLARITY_RISE);
+    setEffectClarity(clarity);
     return;
   }
+
+  updateClarity(dt);
 
   // Fed into the rhythm clock before the run advances, so updateRun()'s own updateRhythm()
   // call reads this step's real kick the moment it runs. Only main.js ever calls this — the
@@ -1507,7 +1635,7 @@ function render(alpha) {
     // Bloom, colour fringing and the white blow-out all run over the finished fight, but
     // under the HUD: text that bloomed would smear into an unreadable glow, and the interface
     // has to stay crisp no matter how much light the arena is throwing around.
-    applyPost(flashAmount(), aberrationAmount());
+    applyPost(flashAmount(), aberrationAmount(), clarity);
     // The ship's own hull, redrawn crisp on top of the now-bloomed frame — see
     // drawPlayerHull()'s own doc in scene.js for why only the hull, and not the shield/
     // invulnerability/star-power effects still drawn (and still bloomed) inside renderScene().
@@ -1526,6 +1654,17 @@ function render(alpha) {
     // Outside the shake and the HUD both — this is announcing the room, not part of the
     // fight itself.
     if (announceLabel) drawRoomAnnouncement(ctx, announceLabel, run.time - announceStart);
+    // Drawn after the room banner so the floor's own name sits over it on the one frame both
+    // are up — arriving somewhere outranks announcing which room of it you landed in.
+    if (floorAnnounceName) {
+      drawFloorAnnouncement(
+        ctx,
+        floorAnnounceName,
+        floorAnnounceIndex,
+        floorAnnounceTint,
+        run.time - floorAnnounceStart,
+      );
+    }
     if (charAnnouncePortrait) {
       drawCharacterAnnouncement(ctx, charAnnouncePortrait, charAnnounceText, run.time - charAnnounceStart);
     }

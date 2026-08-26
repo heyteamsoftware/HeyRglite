@@ -14,7 +14,7 @@ import { FLOORS, FLOOR_PLANS } from "../data/floors.js";
  * two are hand-tuned per floor rather than following one fixed pattern.
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} floorIndex 1-based
- * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number, snakeRoomIndices: number[]}}
+ * @returns {{types: string[], rewards: boolean[], cometRoomIndex: number, snakeRoomIndices: number[], allyRoomIndex: number}}
  */
 export function generateFloorPlan(rng, floorIndex) {
   const clamped = Math.min(Math.max(floorIndex, 1), FLOOR_PLANS.length);
@@ -67,7 +67,17 @@ export function generateFloorPlan(rng, floorIndex) {
     pool.splice(pickIndex, 1);
   }
 
-  return { types, rewards, cometRoomIndex, snakeRoomIndices };
+  // The rare allies: Halcyona, the medic ship and the cruiser each rolled independently, off an
+  // asteroid, at 2%/2%/1.2% — a real find, but with only a handful of asteroids drifting through
+  // a whole floor, plenty of floors go by without any of the three ever showing up at all. One
+  // room per floor is picked in advance, the same "guaranteed, not left to chance" way the comet
+  // and the snake are above, and independently of both — sharing a room with either is fine.
+  // Whether the forced encounter actually fires is decided at that room's own entry (see
+  // enterRoom() in run.js): if the ordinary low-probability roll already produced one of the
+  // three earlier in the floor, this slot quietly does nothing rather than doubling up.
+  const allyRoomIndex = fightIndices.length > 0 ? rng.pick(fightIndices) : -1;
+
+  return { types, rewards, cometRoomIndex, snakeRoomIndices, allyRoomIndex };
 }
 
 /**
