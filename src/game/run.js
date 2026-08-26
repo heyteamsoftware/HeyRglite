@@ -2084,6 +2084,10 @@ function endOrbCruise(run) {
 
 /** Moves to the next room, or the next floor, or ends the game in victory. */
 function advance(run) {
+  // Captured before the reset below clears it — enterRoom() at the bottom of this function
+  // would otherwise roll room 1-1 its own combat track the instant this returns.
+  const leavingTutorial = run.tutorial;
+
   // The tutorial's one room isn't actually a counted room in the plan — clearing it discards
   // itself and drops the player into the real floor 1, room 1, exactly as if they had just
   // pressed play. Rewinding to -1 lets the increment just below do that landing for free.
@@ -2127,6 +2131,17 @@ function advance(run) {
   }
 
   enterRoom(run);
+
+  // Room 1-1 keeps whatever the tutorial was already playing (the calm main-menu track)
+  // instead of picking its own combat one — the player already spent the whole tutorial
+  // hearing it, and the real fight starting is not the moment to swap it out from under them.
+  // enterRoom() just above already set the beat clock to the fresh combat track it originally
+  // rolled, so that has to be corrected right along with the track itself, or the beat-synced
+  // wave/enemy timing would run to a tempo the audible music no longer matches.
+  if (leavingTutorial) {
+    run.room.track = MUSIC.mainMenuTrack;
+    setBpm(MUSIC.mainMenuTrack.bpm);
+  }
 }
 
 /**
