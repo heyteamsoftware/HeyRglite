@@ -118,6 +118,12 @@ export function renderScene(run, alpha, hint) {
   const isBossRoom = Boolean(run.room?.boss);
   const isShopTreasureAltar =
     run.room?.type === "shop" || run.room?.type === "treasure" || run.room?.type === "altar";
+  // The bounty hunter's own streak field stands in for whatever room it interrupted — see the
+  // entity-level `!inBountyWarp` gates further down. The backdrop needs the same gate: the
+  // streak field itself is only a thin additive overlay (see drawRoomTransition()), so without
+  // this the interrupted room's own eclipse/planet just sits there fully visible underneath it
+  // for the whole encounter, reading as "the old room is still there, behind the fight".
+  const inBountyWarp = run.warpMode === "bounty";
   ctx.fillStyle = COLORS.background;
   ctx.fillRect(0, 0, viewport.width, viewport.height);
   drawStarfield(ctx, run.time, warpIntensity(run));
@@ -129,12 +135,14 @@ export function renderScene(run, alpha, hint) {
   // three have a fight of their own to light either, so the same quiet gravity reads right for
   // them too. Modo Oleadas outside of a mini-boss moment gets an ordinary planet like any other
   // combat room, keyed off its own synthetic floor (see wavesModeFloor() in wavesmode.js).
-  if (isBossRoom || isShopTreasureAltar) {
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-    drawEclipse(ctx, run.time);
-  } else if (theme && run.room) {
-    drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time, warpIntensity(run));
+  if (!inBountyWarp) {
+    if (isBossRoom || isShopTreasureAltar) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
+      drawEclipse(ctx, run.time);
+    } else if (theme && run.room) {
+      drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time, warpIntensity(run));
+    }
   }
   const px = lerp(run.player.prevX, run.player.x, alpha);
   const py = lerp(run.player.prevY, run.player.y, alpha);
@@ -167,8 +175,8 @@ export function renderScene(run, alpha, hint) {
   // The bounty hunter intercepts mid-jump, with the warp's own streak field standing in for
   // the room — the old room's own mines, asteroids, allied ships and (see drawPedestals just
   // below) any treasure/shop items still sitting unclaimed have no business still being
-  // visible over that backdrop, so none of them draw while it's up.
-  const inBountyWarp = run.warpMode === "bounty";
+  // visible over that backdrop, so none of them draw while it's up (inBountyWarp is computed
+  // once, near the top of this function, since the backdrop itself needs the same gate).
   // The boss is drawn under the bullets and enemies, since it is the backdrop of its fight.
   if (run.room?.boss) drawBoss(ctx, run.room.boss, run.time);
   // Left behind, not carried into the encounter: a room the bounty just interrupted mid-exit

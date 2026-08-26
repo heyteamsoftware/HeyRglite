@@ -38,6 +38,7 @@ import {
 } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
 import { updateAsteroids, resetAsteroids, asteroids } from "./asteroids.js";
+import { resetAsteroidField } from "./asteroidfield.js";
 import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from "./cruiser.js";
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
@@ -507,6 +508,7 @@ export function createRun(
       clearEnemies();
       clearProjectiles();
       resetAsteroids();
+      resetAsteroidField();
       clearPickups();
       run.summons.companions.length = 0;
       beginBountyWarp(run);
@@ -1963,6 +1965,7 @@ export function debugForceBountyEncounter(run) {
   clearEnemies();
   clearProjectiles();
   resetAsteroids();
+  resetAsteroidField();
   clearPickups();
   run.summons.companions.length = 0;
   beginBountyWarp(run);
@@ -1981,6 +1984,7 @@ function beginTransition(run) {
     clearEnemies();
     clearProjectiles();
     resetAsteroids();
+    resetAsteroidField();
     clearPickups();
     run.summons.companions.length = 0;
     beginBountyWarp(run);
