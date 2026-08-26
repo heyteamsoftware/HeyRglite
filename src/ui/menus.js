@@ -427,7 +427,7 @@ export function buildClassScreen(save, actions) {
  * @param {import('../data/abilities.js').Ability} ability
  * @returns {string}
  */
-function describeAbility(ability) {
+export function describeAbility(ability) {
   const sentences = [];
 
   // The one-line desc already sitting in the row is the actual mechanic — the paragraph opens

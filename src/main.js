@@ -1220,6 +1220,10 @@ function describeBuild(run) {
       const ability = ABILITIES_BY_ID.get(entry.id);
       return entry.stacks > 1 ? `${ability?.name} x${entry.stacks}` : `${ability?.name}`;
     }),
+    // The pause screen's own clickable build list needs the real ability objects, not just
+    // the death screen's flattened display strings above — passed through as acquired instead
+    // of re-deriving it a second time there.
+    acquired: run.acquired,
     stats: {
       damage: s.damage,
       fireRate: s.fireRate,

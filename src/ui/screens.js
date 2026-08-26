@@ -4,11 +4,12 @@
  */
 
 import { LANGUAGES, t, setLanguage } from "../data/texts.js";
-import { RARITY_COLORS } from "../data/abilities.js";
+import { RARITY_COLORS, ABILITIES_BY_ID, abilityIconKey } from "../data/abilities.js";
 import { COLORS } from "../data/balance.js";
 import { drawPortrait } from "../render/portraits.js";
 import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
+import { describeAbility } from "./menus.js";
 
 const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
 
@@ -432,17 +433,65 @@ export function showBuiltScreen(screen) {
 }
 
 /**
- * @param {{ onResume: () => void, onQuit: () => void }} actions
+ * One ability row in the pause screen's own build list — the exact same icon/name/click-to-
+ * expand shape the Codex's abilities tab uses (see buildAbilitiesTab() in menus.js), just fed
+ * from the run's own acquired list instead of the full roster, and always "found" since
+ * everything on it is something the player is actually carrying right now.
+ * @param {import('../data/abilities.js').Ability} ability @param {number} stacks
  */
+function pauseAbilityRow(ability, stacks) {
+  const row = document.createElement("div");
+  row.className = "row row-clickable";
+
+  const icon = document.createElement("canvas");
+  icon.className = "row-icon";
+  icon.width = 40;
+  icon.height = 40;
+  const iconCtx = /** @type {CanvasRenderingContext2D} */ (icon.getContext("2d"));
+  iconCtx.translate(20, 20);
+  drawMenuIcon(iconCtx, abilityIconKey(ability), 26, RARITY_COLORS[ability.rarity]);
+
+  const info = document.createElement("div");
+  info.className = "row-info";
+  const name = document.createElement("span");
+  name.className = "row-name";
+  name.style.color = RARITY_COLORS[ability.rarity];
+  name.textContent = stacks > 1 ? `${ability.name} x${stacks}` : ability.name;
+  const desc = document.createElement("span");
+  desc.className = "row-desc";
+  desc.textContent = ability.desc;
+  info.append(name, desc);
+  row.append(icon, info);
+
+  let detail = /** @type {HTMLElement|null} */ (null);
+  row.addEventListener("click", () => {
+    if (detail) {
+      detail.remove();
+      detail = null;
+      return;
+    }
+    detail = document.createElement("div");
+    detail.className = "row-detail";
+    const paragraph = document.createElement("p");
+    paragraph.className = "row-detail-paragraph";
+    paragraph.textContent = describeAbility(ability);
+    detail.append(paragraph);
+    row.after(detail);
+  });
+
+  return row;
+}
+
 /**
  * @param {{ onResume: () => void, onQuit: () => void }} actions
- * @param {{ build: string[], stats: {damage:number, fireRate:number, speed:number,
- *   maxHealth:number, armor:number, critChance:number} }} [state] absent for the tutorial,
- *   which has nothing worth summarising yet.
+ * @param {{ build: string[], acquired: {id:string, stacks:number}[],
+ *   stats: {damage:number, fireRate:number, speed:number, maxHealth:number, armor:number,
+ *   critChance:number} }} [state] absent for the tutorial, which has nothing worth summarising
+ *   yet.
  */
 export function showPauseScreen(actions, state) {
   const screen = document.createElement("div");
-  screen.className = "screen";
+  screen.className = "screen panel";
 
   const title = document.createElement("h1");
   title.textContent = t("paused");
@@ -458,7 +507,16 @@ export function showPauseScreen(actions, state) {
       `${t("statSpeed")}: ${Math.round(s.speed)}  ${t("statHealth")}: ${Math.round(s.maxHealth)}\n` +
       `${t("statArmor")}: ${Math.round(s.armor * 100)}%  ${t("statCrit")}: ${Math.round(s.critChance * 100)}%`;
     screen.append(stats);
-    if (state.build.length > 0) screen.append(buildList(state.build));
+
+    if (state.acquired.length > 0) {
+      const body = document.createElement("div");
+      body.className = "panel-body";
+      for (const entry of state.acquired) {
+        const ability = ABILITIES_BY_ID.get(entry.id);
+        if (ability) body.append(pauseAbilityRow(ability, entry.stacks));
+      }
+      screen.append(body);
+    }
   }
 
   screen.append(
