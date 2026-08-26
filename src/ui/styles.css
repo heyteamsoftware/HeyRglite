@@ -101,22 +101,47 @@ body {
   /* Every screen fades and settles in on its own mount — see present() in screens.js, which
      appends a fresh element each navigation rather than reusing one, so a plain CSS animation
      on the base class is enough: no JS timing, and it replays automatically on every screen
-     without every screen builder having to remember to add it. Kept short and mostly opacity
-     (the translate is only 3% of the viewport) so it reads as the screen settling into place,
-     not as a slide the player has to wait out before they can act. */
-  animation: screen-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+     without every screen builder having to remember to add it. The outgoing screen gets the
+     `screen-out` class added at that exact same moment (see fadeOutCurrentScreen()) and fades
+     on its own overlapping timeline underneath — the two together are the actual crossfade;
+     this class alone is only ever the incoming half of it. Slow and gentle on purpose: a menu
+     navigation is a pause in the action, not something to rush through the way a mid-fight
+     room jump is. */
+  animation: screen-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Applied to the previous screen the instant a new one is presented (or the overlay is
+   cleared with nothing replacing it) — see fadeOutCurrentScreen() in screens.js, which also
+   owns the matching removal timeout (SCREEN_OUT_MS) that has to keep agreeing with this
+   duration by hand, since CSS and JS don't share a single source of truth for it. */
+.screen.screen-out {
+  animation: screen-out 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 @keyframes screen-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+@keyframes screen-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .screen {
     animation: none;
+  }
+  .screen.screen-out {
+    /* Still needs to actually disappear — see fadeOutCurrentScreen()'s removal timeout, which
+       fires on its own clock regardless of this animation. Instantly invisible rather than
+       mid-fade for however long that timeout takes to catch up. */
+    animation: none;
+    opacity: 0;
   }
 }
 

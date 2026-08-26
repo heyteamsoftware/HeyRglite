@@ -20,17 +20,47 @@ const overlay = /** @type {HTMLElement} */ (document.getElementById("overlay"));
  * also activates whatever button lands under the finger next. On Android it is worse, since
  * the synthetic `click` arrives well after `pointerup`, on a DOM that has already changed.
  */
-const INPUT_LOCKOUT_MS = 250;
+const INPUT_LOCKOUT_MS = 300;
 let screenShownAt = 0;
 
-/** Removes whatever screen is showing. */
-export function clearScreen() {
-  overlay.replaceChildren();
+/** How long the outgoing screen takes to fade away — see fadeOutCurrentScreen() below. Matches
+ *  the `screen-out` animation's own duration in styles.css; kept here too since the timeout
+ *  that actually detaches the element has to agree with it. */
+const SCREEN_OUT_MS = 220;
+
+/**
+ * Fades out and detaches whatever is currently in the overlay, if anything — the exit half of
+ * the crossfade. `pointer-events: none` goes on immediately, not after the animation finishes:
+ * a screen that is visually on its way out must never still catch a tap meant for whatever is
+ * arriving on top of it.
+ */
+function fadeOutCurrentScreen() {
+  // The last child, not the first: rapid navigation can leave an older screen still mid-fade
+  // (each one's own removal is independently scheduled below), and it must be left alone —
+  // only the most recently presented one is "current" and due to start fading out now.
+  const previous = overlay.lastElementChild;
+  if (!previous) return;
+  previous.classList.add("screen-out");
+  /** @type {HTMLElement} */ (previous).style.pointerEvents = "none";
+  setTimeout(() => {
+    if (previous.parentElement === overlay) previous.remove();
+  }, SCREEN_OUT_MS);
 }
 
-/** Mounts a screen and starts its input lockout. @param {HTMLElement} screen */
+/** Fades out whatever screen is showing, with nothing taking its place. */
+export function clearScreen() {
+  fadeOutCurrentScreen();
+}
+
+/**
+ * Mounts a screen and starts its input lockout. The outgoing screen (if any) fades out at the
+ * same time this one fades in — see fadeOutCurrentScreen() and the `screen-in`/`screen-out`
+ * animations in styles.css — rather than being yanked away first, which is what made every
+ * navigation read as a hard cut before crossfading the two.
+ * @param {HTMLElement} screen
+ */
 function present(screen) {
-  clearScreen();
+  fadeOutCurrentScreen();
   overlay.append(screen);
   screenShownAt = performance.now();
 }

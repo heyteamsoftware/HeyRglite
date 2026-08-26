@@ -168,7 +168,10 @@ export const BOSS_ORBIT_HOLD_TIME = 1.1;
  */
 export function runScore(run, won = false) {
   if (run.wavesMode) return (run.room?.waveIndex ?? 0) * 100 + run.kills;
-  return run.floorIndex * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
+  // Floors actually cleared, not the floor currently standing on — floorIndex starts at 1 for
+  // the very first room of a run, so using it directly gifted 1000 points before the player had
+  // done anything at all. -1 makes floor 1 worth nothing until it is actually left behind.
+  return (run.floorIndex - 1) * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
 }
 
 export function createRun(
