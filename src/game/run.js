@@ -853,7 +853,7 @@ function enterRoom(run) {
   const spawnSnake = run.roomIndex === run.snakeRoomIndex;
   run.room = createRoom(
     floor, run.roomIndex, type, run.rng, run.forceRoomVariant, waveScaleFor(run), run.forceEnemyId,
-    spawnSnake,
+    spawnSnake, run.hardMode,
   );
 
   // Lost the chain tug-of-war one room ago: this is the room it dragged the player into —

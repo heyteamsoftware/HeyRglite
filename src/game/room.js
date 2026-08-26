@@ -24,8 +24,26 @@ import { clearProjectiles, clearEnemyShots } from "./projectiles.js";
 import { createPedestals, clearPickups } from "./pickups.js";
 import { pickRoomTrack } from "./soundtrack.js";
 
-/** Fraction of a wave that must be dead before the next one starts. Keeps the pace up. */
-const NEXT_WAVE_THRESHOLD = 0.3;
+/** Fraction of the current wave still allowed to be alive before the next one starts — the
+ *  next wave fires once the room drops to this fraction remaining, not once it's fully clear.
+ *  Was 0.3 (next wave at 70% dead); dropped to 0.1 (90% dead) so waves stop stacking on top of
+ *  each other mid-fight and the room actually gives a breather between them. Infinity Hard
+ *  (see room.hard) uses the old 0.3 — the overlap this softened is exactly what that mode is
+ *  meant to bring back. */
+const NEXT_WAVE_THRESHOLD = 0.1;
+const NEXT_WAVE_THRESHOLD_HARD = 0.3;
+
+/** Infinity Hard's own per-floor wave-count range, indexed by floor.index-1 — the exact
+ *  ranges every floor used before the "how many waves can a room throw" balance pass that
+ *  softened them (see FLOORS' own `waves` field in data/floors.js). Kept here rather than as
+ *  a second field on FLOORS since it's a game-mode toggle, not floor identity. */
+const HARD_MODE_WAVES = [
+  [2, 3],
+  [2, 4],
+  [3, 4],
+  [3, 4],
+  [3, 4],
+];
 
 /** Chance a plain combat room also gets a smaller mothership on top of its normal waves. */
 const MOTHERSHIP_MINI_CHANCE = 0.1;
@@ -166,6 +184,7 @@ export const BOSS_INTRO_DURATION = 4.3;
  */
 export function createRoom(
   floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "", spawnSnake = false,
+  hard = false,
 ) {
   clearEnemies();
   clearProjectiles();
@@ -318,14 +337,18 @@ export function createRoom(
   // one — the rocks are the room's main hazard, not the only thing in it, and clearing still
   // runs off the timer (see the asteroidField exclusion at the "remaining === 0" check below)
   // rather than off this count.
+  // Infinity Hard rolls from its own, harsher wave-count range instead of the floor's own
+  // `waves` — see HARD_MODE_WAVES's own doc for why this lives here rather than as a second
+  // field on FLOORS itself.
+  const waveRange = hard ? HARD_MODE_WAVES[floor.index - 1] ?? floor.waves : floor.waves;
   const waveCount =
     type === "boss" || mothershipSwarm
       ? 0
       : survival
         ? SURVIVAL_WAVE_COUNT
         : asteroidField
-          ? Math.max(1, Math.round(rng.int(floor.waves[0], floor.waves[1]) * 0.5))
-          : rng.int(floor.waves[0], floor.waves[1]);
+          ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.5))
+          : rng.int(waveRange[0], waveRange[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
   const boss = type === "boss" ? createBoss(floor.boss, floor) : null;
@@ -355,6 +378,9 @@ export function createRoom(
     /** Enemies spawned by the current wave, used to decide when the next one starts. */
     waveSize: 0,
     waveScale,
+    /** Infinity Hard: waves grow across a room and overlap more instead of holding steady and
+     *  giving a real breather — see waveSize() and NEXT_WAVE_THRESHOLD's own use below. */
+    hard,
     /** @type {PendingSpawn[]} */
     pending: [],
     /** Seconds before the first wave, so the player can read the room. */
@@ -603,7 +629,8 @@ export function updateRoom(room, run, rng, dt) {
   // Next wave once the current one is mostly dead, rather than fully cleared.
   const remaining = enemies.count;
   if (room.waveIndex < room.waveCount) {
-    if (remaining <= Math.floor(room.waveSize * NEXT_WAVE_THRESHOLD)) {
+    const threshold = room.hard ? NEXT_WAVE_THRESHOLD_HARD : NEXT_WAVE_THRESHOLD;
+    if (remaining <= Math.floor(room.waveSize * threshold)) {
       startWave(room, run, rng);
     }
     return;
@@ -674,7 +701,12 @@ function waveSize(room) {
   if (floor.index === 1 && room.roomIndex === 0) {
     return Math.round(Math.min(12, (2 + room.waveIndex) * 2) * room.waveScale);
   }
-  const base = 4 + Math.floor(floor.index * 0.8) + room.waveIndex;
+  // No longer growing by `room.waveIndex` on a normal run — a room's 4th wave used to be
+  // systematically bigger than its 1st (each wave added its own index straight into the
+  // base), stacking on top of the overlap above to make a long room feel like it kept
+  // escalating without ever letting up. Wave size now holds steady across a room, varying
+  // only by floor — except in Infinity Hard, which deliberately brings that escalation back.
+  const base = 4 + Math.floor(floor.index * 0.8) + (room.hard ? room.waveIndex : 0);
   // Elite keeps its own already-tuned "200% more than a normal wave" multiplier applied to
   // the *undoubled* base — stacking the general x2 on top of that as well would compound to
   // 6x instead of the intended 3x, which is what blew a single elite room's total headcount

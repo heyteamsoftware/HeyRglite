@@ -17,6 +17,7 @@ export const TEXTS = {
     play: "ARCADE",
     shipColor: "COLOR",
     infinityMode: "MODO INFINITY",
+    infinityHard: "INFINITY HARD",
     infinityIntroTitle: "MODO INFINITY",
     infinityIntroBody:
       "Las habilidades se elegiran por ti, en silencio, sin que las veas.\nNo habra carteles ni pausas de ningun tipo en toda la partida.\nEs mas dificil, porque nunca sabras que llevas encima, pero mucho mas inmersivo.",
@@ -250,6 +251,7 @@ export const TEXTS = {
     play: "ARCADE",
     shipColor: "COLOR",
     infinityMode: "INFINITY MODE",
+    infinityHard: "INFINITY HARD",
     infinityIntroTitle: "INFINITY MODE",
     infinityIntroBody:
       "Abilities are chosen for you, silently, without ever showing them.\nThere are no banners or pauses of any kind for the whole run.\nIt's harder, since you never know what you're carrying, but far more immersive.",

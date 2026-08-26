@@ -96,8 +96,8 @@ export function showLanguageScreen(onPick) {
 
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
- * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean}} progress
- * @param {{ onPlay: () => void, onInfinityMode: () => void, onShipColor: () => void,
+ * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean, hardUnlocked:boolean}} progress
+ * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onShipColor: () => void,
  *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
@@ -197,6 +197,12 @@ export function showMenuScreen(progress, actions, testTools) {
     const infinity = button(t("infinityMode"), actions.onInfinityMode);
     infinity.classList.add("btn-infinity");
     screen.append(infinity);
+  }
+  // Hidden until the player has actually won a run in Modo Infinity — see save.hardUnlocked.
+  if (progress.hardUnlocked) {
+    const hard = button(t("infinityHard"), actions.onInfinityHard);
+    hard.classList.add("btn-infinity");
+    screen.append(hard);
   }
 
   // Temporary: two direct one-tap tests for the newest additions, so they don't have to be

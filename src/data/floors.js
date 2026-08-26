@@ -86,7 +86,12 @@ export const FLOORS = [
     ],
     boss: "mirror",
     doors: 2,
-    waves: [3, 4],
+    // Capped at 3 (was [3,4], never dropping below 3) — a high-floor room with a wave size
+    // that now holds steady per wave (see waveSize() in room.js) still adds up fast over 4 of
+    // them back to back; capping the max, and letting a room roll as few as 2, gives these
+    // late floors an actual light room now and then instead of every single one guaranteeing
+    // at least 3 waves.
+    waves: [2, 3],
     // Balance pass: floors 3-5 used to grow health/damage at the same flat +0.5/+0.28 step as
     // floors 1-2, while the player's own power compounds across the run's ability picks —
     // the gap between what the player can do and what the room can take widens all through
@@ -118,7 +123,12 @@ export const FLOORS = [
     ],
     boss: "clockmaker",
     doors: 3,
-    waves: [3, 4],
+    // Capped at 3 (was [3,4], never dropping below 3) — a high-floor room with a wave size
+    // that now holds steady per wave (see waveSize() in room.js) still adds up fast over 4 of
+    // them back to back; capping the max, and letting a room roll as few as 2, gives these
+    // late floors an actual light room now and then instead of every single one guaranteeing
+    // at least 3 waves.
+    waves: [2, 3],
     healthScale: 3.0,
     damageScale: 2.2,
   },
@@ -152,7 +162,12 @@ export const FLOORS = [
     ],
     boss: "devourer",
     doors: 3,
-    waves: [3, 4],
+    // Capped at 3 (was [3,4], never dropping below 3) — a high-floor room with a wave size
+    // that now holds steady per wave (see waveSize() in room.js) still adds up fast over 4 of
+    // them back to back; capping the max, and letting a room roll as few as 2, gives these
+    // late floors an actual light room now and then instead of every single one guaranteeing
+    // at least 3 waves.
+    waves: [2, 3],
     healthScale: 4.0,
     damageScale: 2.8,
   },

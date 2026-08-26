@@ -297,6 +297,7 @@ function enterMenu() {
       wins: save.stats.wins,
       playerName,
       infinityUnlocked: save.infinityUnlocked,
+      hardUnlocked: save.hardUnlocked,
     },
     {
       // Wrapped rather than passed directly: button() hands the click event through as the
@@ -346,6 +347,12 @@ function enterMenu() {
       onInfinityMode: () => {
         showInfinityIntroScreen({
           onStart: () => startRun({ infinity: true }),
+          onBack: enterMenu,
+        });
+      },
+      onInfinityHard: () => {
+        showInfinityIntroScreen({
+          onStart: () => startRun({ infinity: true, hard: true }),
           onBack: enterMenu,
         });
       },
@@ -662,13 +669,15 @@ function applySettings() {
 /**
  * @param {{ tutorial?: boolean, forceRoomType?: string, forceRoomVariant?: string,
  *   forceEnemyId?: string, startFloor?: number, startAtBoss?: boolean,
- *   grantRandomAbilities?: number, infinity?: boolean, testMedic?: boolean,
+ *   grantRandomAbilities?: number, infinity?: boolean, hard?: boolean, testMedic?: boolean,
  *   testCommsKind?: 'girlfriend'|'bounty'|'bomber'|'cruiser', testCommsBalls?: boolean }} [options]
  */
 function startRun(options = {}) {
   const {
     tutorial = false,
     infinity = false,
+    // Infinity Hard: only ever true alongside `infinity` — see the menu's own onInfinityHard.
+    hard = false,
     forceRoomType = "",
     forceRoomVariant = "",
     forceEnemyId = "",
@@ -730,6 +739,7 @@ function startRun(options = {}) {
     forceEnemyId,
   );
   run.infinityMode = infinity;
+  run.hardMode = hard;
   if (tutorial) enterTutorial(run);
   if (grantRandomAbilities > 0) grantRandomTestAbilities(run, grantRandomAbilities);
   if (testMedic) run.player.health = run.player.stats.maxHealth * 0.4;
@@ -1063,6 +1073,8 @@ function onDeath(payload) {
   if (payload?.won && run.player.stats.girlfriend) save.pinkUnlocked = true;
   // A plain Arcade run just ended, one way or another — Modo Infinity unlocks from here on.
   if (!run.infinityMode) save.infinityUnlocked = true;
+  // Beating Infinity itself (not just surviving one) unlocks its own harder variant.
+  if (payload?.won && run.infinityMode) save.hardUnlocked = true;
   unlockClasses(run.floorIndex, Boolean(payload?.won));
   saveGame(save);
 
@@ -1076,6 +1088,7 @@ function onDeath(payload) {
   // Captured now, not read off `run` later: retrying must land back in whichever mode this
   // run actually was, infinity or arcade, not silently default back to arcade.
   const wasInfinity = run.infinityMode;
+  const wasHard = run.hardMode;
 
   showDeathScreen(
     {
@@ -1089,7 +1102,7 @@ function onDeath(payload) {
       build,
       won: Boolean(payload?.won),
     },
-    { onRetry: () => startRun({ infinity: wasInfinity }), onMenu: enterMenu },
+    { onRetry: () => startRun({ infinity: wasInfinity, hard: wasHard }), onMenu: enterMenu },
   );
 }
 

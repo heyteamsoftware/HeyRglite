@@ -91,6 +91,10 @@ export function defaultSave() {
      * Infinity's menu button stays hidden until then, so a brand-new player's very first run
      * is always a normal one. */
     infinityUnlocked: false,
+    /** False until the player has actually won a run while in Modo Infinity — see onDeath()'s
+     *  own `payload.won && run.infinityMode` check. Unlocks "INFINITY HARD" on the menu, a
+     *  harder wave-pacing variant of Infinity for whoever's already beaten the normal one. */
+    hardUnlocked: false,
     /** The ship's own hull colour, picked from the colour screen next to "Arcade" — one of
      * SHIP_COLORS' ids, "yellow" (the game's original colour) by default. */
     shipColor: "yellow",
