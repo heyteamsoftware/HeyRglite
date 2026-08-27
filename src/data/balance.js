@@ -157,12 +157,21 @@ export const SHIP_COLORS = [
  * A second row of hull colours, bought outright with cores instead of earned by a milestone —
  * see buildShipColorScreen() in ui/menus.js and save.purchasedColors. Priced in the order
  * they're listed, cheapest first, so working down the row is the natural order to buy in.
+ *
+ * Every one of these is deliberately far from every colour in SHIP_COLORS above (measured as
+ * plain RGB distance — nothing fancy, just enough to catch "these two are basically the same
+ * hue"): the original mint/coral/azure/lime sat close enough to the free green/crimson/blue/
+ * yellow that paying for one of these could land a hull barely different from one already
+ * owned for free, which defeats the entire point of a purchase. mint moved off green into a
+ * true cyan, azure off the already-crowded blue/indigo/steel cluster into a saturated
+ * electric blue, and lime off yellow into an actual green-leaning lime — coral and obsidian
+ * were already clear of everything and are unchanged.
  */
 export const SHIP_COLORS_PREMIUM = [
-  { id: "mint", hex: "#3dffc7", glow: "rgba(61, 255, 199, 0.4)", cost: 150 },
+  { id: "mint", hex: "#1de8ff", glow: "rgba(29, 232, 255, 0.4)", cost: 150 },
   { id: "coral", hex: "#ff8f6b", glow: "rgba(255, 143, 107, 0.4)", cost: 250 },
-  { id: "azure", hex: "#3dc7ff", glow: "rgba(61, 199, 255, 0.4)", cost: 400 },
-  { id: "lime", hex: "#c2ff3d", glow: "rgba(194, 255, 61, 0.4)", cost: 600 },
+  { id: "azure", hex: "#0090ff", glow: "rgba(0, 144, 255, 0.4)", cost: 400 },
+  { id: "lime", hex: "#8aff2e", glow: "rgba(138, 255, 46, 0.4)", cost: 600 },
   { id: "obsidian", hex: "#1a1a22", glow: "rgba(220, 220, 255, 0.5)", cost: 900 },
 ];
 
