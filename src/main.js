@@ -445,6 +445,10 @@ const BOSS_ENCOUNTER_LINES = {
   swarm: ["playerVsSwarm", "audio/vo/player_abejas.mp3"],
 };
 
+/** The character's own introduction — ten interchangeable lines, one picked at random the one
+ *  time real floor 1's own 1-1 opens (see the run-start block in startRun()). */
+const PLAYER_START_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
 const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `audio/vo/boss_scream${n}.mp3`);
 /** The narrator's own dedicated line for this encounter — "BOUNTY HUNTER!" — the same role
@@ -801,6 +805,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/player_vsespejo.mp3");
   preloadVoice("audio/vo/player_abejas.mp3");
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) preloadVoice(`audio/vo/boss_scream${n}.mp3`);
+  for (const n of PLAYER_START_LINES) preloadVoice(`audio/vo/player_start${n}.mp3`);
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
@@ -1055,6 +1060,20 @@ function startRun(options = {}) {
       floorAnnounceName = run.room.floor.name;
       floorAnnounceIndex = run.room.floor.index;
       floorAnnounceStart = run.time;
+    }
+    // The character's own introduction — one random line out of ten, only on real floor 1's
+    // own 1-1 (never the tutorial's, and never a dev/debug run dropped in somewhere else), so
+    // it plays exactly once per genuine run at the very moment it opens. Delayed the same beat
+    // as every other "player's own reaction" card so it doesn't talk over the room's own
+    // announcer line.
+    if (run.room?.floor?.index === 1 && run.room.roomIndex === 0) {
+      const askedBy = run;
+      const n = 1 + Math.floor(Math.random() * PLAYER_START_LINES.length);
+      setTimeout(() => {
+        if (!run || run !== askedBy) return;
+        triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (`playerStart${n}`)), run.time);
+        playSequencedVoice(`audio/vo/player_start${n}.mp3`);
+      }, SILENT_REPLY_DELAY);
     }
   }
   setRoomReverb(reverbKeyFor(run.room));
