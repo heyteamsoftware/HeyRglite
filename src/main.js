@@ -524,13 +524,21 @@ function announceRoom(room, time) {
     // all, rather than a bare voice line with nothing on screen.
     if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
     // Every boss fight gets the player's own reaction card — no card for the boss itself,
-    // just RGPlayer sizing up whatever just showed up.
+    // just RGPlayer sizing up whatever just showed up. The devourer (floor 5) gets its own
+    // specific line instead of the generic one — a giant serpent earns a different reaction
+    // than "here we go again".
     if (isBoss && run) {
       const askedBy = run;
+      const isDevourer = room.boss?.id === "devourer";
       setTimeout(() => {
         if (!run || run !== askedBy) return;
-        triggerCharacterAnnounce("rgplayer", t("playerBigOne"), run.time);
-        playSequencedVoice("audio/vo/player_bigone.mp3");
+        if (isDevourer) {
+          triggerCharacterAnnounce("rgplayer", t("playerVsDevourer"), run.time);
+          playSequencedVoice("audio/vo/player_vsdevorador.mp3");
+        } else {
+          triggerCharacterAnnounce("rgplayer", t("playerBigOne"), run.time);
+          playSequencedVoice("audio/vo/player_bigone.mp3");
+        }
       }, SILENT_REPLY_DELAY);
     }
   });
@@ -792,6 +800,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
   preloadVoice("audio/vo/player_bigone.mp3");
   preloadVoice("audio/vo/player_bosssaying.mp3");
+  preloadVoice("audio/vo/player_vsdevorador.mp3");
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.

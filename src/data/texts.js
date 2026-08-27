@@ -347,6 +347,7 @@ export const TEXTS = {
     playerBountyWhere: "¿DÓNDE VAS, BRO?",
     playerBountyDeath: "PERDONA BRO, LA PRÓXIMA VEZ SALIMOS DE CERVEZAS",
     playerBossSaying: "¿QUÉ ESTAS DICIENDO?",
+    playerVsDevourer: "TIO, ¿ESO ES UNA SERPIENTE GIGANTE?",
     playerLoveYouToo: "¡YO TAMBIÉN TE QUIERO, BABY!",
     testComms: "TEST: COMUNICACIONES",
 // --- Ability names/descriptions (translated content) ---
@@ -1219,6 +1220,7 @@ export const TEXTS = {
     playerBountyWhere: "WHERE ARE YOU GOING, BRO?",
     playerBountyDeath: "SORRY BRO, NEXT TIME WE GRAB A BEER",
     playerBossSaying: "WHAT ARE YOU SAYING?",
+    playerVsDevourer: "DUDE, IS THAT A GIANT SNAKE?",
     playerLoveYouToo: "I LOVE YOU TOO, BABY!",
     testComms: "TEST: COMMS",
     // --- Ability names/descriptions (translated content) ---
