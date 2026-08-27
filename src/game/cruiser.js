@@ -13,6 +13,7 @@ import { playerShots, enemyShots, fire } from "./projectiles.js";
 import { COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { emit, EVENTS } from "../core/events.js";
+import { startClearWave } from "./combat.js";
 
 /** Half the mothership's own cannon cadence — same turret model, twice the rate of fire. */
 const FIRE_INTERVAL = 1.1;
@@ -218,6 +219,11 @@ function updateOneCruiser(run, cruiser, dt) {
     cruiser.alive = false;
     cruiser.destroyed = true;
     emit(EVENTS.CRUISER_DEATH, { x: cruiser.x, y: cruiser.y });
+    // The same room-clear shockwave the last kill of a room sets off, purely for the
+    // spectacle — an ally going down deserves a real wave too, it just has nothing left to
+    // prove by clearing mines or asteroids on its way out (see startClearWave()'s own
+    // `destructive` flag in combat.js).
+    if (run.room) startClearWave(run.room, cruiser.x, cruiser.y, false);
     return;
   }
 

@@ -1,16 +1,17 @@
 /**
  * Homing missiles: a room-wide scheduled attack (`tryLaunch`, at most one in flight from that
- * source) plus the sentry archetype's own direct attack (`launchMissileFrom`, which can add
- * more on top). Every missile steers toward the player at a limited turn rate — a guided
- * weapon, not a magnet — and leaves a trail as it flies. It always ends in an area explosion:
- * on touching the player, or on its own once its fuse runs out if the player dodges it. The
- * explosion is indiscriminate, hitting the player *and* every enemy in range, so a dodged
- * missile can be kited into a crowd and used against the room that fired it.
+ * source, launched from a random turret-family enemy — see TURRET_BEHAVIORS in enemies.js)
+ * plus the sentry archetype's own direct attack (`launchMissileFrom`, which can add more on
+ * top). Every missile steers toward the player at a limited turn rate — a guided weapon, not a
+ * magnet — and leaves a trail as it flies. It always ends in an area explosion: on touching the
+ * player, or on its own once its fuse runs out if the player dodges it. The explosion is
+ * indiscriminate, hitting the player *and* every enemy in range, so a dodged missile can be
+ * kited into a crowd and used against the room that fired it.
  */
 
 import { createPool } from "../core/pool.js";
 import { arena } from "./arena.js";
-import { enemies } from "./enemies.js";
+import { enemies, TURRET_BEHAVIORS } from "./enemies.js";
 import { explode, hurtPlayer } from "./combat.js";
 import { quantiseToBeats } from "../core/rhythm.js";
 
@@ -123,11 +124,25 @@ export function updateMissiles(run, dt) {
   }
 }
 
-/** Launches one missile from a random living enemy, if none is already in flight. */
+/**
+ * Launches one missile from a random living *turret-family* enemy, if none is already in
+ * flight. Used to pick from any living enemy at all, whatever it actually was — a chaser or a
+ * flanker firing a "rocket" it had no business having read as a normal enemy randomly
+ * inheriting a turret's own weapon. Restricted to TURRET_BEHAVIORS (see enemies.js), the exact
+ * same classification the render layer already uses to decide which enemies get a gun barrel
+ * drawn on them at all, so a missile only ever comes from something that visibly has one.
+ */
 function tryLaunch(run) {
   if (run.floorIndex < MIN_FLOOR || missiles.count > 0 || enemies.count === 0) return;
 
-  const source = enemies.items[run.rng.int(0, enemies.count - 1)];
+  const turrets = [];
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    if (TURRET_BEHAVIORS.has(e.behavior)) turrets.push(e);
+  }
+  if (turrets.length === 0) return;
+
+  const source = turrets[run.rng.int(0, turrets.length - 1)];
   launchMissileFrom(source.x, source.y, run.player.x, run.player.y);
 }
 

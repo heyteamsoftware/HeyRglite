@@ -83,6 +83,7 @@ import {
   attachFeedback,
   setHaptics,
   upgradeFeedback,
+  DEATH_SCREEN_DELAY,
   bossPhaseFeedback,
   markUserGesture,
 } from "./game/feedback.js";
@@ -1329,12 +1330,12 @@ function onDeath(payload) {
   const wasHard = run.hardMode;
   const wasWaves = run.wavesMode;
 
-  // A real defeat holds off putting the results screen up over the canvas for a beat — long
-  // enough for the ship's own explosion (see feedback.js's DEATH handler) to actually play,
-  // instead of being cut off the same frame it starts. A win has nothing to wait for: there is
-  // no ship-death moment to see, so it cuts to the results screen the instant it's ready, same
-  // as it always has.
-  const deathScreenDelay = payload?.won ? 0 : 700;
+  // A real defeat holds off putting the results screen up over the canvas until the ship's own
+  // three-beat death sequence (see feedback.js's DEATH handler) has actually finished playing,
+  // sweep and all — DEATH_SCREEN_DELAY is exported from there so the two can never drift out
+  // of sync with each other. A win has nothing to wait for: there is no ship-death moment to
+  // see, so it cuts to the results screen the instant it's ready, same as it always has.
+  const deathScreenDelay = payload?.won ? 0 : DEATH_SCREEN_DELAY;
   // Captured now rather than read off `run` inside the timeout below: `run` itself is a mutable
   // outer binding (could in principle be reassigned before this fires), and every value the
   // screen needs is already known at this exact point anyway.
@@ -1554,6 +1555,13 @@ function update(dt) {
     // Nothing to dodge on a menu or a pause: the arena's full look comes back.
     clarity += (1 - clarity) * Math.min(1, dt / CLARITY_RISE);
     setEffectClarity(clarity);
+    // The death sequence's own final blast (see feedback.js's DEATH handler) still has to
+    // finish sweeping through the room after control is already gone and mode has already
+    // flipped to "dead" — updateRun() itself now keeps just that one system moving once
+    // `run.over` is set (see its own early branch), everything else stays exactly where it
+    // died. Skipped whenever there's nothing left animating, so a run that ends any other way
+    // (menu, pause, victory) never pays for a check it has no use for.
+    if (mode === "dead" && run?.room?.clearWave) updateRun(run, dt);
     return;
   }
 

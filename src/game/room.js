@@ -377,6 +377,10 @@ export function createRoom(
     minefield,
     /** @type {{x:number,y:number,radius:number}[]} */
     mines: minefield ? buildMinefield(rng) : [],
+    /** The slow shockwave the room's actual last kill (or an ally cruiser going down) sets
+     *  off — see startClearWave() in combat.js and updateClearWave() in run.js. Null whenever
+     *  none is currently expanding. */
+    clearWave: /** @type {{x:number,y:number,radius:number,maxRadius:number,speed:number,destructive:boolean,pulsedAt:number}|null} */ (null),
     /** True for the asteroid field room — see asteroidfield.js for the rocks, updateRoom()
      * for what keeps them coming, and scene.js for the render. Cleared the same way an
      * ordinary combat room is, by its own wave pool running dry — see the "remaining === 0"

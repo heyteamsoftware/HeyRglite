@@ -62,6 +62,13 @@ const CHAINER_CHARGE_SPEED_MULT = 1.9;
  *  number for its serpent, so this reads as a real (if smaller) relative of it. */
 export const SNAKE_SEGMENT_COUNT = 5;
 
+/** Every behaviour that mounts a visible gun barrel (see drawTurrets() in scene.js) — a fixed
+ *  emplacement or a UFO's own mounted cannon, never something that just happens to be armed.
+ *  The single source of truth for "is this enemy a turret" anywhere that classification
+ *  matters — the render layer's own barrel, and missiles.js's tryLaunch(), which restricts the
+ *  room-wide missile scheduler to picking one of these rather than any random living enemy. */
+export const TURRET_BEHAVIORS = new Set(["keepDistance", "orbit", "turret", "sentry", "mothership"]);
+
 /**
  * Whether the room still has enemies queued or waves left to send. Owned by run.js, which is
  * the only place that can see a room at all — set once per frame, right before updateEnemies()

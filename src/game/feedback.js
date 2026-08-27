@@ -33,6 +33,18 @@ import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { setSfxPan } from "../core/audio.js";
 import { ELITE_ENEMY_IDS } from "./room.js";
+import { startClearWave, CLEAR_WAVE_CROSS_TIME } from "./combat.js";
+
+/** Beats of the player's own death sequence — see the DEATH handler below. Two small
+ *  explosions building up, then the real one, exported so main.js can hold the results screen
+ *  off the canvas for exactly as long as the sequence (and the sweep it sets off) actually
+ *  takes, rather than a fixed guess that could land before or after it. */
+export const DEATH_SMALL_EXPLOSION_1_DELAY = 300;
+export const DEATH_SMALL_EXPLOSION_2_DELAY = 700;
+export const DEATH_BIG_EXPLOSION_DELAY = 1150;
+/** The big explosion's own sweep takes as long to finish as any other clear-wave — see
+ *  startClearWave() in combat.js — so the results screen waits for the whole thing. */
+export const DEATH_SCREEN_DELAY = DEATH_BIG_EXPLOSION_DELAY + CLEAR_WAVE_CROSS_TIME * 1000;
 
 /** The elite room's own archetype spawn, reused here to give an elite kill its own explosion
  *  — see the `finisher`-branch precedent right below in the KILL handler, same idea for a kill
@@ -310,6 +322,32 @@ export function attachFeedback(run) {
     addGridImpulse(x, y, 22, 150, 0.6);
     sfx.killFor(id, pitch);
     addShake(1.2);
+  });
+
+  on(EVENTS.MULTI_KILL, ({ x, y }) => {
+    // A blast that lands ten-plus kills at once earns its own beat, distinct from any single
+    // one of those kills' own death effect — a bright gold ring, since that is the same colour
+    // the game already spends on "this one mattered" (the finisher's own burst, a boss orb).
+    burst(x, y, 30, "#fff3c4", { speed: 260, size: 3.2, life: 0.6 });
+    shockwave(x, y, 90, "#fff3c4");
+    sfx.upgrade();
+    addShake(3);
+    vibrate([20, 30, 40]);
+  });
+
+  on(EVENTS.CLEAR_WAVE_PULSE, ({ x, y, radius }) => {
+    // The wave's own leading edge pushing the grid outward as it travels — see
+    // updateClearWave() in run.js, which throttles this to roughly every 40 units of growth
+    // rather than firing every frame.
+    addGridImpulse(x, y, 16, radius, 0.5);
+  });
+
+  on(EVENTS.CLEAR_WAVE_HAZARD, ({ x, y, kind }) => {
+    // A mine or a loose asteroid caught by the room-clear shockwave — vaporised outright (see
+    // updateClearWave()), so the debris reads as disintegration rather than an ordinary break.
+    const color = kind === "mine" ? "#ff9d4d" : "#9c8a72";
+    fragment(x, y, color, kind === "mine" ? 14 : 22);
+    burst(x, y, 10, "#5dffa0", { speed: 140, size: 2.4, life: 0.4 });
   });
 
   on(EVENTS.DAMAGED, ({ amount, dodged, x, y, revived, shielded, tookHullDamage }) => {
@@ -592,29 +630,56 @@ export function attachFeedback(run) {
     if (won) {
       sfx.victory();
       vibrate([60, 80, 60, 80, 200]);
-    } else {
-      sfx.defeat();
-      addShake(14);
-      vibrate([120, 80, 200]);
-      // The player's own ship going down never had anything to look at — showDeathScreen()
-      // in main.js used to cut to the results DOM overlay the same frame this fires, so the
-      // canvas never got a chance to show the moment at all. It now holds off calling that for
-      // a beat specifically so this has time to actually play: a real explosion at the ship's
-      // own position, in its own hull colour, with the same weight a boss going down gets.
-      const player = r?.player;
-      if (player) {
-        const size = player.stats.size;
-        const heading = Math.atan2(player.velocityY, player.velocityX);
-        fragment(player.x, player.y, COLORS.player, size * 2, 0, 0);
-        shatterEdges(player.x, player.y, COLORS.player, size * 1.8, 4, heading);
-        burst(player.x, player.y, 22, "#fff3c4", { speed: 240, size: 3.6, life: 0.6 });
-        shockwave(player.x, player.y, size * 3, COLORS.player);
-        lingeringSmoke(player.x, player.y, 6, size);
-        addHitstop(0.12);
-        addFlash(0.7);
-        addAberration(0.6);
-      }
+      return;
     }
+    sfx.defeat();
+    vibrate([120, 80, 200]);
+    // The player's own ship going down used to explode the same instant control was lost —
+    // one flat beat, then straight to the results screen. It now loses control first and
+    // explodes in three: two small warning blasts, then a real one with the same weight a
+    // boss going down gets, which sweeps through and clears the room the same way the room's
+    // own last kill does (see startClearWave() in combat.js) — there is nothing left in the
+    // run to protect by then. showDeathScreen() in main.js holds off exactly as long as this
+    // whole sequence takes (DEATH_SCREEN_DELAY, exported above) rather than a fixed guess.
+    const player = r?.player;
+    if (!player) return;
+    const px = player.x;
+    const py = player.y;
+    const size = player.stats.size;
+    const heading = Math.atan2(player.velocityY, player.velocityX);
+
+    setTimeout(() => {
+      burst(px, py, 10, "#fff3c4", { speed: 160, size: 2.6, life: 0.4 });
+      shockwave(px, py, size * 1.3, COLORS.player);
+      fragment(px, py, COLORS.player, size * 0.8, 0, 0);
+      addShake(3);
+      vibrate(30);
+      sfx.explosion();
+    }, DEATH_SMALL_EXPLOSION_1_DELAY);
+
+    setTimeout(() => {
+      burst(px, py, 14, "#fff3c4", { speed: 190, size: 3, life: 0.45 });
+      shockwave(px, py, size * 1.7, COLORS.player);
+      fragment(px, py, COLORS.player, size * 1.1, 0, 0);
+      addShake(5);
+      vibrate(45);
+      sfx.explosion();
+    }, DEATH_SMALL_EXPLOSION_2_DELAY);
+
+    setTimeout(() => {
+      fragment(px, py, COLORS.player, size * 2.2, 0, 0);
+      shatterEdges(px, py, COLORS.player, size * 2, 4, heading);
+      burst(px, py, 34, "#fff3c4", { speed: 280, size: 4, life: 0.7 });
+      shockwave(px, py, size * 3.5, COLORS.player);
+      lingeringSmoke(px, py, 10, size * 1.3);
+      addHitstop(0.15);
+      addFlash(0.85);
+      addAberration(0.7);
+      addShake(16);
+      sfx.bigExplosion();
+      vibrate([50, 60, 50, 60, 200]);
+      if (r.room) startClearWave(r.room, px, py, true);
+    }, DEATH_BIG_EXPLOSION_DELAY);
   });
 
   /* --- The arsenal. Each of these has to be legible at a glance in a busy room, so they

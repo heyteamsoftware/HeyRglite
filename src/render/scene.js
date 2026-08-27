@@ -12,8 +12,6 @@ import { lerp, clamp, TAU } from "../core/math.js";
 /** How far the dasher's wind-up preview line reaches. Matches its actual travel distance. */
 const DASH_PREVIEW_LENGTH = 230;
 
-/** Behaviours that actually fire at the player, and so get a tracking turret drawn on them. */
-const TURRET_BEHAVIORS = new Set(["keepDistance", "orbit", "turret", "sentry", "mothership"]);
 
 /**
  * How far a turret's barrel actually reaches from its own mount point — i.e. where the muzzle
@@ -114,7 +112,7 @@ import { COLORS } from "../data/balance.js";
 import { t } from "../data/texts.js";
 import { arena } from "../game/arena.js";
 import { SURVIVAL_DURATION } from "../game/room.js";
-import { enemies, SNAKE_SEGMENT_SPACING, sampleSnakeTrail } from "../game/enemies.js";
+import { enemies, SNAKE_SEGMENT_SPACING, sampleSnakeTrail, TURRET_BEHAVIORS } from "../game/enemies.js";
 import { playerShots, enemyShots } from "../game/projectiles.js";
 import { pickups } from "../game/pickups.js";
 import { missiles } from "../game/missiles.js";
@@ -198,6 +196,7 @@ export function renderScene(run, alpha, hint) {
   drawFloorGrid(ctx, run.time, px, py, run.room?.boss?.hazards);
   drawHitRipples(ctx);
   drawLightPass(ctx, run, alpha);
+  if (run.room?.clearWave) drawClearWave(ctx, run.room.clearWave);
 
   // The walls breathe with the beat. Kept to a brightness change on a line that is already
   // there: anything that added area or moved would compete with enemy bullets for attention,
@@ -1000,6 +999,29 @@ function drawFloorGrid(ctx, time, playerX, playerY, hazards) {
     }
   }
 
+  ctx.restore();
+}
+
+/**
+ * The room-clear shockwave: a thick, bright ring riding the exact leading edge of
+ * `run.room.clearWave`'s own growing radius (see startClearWave() in combat.js and
+ * updateClearWave() in run.js, which is what actually vaporises anything it reaches — this is
+ * only the picture of that, drawn every frame at whatever radius the real one has reached so
+ * far). A second, fainter ring trails it, so the wave reads as a real front pushing outward
+ * rather than a single expanding circle.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x:number, y:number, radius:number, maxRadius:number}} wave
+ */
+function drawClearWave(ctx, wave) {
+  const fade = 1 - clamp(wave.radius / wave.maxRadius, 0, 1);
+  if (fade <= 0.01) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(arena.left, arena.top, arena.width, arena.height);
+  ctx.clip();
+  ctx.globalCompositeOperation = "lighter";
+  ring(ctx, wave.x, wave.y, wave.radius, `rgba(93, 255, 160, ${(fade * 0.8).toFixed(3)})`, 8);
+  ring(ctx, wave.x, wave.y, Math.max(0, wave.radius - 22), `rgba(93, 255, 160, ${(fade * 0.3).toFixed(3)})`, 4);
   ctx.restore();
 }
 

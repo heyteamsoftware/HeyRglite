@@ -1252,6 +1252,61 @@ const MINE_AVOID_RADIUS = 50;
 /** How hard that steering pushes, per second, right at the mine's own edge. */
 const MINE_AVOID_STRENGTH = 420;
 
+/**
+ * Advances the room's own clear-wave, if a real payoff moment just set one off — see
+ * startClearWave() in combat.js. Grows outward regardless; only a *destructive* wave (the
+ * room's actual last kill, never an ally cruiser going down) vaporises any mine or loose
+ * asteroid it sweeps over on the way.
+ * @param {Run} run @param {number} dt
+ */
+function updateClearWave(run, dt) {
+  const room = run.room;
+  const wave = room?.clearWave;
+  if (!wave) return;
+
+  wave.radius += wave.speed * dt;
+  const radiusSq = wave.radius * wave.radius;
+
+  // Pushes the floor grid outward as the wave's own leading edge passes over it — throttled
+  // to every ~40 units of growth rather than every frame, since addGridImpulse's own ring
+  // already lingers well past a single frame (see effects.js).
+  if (wave.radius - wave.pulsedAt >= 40) {
+    wave.pulsedAt = wave.radius;
+    emit(EVENTS.CLEAR_WAVE_PULSE, { x: wave.x, y: wave.y, radius: wave.radius });
+  }
+
+  if (!wave.destructive) {
+    if (wave.radius >= wave.maxRadius) room.clearWave = null;
+    return;
+  }
+
+  for (let i = room.mines.length - 1; i >= 0; i--) {
+    const mine = room.mines[i];
+    const dx = mine.x - wave.x;
+    const dy = mine.y - wave.y;
+    if (dx * dx + dy * dy <= radiusSq) {
+      room.mines.splice(i, 1);
+      emit(EVENTS.CLEAR_WAVE_HAZARD, { x: mine.x, y: mine.y, kind: "mine" });
+    }
+  }
+
+  // Vaporised outright rather than run through hitAsteroid() — a room-clearing shockwave
+  // annihilates what's left in its path, it does not merely crack it into smaller pieces.
+  for (let i = 0; i < asteroids.count; ) {
+    const a = asteroids.items[i];
+    const dx = a.x - wave.x;
+    const dy = a.y - wave.y;
+    if (dx * dx + dy * dy <= radiusSq) {
+      emit(EVENTS.CLEAR_WAVE_HAZARD, { x: a.x, y: a.y, kind: "asteroid" });
+      asteroids.release(i);
+      continue;
+    }
+    i++;
+  }
+
+  if (wave.radius >= wave.maxRadius) room.clearWave = null;
+}
+
 /** How often Eclipse triggers, and how long the blackout itself lasts. */
 const ECLIPSE_INTERVAL = 15;
 const ECLIPSE_DURATION = 1;
@@ -1681,7 +1736,15 @@ function updateBountyEncounter(run, dt) {
  * @param {number} dt
  */
 export function updateRun(run, dt) {
-  if (run.over) return;
+  if (run.over) {
+    // Everything else stays frozen exactly where it died — the player has already lost
+    // control — but the death sequence's own final blast (see feedback.js's DEATH handler)
+    // still needs to actually sweep through and clear the room the same way the room's own
+    // last kill does, so its own updateClearWave() keeps running through the "over" state
+    // instead of freezing mid-radius.
+    if (run.room?.clearWave) updateClearWave(run, dt);
+    return;
+  }
 
   // An orb jump takes priority over the choice freeze below, not just over ordinary
   // simulation: its whole point is that the choice screen rides through it rather than
@@ -1735,6 +1798,7 @@ export function updateRun(run, dt) {
   // Minefield rooms carry no wave state at all — the only hazard is walking into a mine, so
   // that check lives here rather than in updateRoom (which never runs for a "cleared" room).
   if (run.room?.minefield) updateMinefield(run, dt);
+  if (run.room?.clearWave) updateClearWave(run, dt);
 
   // Enemies read the player's position after it has moved this step, so they never chase
   // a stale target. Dashers are scheduled first, so a newly-picked dasher's overlay is

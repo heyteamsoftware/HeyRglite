@@ -23,6 +23,7 @@ import { rerollEntireBuild } from "./abilities.js";
 import { damageBoss, shieldBlocks, BOSSES } from "./bosses.js";
 import { destroyPickupsInRadius, dropPickup } from "./pickups.js";
 import { asteroids, hitAsteroid } from "./asteroids.js";
+import { arena } from "./arena.js";
 import { fieldAsteroids, hitFieldAsteroid } from "./asteroidfield.js";
 import { bankOverload, tryBombardment } from "./arsenal.js";
 
@@ -379,9 +380,35 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
     if (s.explosionRadius > 0) explode(run, x, y, s.explosionRadius, s.explosionDamage);
     if (s.contagion > 0) spreadStatuses(enemy, 70);
     chargeStar(run);
+    if (finisher && room) startClearWave(room, x, y);
   }
 
   return died;
+}
+
+/** How fast the room-clear shockwave crosses the arena — tuned to actually be watched, not
+ *  just registered. A flat time-to-cross rather than a flat speed, so a wide phone screen and
+ *  a narrow one both take the same beat to sweep, however far that physically is. */
+export const CLEAR_WAVE_CROSS_TIME = 1.6;
+
+/**
+ * Starts the slow shockwave a real payoff moment sets off — see updateClearWave() in run.js
+ * for what it does as it grows (deforms the grid, and — only when `destructive` — vaporises
+ * any mine or loose asteroid still in the room) and drawClearWave() in scene.js for how it's
+ * drawn. The room's actual last kill uses this destructively (see the `finisher` branch
+ * above); an ally cruiser going down (see updateOneCruiser() in cruiser.js) reuses the exact
+ * same wave purely for the spectacle — it has nothing left to prove by clearing hazards too.
+ * @param {import('./room.js').Room} room @param {number} x @param {number} y
+ * @param {boolean} [destructive]
+ */
+export function startClearWave(room, x, y, destructive = true) {
+  const maxRadius = Math.hypot(arena.width, arena.height) * 0.6;
+  room.clearWave = {
+    x, y, radius: 0, maxRadius, speed: maxRadius / CLEAR_WAVE_CROSS_TIME,
+    destructive,
+    // The radius the last grid-deforming pulse fired at — see updateClearWave() in run.js.
+    pulsedAt: 0,
+  };
 }
 
 /**
@@ -458,6 +485,9 @@ export function explode(run, x, y, radius, damage, destroysLoot = false) {
   // A strong blast throws bodies clear of it, falling off toward the edge of its own radius
   // rather than landing with the same shove right up against the rim as at the centre.
   const knockStrength = Math.min(EXPLOSION_KNOCK_CAP, radius * 3.2);
+  // Counted so a single blast that happens to catch a whole crowd at once can pay out its own
+  // reward below — see MULTI_KILL_THRESHOLD.
+  let killedHere = 0;
   for (let i = 0; i < enemies.count; ) {
     const e = enemies.items[i];
     const dx = e.x - x;
@@ -469,9 +499,16 @@ export function explode(run, x, y, radius, damage, destroysLoot = false) {
       // Caught in the blast, not just shoved by it: stunned long enough to just drift on the
       // knockback above rather than fighting it with its own steering the very same frame.
       e.frozenTime = Math.max(e.frozenTime, EXPLOSION_STUN_DURATION);
-      if (damageEnemy(i, damage, false, x, y)) continue;
+      if (damageEnemy(i, damage, false, x, y)) {
+        killedHere++;
+        continue;
+      }
     }
     i++;
+  }
+  if (killedHere >= MULTI_KILL_THRESHOLD) {
+    dropPickup("heal", x, y, MULTI_KILL_HEAL, run.rng.next);
+    emit(EVENTS.MULTI_KILL, { x, y, count: killedHere });
   }
 
   // Asteroids catch it too — a rocket, a mine or anything else routed through here breaks one
@@ -535,6 +572,12 @@ const EXPLOSION_KNOCK_CAP = 420;
  *  knockback alone before its own behaviour takes back over. Extended alongside the stronger
  *  knockback above, so the whole tumble actually finishes before control comes back. */
 const EXPLOSION_STUN_DURATION = 0.7;
+/** How many kills one single blast has to land at once to count as a multi-kill. */
+const MULTI_KILL_THRESHOLD = 10;
+/** The heal a multi-kill blast leaves behind — well above an ordinary notable-kill drop (see
+ *  NOTABLE_KILL_HEAL in run.js), since landing ten kills in one blast is rarer than any single
+ *  enemy this game has. */
+const MULTI_KILL_HEAL = 20;
 /** A regular shot's own knockback is much lighter than an explosion's — a deflection, not a
  *  throw. */
 const SHOT_KNOCK_CAP = 55;

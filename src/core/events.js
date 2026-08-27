@@ -116,6 +116,16 @@ export const EVENTS = {
    *  presentational, fires alongside the shield's own `.alive = false` in bosses.js so the
    *  break gets a real visual moment instead of the plate just vanishing on the next frame. */
   SHIELD_BREAK: "onShieldBreak",
+  /** The room-clear shockwave (see startClearWave() in combat.js) has just swept over and
+   *  vaporised one mine or one loose asteroid on its way outward. */
+  CLEAR_WAVE_HAZARD: "onClearWaveHazard",
+  /** Fires every ~40 units the room-clear shockwave grows, so its own leading edge can push
+   *  the floor grid outward as it travels rather than only at the very start. */
+  CLEAR_WAVE_PULSE: "onClearWavePulse",
+  /** A single blast (an explosion, a chain, anything hitting several enemies at once) has just
+   *  killed 10 or more of them in one go — a multi-kill worth its own reward, not just a
+   *  bigger version of an ordinary kill. */
+  MULTI_KILL: "onMultiKill",
   /** An enemy has just spawned, whatever kind — fires from spawnEnemy() itself, so every spawn
    *  site (room.js, wavesmode.js, bountyhunter.js) reports through the one place. Currently
    *  only listened for by the Lore tab's own discovery tracking (main.js), which cares about a
