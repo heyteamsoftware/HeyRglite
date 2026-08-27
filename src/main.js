@@ -526,19 +526,6 @@ function announceRoom(room, time) {
 }
 
 /**
- * Plays one voice line with the music ducked out from under it for its whole length, same
- * treatment announceRoom()'s own lines get — without this a short, quiet clip playing under a
- * loud combat track is effectively inaudible, which is what was happening to every one of the
- * bounty hunter's own lines. Routed through the same queue as the narrator: if a room's own
- * intro line is still playing, this waits behind it rather than talking over it — the rule is
- * the narrator always goes first, no exceptions, this included.
- * @param {string} clip
- */
-function playDuckedVoice(clip) {
-  playSequencedVoice(clip);
-}
-
-/**
  * Which acoustic space a room actually is, as far as the reverb is concerned — see
  * ROOM_REVERB_SCALE in core/audio.js for what each key sounds like. A room's `type` alone is
  * not enough: an asteroid-field room and a corridor fight are both `"combat"` and should sound
@@ -788,6 +775,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/playervsbounty_youagain.mp3");
   preloadVoice("audio/vo/player_firstbounty.mp3");
   preloadVoice("audio/vo/player_bountywhere.mp3");
+  preloadVoice("audio/vo/player_bountydeath.mp3");
   preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
@@ -910,8 +898,19 @@ function startRun(options = {}) {
       }, SILENT_REPLY_DELAY);
     });
   });
-  // A kill has nothing left to talk back to — same ducked line as before, no card.
-  on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
+  // The kill itself still has no card of its own — a death cry needs no caption — but the
+  // player gets the last word once it finishes, the same beat every other bounty outcome ends
+  // on. Pinned to the run that asked for it, same reasoning as triggerCommunication()'s own
+  // `askedBy` capture just above: this is the floor 5 finale, but the clip can still outlive a
+  // quit-to-menu.
+  on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => {
+    const askedBy = run;
+    playSequencedVoice("audio/vo/bounty_hunter_death.mp3", () => {
+      if (!run || run !== askedBy) return;
+      triggerCharacterAnnounce("rgplayer", t("playerBountyDeath"), run.time);
+      playSequencedVoice("audio/vo/player_bountydeath.mp3");
+    });
+  });
   // Fleeing is different: he's still there, taunting on the way out, so it gets the full
   // two-beat exchange every other arrival/departure does — his own card and line, then the
   // player's reply once it finishes.
