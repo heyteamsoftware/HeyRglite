@@ -446,8 +446,33 @@ const BOSS_ENCOUNTER_LINES = {
 };
 
 /** The character's own introduction — ten interchangeable lines, one picked at random the one
- *  time real floor 1's own 1-1 opens (see the run-start block in startRun()). */
+ *  time real floor 1's own 1-1 opens (see maybePlayStartLine() below). */
 const PLAYER_START_LINES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+/**
+ * The character's own introduction, once per run, the first time real floor 1's own 1-1 opens.
+ * Two different paths land here: a fresh non-tutorial run reaches it directly (through
+ * startRun()'s own post-createRun block, before the ENTER_ROOM listener exists to hear that
+ * first room), while a run that just finished the tutorial reaches the very same room through
+ * advance()/enterRoom() instead — which does fire ENTER_ROOM — so this is called from both
+ * places rather than just the first. The startLinePlayed latch (reset per run) keeps it to
+ * exactly one line no matter which path got there.
+ * @param {import('./game/run.js').Run} run @param {import('./game/room.js').Room|null} room
+ */
+function maybePlayStartLine(run, room) {
+  if (startLinePlayed || !room || room.floor?.index !== 1 || room.roomIndex !== 0) return;
+  startLinePlayed = true;
+  const askedBy = run;
+  const n = 1 + Math.floor(Math.random() * PLAYER_START_LINES.length);
+  // A beat longer than the ordinary SILENT_REPLY_DELAY — this is the very first thing the
+  // player hears from their own character, so it gets an extra second to let the room's own
+  // arrival settle before he speaks, rather than talking the instant the screen appears.
+  setTimeout(() => {
+    if (!run || run !== askedBy) return;
+    triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (`playerStart${n}`)), run.time);
+    playSequencedVoice(`audio/vo/player_start${n}.mp3`);
+  }, SILENT_REPLY_DELAY + 1000);
+}
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
 const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `audio/vo/boss_scream${n}.mp3`);
@@ -580,6 +605,9 @@ let floorAnnounceIndex = 0;
 let floorAnnounceStart = 0;
 /** Floor last announced, so arriving at the same one again never repeats it. -1 before any. */
 let floorAnnounced = -1;
+/** Latches once the character's own floor-1-1 introduction has played for the current run —
+ *  see maybePlayStartLine(). Reset per run alongside floorAnnounced above. */
+let startLinePlayed = false;
 
 /** The character card's own state: portrait id, its line, and when it started. An empty
  *  portrait means "not showing" — same pattern the banner text above uses. */
@@ -848,6 +876,7 @@ function startRun(options = {}) {
   // be able to announce floor 1 again, which it could not if the last run left the latch set.
   floorAnnounceName = "";
   floorAnnounced = -1;
+  startLinePlayed = false;
   rgLineCooldownUntil = 0;
   rgIdleTimer = nextRgIdleDelay();
 
@@ -1029,6 +1058,10 @@ function startRun(options = {}) {
     if (room.type === "boss") musicSilenceTimer = Math.max(musicSilenceTimer, BOSS_ENTRANCE_SILENCE);
     // The tutorial keeps its own calm menu track going; the fight announcer would fight it.
     if (run && !run.tutorial) announceRoom(room, run.time);
+    // A run that just finished the tutorial lands on real floor 1's own 1-1 through this exact
+    // event (see advance() in run.js) rather than through startRun()'s own post-createRun call
+    // below — same room, same introduction, just arriving by the other door.
+    if (run && !run.tutorial) maybePlayStartLine(run, room);
     if (room.type === "combat" || room.type === "elite" || room.type === "boss") {
       triggerRgLine("room", room.type === "boss" ? 1 : 0.3);
     }
@@ -1061,20 +1094,7 @@ function startRun(options = {}) {
       floorAnnounceIndex = run.room.floor.index;
       floorAnnounceStart = run.time;
     }
-    // The character's own introduction — one random line out of ten, only on real floor 1's
-    // own 1-1 (never the tutorial's, and never a dev/debug run dropped in somewhere else), so
-    // it plays exactly once per genuine run at the very moment it opens. Delayed the same beat
-    // as every other "player's own reaction" card so it doesn't talk over the room's own
-    // announcer line.
-    if (run.room?.floor?.index === 1 && run.room.roomIndex === 0) {
-      const askedBy = run;
-      const n = 1 + Math.floor(Math.random() * PLAYER_START_LINES.length);
-      setTimeout(() => {
-        if (!run || run !== askedBy) return;
-        triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (`playerStart${n}`)), run.time);
-        playSequencedVoice(`audio/vo/player_start${n}.mp3`);
-      }, SILENT_REPLY_DELAY);
-    }
+    maybePlayStartLine(run, run.room);
   }
   setRoomReverb(reverbKeyFor(run.room));
   // Only now, with every listener above already registered — collecting the orb below fires
