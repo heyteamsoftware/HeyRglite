@@ -32,6 +32,13 @@ import { shapeSides } from "../render/draw.js";
 import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { setSfxPan } from "../core/audio.js";
+import { ELITE_ENEMY_IDS } from "./room.js";
+
+/** The elite room's own archetype spawn, reused here to give an elite kill its own explosion
+ *  — see the `finisher`-branch precedent right below in the KILL handler, same idea for a kill
+ *  that is notable for a different reason (see NOTABLE_HEAL_IDS in run.js, the same reasoning
+ *  behind why these specific ids drop guaranteed healing). */
+const ELITE_KILL_IDS = new Set(ELITE_ENEMY_IDS);
 
 /**
  * Where an on-screen x lands in the stereo field, -1 left to 1 right. The arena is a fixed
@@ -132,7 +139,14 @@ export function attachFeedback(run) {
     // coming from the direction it really arrived from rather than a straight line to the
     // ship that may no longer be true.
     const incoming = Math.atan2(enemy.y - fromY, enemy.x - fromX);
-    impactSparks(enemy.x, enemy.y, incoming, crit ? "#fff2a8" : "#ffffff", crit ? 8 : 4);
+    impactSparks(enemy.x, enemy.y, incoming, crit ? "#fff2a8" : "#ffffff", crit ? 10 : 5);
+    // A tiny ring, right on the point of impact — every ordinary hit used to be sparks alone,
+    // which read fine in isolation but thin against a boss's own much louder hazard/hit
+    // language. This is the same 'ring' particle kind the boss-orb pickup and shield-break
+    // already use, just small and quick here, so a hit reads as a real point of contact.
+    burst(enemy.x, enemy.y, 1, crit ? "#fff2a8" : "#ffffff", {
+      kind: "ring", speed: 0, size: crit ? 10 : 6, life: crit ? 0.22 : 0.16,
+    });
     setSfxPan(panFor(enemy.x));
     if (crit) {
       sfx.crit();
@@ -185,6 +199,24 @@ export function attachFeedback(run) {
       addShake(5);
       addAberration(0.35);
       vibrate([25, 40, 70]);
+      return;
+    }
+    // An elite room's own archetype — six of them, floor 3 and up, one per elite room on top
+    // of its usual mothership. They already drop guaranteed healing on death (see run.js's
+    // NOTABLE_HEAL_IDS) precisely because these are set-piece fights, not routine wave kills —
+    // a death this notable earns its own explosion instead of falling through to whichever of
+    // the ordinary per-behavior branches below its actual behavior happens to share.
+    if (ELITE_KILL_IDS.has(id)) {
+      fragment(x, y, tint, radius * 1.5, inheritX, inheritY);
+      shatterEdges(x, y, tint, radius * 1.5, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
+      burst(x, y, 16, "#fff3c4", { speed: 200, size: 3, life: 0.5 });
+      shockwave(x, y, radius * 1.6, tint);
+      addGridImpulse(x, y, 38, 220, 0.75);
+      sfx.killFor(id, pitch);
+      sfx.bigExplosion();
+      addShake(3);
+      addAberration(0.18);
+      vibrate([20, 30, 50]);
       return;
     }
     // Every archetype dies its own way. The four debris functions in effects.js each describe
@@ -343,12 +375,32 @@ export function attachFeedback(run) {
     // Centred: the door is the whole room's own event, not a sound coming from one point in it.
     setSfxPan(0);
     sfx.door();
+    // A room going quiet used to be silent, presentation-wise — the music simply paused (see
+    // main.js's own CLEAR_ROOM handler). One ring sweeping out from the middle of the arena,
+    // fading as it goes, gives that "power down" beat something to actually look at, the same
+    // way the room's own reward already lights up when it appears.
+    const cx = arena.left + arena.width / 2;
+    const cy = arena.top + arena.height / 2;
+    shockwave(cx, cy, Math.max(arena.width, arena.height) * 0.6, COLORS.ally);
+    addGridImpulse(cx, cy, 20, Math.max(arena.width, arena.height) * 0.7, 1.1);
   });
 
-  on(EVENTS.ROOM_TRANSITION, () => {
+  on(EVENTS.ROOM_TRANSITION, ({ floorJump }) => {
     setSfxPan(0);
     sfx.warp();
     vibrate([20, 40, 30, 40, 80]);
+    // A floor jump gets a real send-off — the ordinary room-to-room warp already reads as a
+    // beat between fights, but landing on a whole new floor deserves more than that same beat
+    // stretched out. A quick one-two of white-hot rings at the moment the jump actually begins,
+    // matching the weight (if not the duration) of a boss going down.
+    if (floorJump) {
+      const cx = arena.left + arena.width / 2;
+      const cy = arena.top + arena.height / 2;
+      burst(cx, cy, 40, "#fff3c4", { speed: 340, size: 3.4, life: 0.7 });
+      shockwave(cx, cy, arena.width * 0.7, "#9fd8ff");
+      setTimeout(() => shockwave(cx, cy, arena.width * 0.9, "#fff3c4"), 130);
+      addFlash(0.45);
+    }
   });
 
   on(EVENTS.MOTHERSHIP_DEATH, ({ x, y, color, size }) => {
@@ -388,6 +440,20 @@ export function attachFeedback(run) {
     vibrateThrottled("shield", 5, 110);
   });
 
+  on(EVENTS.SHIELD_BREAK, ({ x, y }) => {
+    // A real fragmentation, reusing the same shatterEdges/collapseDebris pair the armoured
+    // enemy archetypes die with — the plate used to just stop being drawn (see drawShields()
+    // in boss_render.js), with nothing marking the exact frame it actually broke.
+    shatterEdges(x, y, "#c8ebff", 70, 10, 0);
+    collapseDebris(x, y, "#7ec8ff", 60, 8, 0);
+    burst(x, y, 14, "#c8ebff", { speed: 180, size: 2.6, life: 0.45 });
+    shockwave(x, y, 90, "#7ec8ff");
+    addGridImpulse(x, y, 30, 200, 0.6);
+    sfx.crit();
+    addShake(2.5);
+    vibrate([15, 20, 30]);
+  });
+
   on(EVENTS.BOSS_ORB, () => {
     // Distinct from an ordinary pickup: this is one third (or one fifth) of the whole fight.
     sfx.upgrade();
@@ -408,6 +474,37 @@ export function attachFeedback(run) {
     // and queued through the same narrator-first communication card every other ally uses —
     // this unducked playVoice() call used to talk straight over whatever else was playing.
     sfx.jetPass();
+  });
+
+  // Every ally that flies in used to just appear on screen with nothing marking the moment —
+  // the girlfriend, the summoned cruiser squad, the medic ship — while the room-to-room warp
+  // already has its own whole visual language for "something just arrived through space" (see
+  // drawRoomTransition() in scene.js). These reuse that same cyan/white warp-in palette at a
+  // single point instead, small and local rather than filling the arena, so it reads as one
+  // more thing sharing that language, not a copy of the jump itself.
+  on(EVENTS.GIRLFRIEND_JOIN, ({ x, y }) => {
+    burst(x, y, 18, "#ff5fd1", { speed: 200, size: 3, life: 0.5 });
+    shockwave(x, y, 60, "#ff5fd1");
+    addFlash(0.12);
+  });
+
+  on(EVENTS.CRUISER_SQUAD_ARRIVE, ({ x, y }) => {
+    burst(x, y, 20, COLORS.ally, { speed: 220, size: 3, life: 0.5 });
+    shockwave(x, y, 70, COLORS.ally);
+    addFlash(0.12);
+  });
+
+  on(EVENTS.MEDIC_SHIP_ATTACH, ({ x, y }) => {
+    burst(x, y, 16, "#5dffa0", { speed: 190, size: 2.6, life: 0.45 });
+    shockwave(x, y, 50, "#5dffa0");
+    addFlash(0.1);
+    sfx.upgrade();
+  });
+
+  on(EVENTS.MEDIC_SHIP_LEAVE, ({ x, y }) => {
+    // A quieter farewell than the arrival — it's leaving, not arriving, so this reads as a
+    // release rather than another event demanding attention.
+    burst(x, y, 10, "#5dffa0", { speed: 140, size: 2, life: 0.4 });
   });
 
   on(EVENTS.COMET_INCOMING, () => {
@@ -485,7 +582,7 @@ export function attachFeedback(run) {
     vibrate([40, 60, 40, 60, 200]);
   });
 
-  on(EVENTS.DEATH, ({ won }) => {
+  on(EVENTS.DEATH, ({ won, run }) => {
     if (won) {
       sfx.victory();
       vibrate([60, 80, 60, 80, 200]);
@@ -493,6 +590,24 @@ export function attachFeedback(run) {
       sfx.defeat();
       addShake(14);
       vibrate([120, 80, 200]);
+      // The player's own ship going down never had anything to look at — showDeathScreen()
+      // in main.js used to cut to the results DOM overlay the same frame this fires, so the
+      // canvas never got a chance to show the moment at all. It now holds off calling that for
+      // a beat specifically so this has time to actually play: a real explosion at the ship's
+      // own position, in its own hull colour, with the same weight a boss going down gets.
+      const player = run?.player;
+      if (player) {
+        const r = player.stats.size;
+        const heading = Math.atan2(player.velocityY, player.velocityX);
+        fragment(player.x, player.y, COLORS.player, r * 2, 0, 0);
+        shatterEdges(player.x, player.y, COLORS.player, r * 1.8, 4, heading);
+        burst(player.x, player.y, 22, "#fff3c4", { speed: 240, size: 3.6, life: 0.6 });
+        shockwave(player.x, player.y, r * 3, COLORS.player);
+        lingeringSmoke(player.x, player.y, 6, r);
+        addHitstop(0.12);
+        addFlash(0.7);
+        addAberration(0.6);
+      }
     }
   });
 

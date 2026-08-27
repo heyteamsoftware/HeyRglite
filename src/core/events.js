@@ -86,6 +86,11 @@ export const EVENTS = {
   /** The medic ship has actually been called in — fires from triggerMedicShip() itself, not
    *  the pickup, so the test-menu button (which calls it directly) gets the same voice line. */
   MEDIC_SHIP_ARRIVE: "onMedicShipArrive",
+  /** The medic ship has actually latched onto the player and the shield/heal chain has
+   *  started — the moment the arrival itself was only ever leading up to. */
+  MEDIC_SHIP_ATTACH: "onMedicShipAttach",
+  /** The medic ship has topped the player off and is peeling away. */
+  MEDIC_SHIP_LEAVE: "onMedicShipLeave",
   /** The summoned cruiser squad has actually dropped in — fires from triggerCruiserSupport()
    *  itself, same "not the pickup" reasoning as MEDIC_SHIP_ARRIVE above. */
   CRUISER_SQUAD_ARRIVE: "onCruiserSquadArrive",
@@ -107,6 +112,10 @@ export const EVENTS = {
   /** A boss has just cleared phase 2 (moved from phase 2 into phase 3) — fires for any boss,
    *  not a specific one. */
   BOSS_PHASE2_CLEARED: "onBossPhase2Cleared",
+  /** One of a boss's shield plates has just shattered, paid out by finishing a phase — purely
+   *  presentational, fires alongside the shield's own `.alive = false` in bosses.js so the
+   *  break gets a real visual moment instead of the plate just vanishing on the next frame. */
+  SHIELD_BREAK: "onShieldBreak",
   /** An enemy has just spawned, whatever kind — fires from spawnEnemy() itself, so every spawn
    *  site (room.js, wavesmode.js, bountyhunter.js) reports through the one place. Currently
    *  only listened for by the Lore tab's own discovery tracking (main.js), which cares about a

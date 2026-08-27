@@ -150,7 +150,7 @@ export function activateGirlfriend(run) {
   const extraRooms = run.rng.int(ESCORT_EXTRA_ROOMS_MIN, ESCORT_EXTRA_ROOMS_MAX);
   run.girlfriendDepartRoomIndex = computeDepartRoomIndex(run, extraRooms);
   run.girlfriendMet = true;
-  emit(EVENTS.GIRLFRIEND_JOIN, {});
+  emit(EVENTS.GIRLFRIEND_JOIN, { x: g.x, y: g.y });
 }
 
 /**

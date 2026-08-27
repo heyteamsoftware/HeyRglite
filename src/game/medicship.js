@@ -87,6 +87,9 @@ export function updateMedicShip(run, dt) {
     if (dist <= CAPTURE_DISTANCE) {
       m.phase = "attached";
       m.orbitAngle = Math.atan2(m.y - player.y, m.x - player.x);
+      // Purely presentational — the moment the chain actually locks on and the shield/heal
+      // starts, distinct from the ship's own on-screen arrival a moment earlier.
+      emit(EVENTS.MEDIC_SHIP_ATTACH, { x: player.x, y: player.y });
     } else {
       m.x += (dx / dist) * APPROACH_SPEED * dt;
       m.y += (dy / dist) * APPROACH_SPEED * dt;
@@ -113,7 +116,11 @@ export function updateMedicShip(run, dt) {
     if (player.health < maxHealth) {
       player.health = Math.min(maxHealth, player.health + HEAL_RATE * dt);
     }
-    if (player.health >= maxHealth) m.phase = "leaving";
+    if (player.health >= maxHealth) {
+      m.phase = "leaving";
+      // Purely presentational — the moment it lets go and peels away.
+      emit(EVENTS.MEDIC_SHIP_LEAVE, { x: m.x, y: m.y });
+    }
     return;
   }
 

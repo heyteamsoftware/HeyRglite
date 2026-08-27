@@ -50,19 +50,52 @@ function drawTurrets(
   const perpX = -Math.sin(mountAngle);
   const perpY = Math.cos(mountAngle);
 
+  // A neutral gunmetal/steel barrel rather than the old olive green — nothing else hostile in
+  // the game reads as green (the enemy roster runs indigo/violet/blue, see data/enemies.js),
+  // so a green cannon on a turret or riding a blue mothership always looked like it belonged
+  // to a different game. Steel reads as "weapon" without competing with any enemy's own hue.
+  const barrel = "#aab4c4";
+  const joint = "#2a3444";
+  const socket = "#141a24";
+
   const offsets = count === 2 ? [-1, 1] : [0];
   for (const side of offsets) {
     const bx = x + perpX * lateral * side;
     const by = y + perpY * lateral * side;
-    if (embedded) circle(ctx, bx, by, size * 0.55 * scale, "#1c2419");
+    if (embedded) circle(ctx, bx, by, size * 0.55 * scale, socket);
     ctx.save();
     ctx.translate(bx, by);
     ctx.rotate(aimAngle);
-    ctx.fillStyle = "#d8e8c8";
+    ctx.fillStyle = barrel;
     ctx.fillRect(0, -width / 2, length, width);
     ctx.restore();
-    circle(ctx, bx, by, ballRadius, "#3a4a2e");
+    circle(ctx, bx, by, ballRadius, joint);
   }
+}
+
+/** How long before an actual shot the charge spark starts building — a flat window rather than
+ *  a fraction of the turret's own fire interval, so a fast-firing turret doesn't read as
+ *  permanently charged and a slow one doesn't wait almost its whole cycle to show anything. */
+const MUZZLE_CHARGE_WINDOW = 0.28;
+
+/**
+ * A bright point building at a turret's own muzzle in the instant before it actually fires —
+ * every turret-family enemy (the plain turret, the sentry, a keepDistance/orbit shooter, each
+ * mothership cannon) already telegraphs its shot with nothing but the barrel's own aim; this
+ * gives the exact moment a shot is about to leave somewhere to actually look. Reads purely off
+ * the enemy's own existing fire-cooldown field — no new timing, no change to when a shot
+ * actually goes out, just a light that grows as that number counts down to it.
+ * @param {CanvasRenderingContext2D} ctx @param {number} mx @param {number} my
+ * @param {number} aim @param {number} barrelLength @param {number} cooldown
+ */
+function drawMuzzleCharge(ctx, mx, my, aim, barrelLength, cooldown) {
+  if (!(cooldown > 0) || cooldown > MUZZLE_CHARGE_WINDOW) return;
+  const t = 1 - cooldown / MUZZLE_CHARGE_WINDOW;
+  const tipX = mx + Math.cos(aim) * barrelLength;
+  const tipY = my + Math.sin(aim) * barrelLength;
+  withGlow(ctx, `rgba(255, 236, 200, ${(0.4 + t * 0.5).toFixed(2)})`, 5 + t * 7, () => {
+    circle(ctx, tipX, tipY, 1.2 + t * 2.6, `rgba(255, 255, 255, ${(0.35 + t * 0.6).toFixed(2)})`);
+  });
 }
 import { COLORS } from "../data/balance.js";
 import { t } from "../data/texts.js";
@@ -140,7 +173,9 @@ export function renderScene(run, alpha, hint) {
     if (isBossRoom || isShopTreasureAltar) {
       ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
       ctx.fillRect(arena.left, arena.top, arena.width, arena.height);
-      drawEclipse(ctx, run.time);
+      const boss = run.room?.boss;
+      const bossHealthRatio = boss ? Math.max(0, boss.health / boss.maxHealth) : 1;
+      drawEclipse(ctx, run.time, bossHealthRatio);
     } else if (theme && run.room) {
       drawBackgroundPlanet(ctx, theme, run.room.roomIndex, run.time, warpIntensity(run));
     }
@@ -1046,11 +1081,17 @@ export function drawStarfield(ctx, time, warp = 0) {
  * around the rim. It sits behind the grid and above the floor, and the whole arena is dimmed
  * underneath it — a boss room should not look like a combat room with a bigger enemy in it.
  * @param {CanvasRenderingContext2D} ctx @param {number} time
+ * @param {number} [healthRatio] 0..1, the live boss's own health share — 1 outside a real boss
+ *   fight (shop/treasure/altar rooms borrow this same backdrop with no boss to read from, see
+ *   renderScene()'s own call site). The corona reddens and gutters as it falls, the same
+ *   reddening-toward-death cue every enemy and the boss's own body already use, so the whole
+ *   sky reflects how the fight is going instead of sitting there as a fixed decal through it.
  */
-function drawEclipse(ctx, time) {
+function drawEclipse(ctx, time, healthRatio = 1) {
   const cx = arena.left + arena.width * 0.5;
   const cy = arena.top + arena.height * 0.3;
   const radius = arena.width * 0.42;
+  const hurt = 1 - clamp(healthRatio, 0, 1);
 
   ctx.save();
   ctx.beginPath();
@@ -1058,20 +1099,24 @@ function drawEclipse(ctx, time) {
   ctx.clip();
 
   // The corona: built from stacked rings rather than one gradient so it can breathe, with a
-  // slow flicker that keeps it from reading as a static decal.
-  const flicker = 0.85 + 0.15 * Math.sin(time * 1.7);
+  // slow flicker that keeps it from reading as a static decal. The flicker itself sharpens and
+  // quickens as the boss wears down — a calm breath early, a guttering candle near the end.
+  const flicker = 0.85 + (0.15 + hurt * 0.25) * Math.sin(time * (1.7 + hurt * 3.5));
+  const coronaColor = lerpColor("#ffd696", "#ff4d3d", hurt * 0.8);
   ctx.globalCompositeOperation = "lighter";
   for (let i = 12; i >= 1; i--) {
     const t = i / 12;
-    const alpha = (1 - t) ** 2.4 * 0.34 * flicker;
-    ring(ctx, cx, cy, radius * (1 + t * 0.55), `rgba(255, 214, 150, ${alpha.toFixed(4)})`, radius * 0.09);
+    const alpha = (1 - t) ** 2.4 * (0.34 + hurt * 0.12) * flicker;
+    ring(ctx, cx, cy, radius * (1 + t * 0.55), `${hexToRgba(coronaColor, alpha)}`, radius * 0.09);
   }
 
-  // Rays, turning slowly. Long, thin and few — a dozen would read as a cartoon sun.
-  ctx.strokeStyle = `rgba(255, 226, 176, ${(0.09 * flicker).toFixed(3)})`;
+  // Rays, turning slowly. Long, thin and few — a dozen would read as a cartoon sun. They speed
+  // up with the same hurt ratio as everything else here, so the whole sky visibly agitates as
+  // the fight nears its end instead of turning only redder.
+  ctx.strokeStyle = hexToRgba(lerpColor("#ffe2b0", "#ff6b5c", hurt * 0.7), 0.09 * flicker);
   ctx.lineWidth = 2;
   for (let i = 0; i < 7; i++) {
-    const a = time * 0.06 + (i / 7) * TAU;
+    const a = time * (0.06 + hurt * 0.1) + (i / 7) * TAU;
     const inner = radius * 1.05;
     const outer = radius * (1.5 + 0.35 * Math.sin(time * 0.9 + i));
     ctx.beginPath();
@@ -1081,10 +1126,10 @@ function drawEclipse(ctx, time) {
   }
 
   // The occulting body itself: not quite pure black, so it still reads as an object rather
-  // than a hole punched in the canvas.
+  // than a hole punched in the canvas. Its own rim glow reddens the same way the corona does.
   ctx.globalCompositeOperation = "source-over";
   circle(ctx, cx, cy, radius, "#02030a");
-  ring(ctx, cx, cy, radius, `rgba(255, 236, 200, ${(0.55 * flicker).toFixed(3)})`, 2.2);
+  ring(ctx, cx, cy, radius, hexToRgba(lerpColor("#ffecc8", "#ff8a72", hurt * 0.7), 0.55 * flicker), 2.2);
 
   ctx.restore();
 }
@@ -1241,12 +1286,18 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
  * variant. The travelling-through-space feel comes from the starfield itself (see main.js's own
  * drawStarfield() call, a small constant warp rather than anything drawn here).
  * @param {CanvasRenderingContext2D} ctx @param {number} time
+ * @param {number} [bestFloor] the save's own deepest floor reached — folded into the same
+ *   theme.index*37+roomIndex hash drawBackgroundPlanet() already keys its colour/side off, so
+ *   the menu's planet genuinely changes as a player gets further rather than sitting on the
+ *   same fixed one forever. A brand-new save (bestFloor 0) lands on the exact same planet the
+ *   menu always used, so nothing changes for a first launch.
  */
-export function drawMenuBackdrop(ctx, time) {
+export function drawMenuBackdrop(ctx, time, bestFloor = 0) {
   const w = viewport.width;
   const h = viewport.height;
 
-  drawBackgroundPlanet(ctx, MENU_PLANET_THEME, 0, time, 0.1);
+  const theme = { index: MENU_PLANET_THEME.index + bestFloor };
+  drawBackgroundPlanet(ctx, theme, 0, time, 0.1);
 
   // The same drifting-upward grid the arena uses, spanning the full screen and pulsing gently
   // on its own slow clock instead of a room's beat.
@@ -2870,10 +2921,12 @@ function drawEnemies(ctx, alpha) {
         const bellyX = x + Math.cos(e.facing) * e.size * 0.55;
         const bellyY = y + Math.sin(e.facing) * e.size * 0.55;
         drawTurrets(ctx, bellyX, bellyY, e.turretAim, e.size, e.turretCount, true, e.facing, 0.7);
+        drawMuzzleCharge(ctx, bellyX, bellyY, e.turretAim, e.size * 0.6, e.cannonCooldown);
       } else {
         // e.facing already tracks the player every step for these, so it doubles as the
         // barrel's aim without needing the player position here.
         drawTurrets(ctx, x, y, e.facing, e.size, e.turretCount);
+        drawMuzzleCharge(ctx, x, y, e.facing, e.size * 1.5, e.cooldown);
       }
     }
 

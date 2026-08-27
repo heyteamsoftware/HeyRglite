@@ -110,7 +110,6 @@ export function createCruiser(x, y, variant = "rescue") {
 export function triggerCruiserSupport(run) {
   const room = run.room;
   if (!room || room.cruiserSquad.some((c) => c.alive)) return;
-  emit(EVENTS.CRUISER_SQUAD_ARRIVE, {});
   const rng = run.rng;
   // One ship per vertical third of the arena — top, middle, bottom — each on its own random
   // y within its band and its own head start off the left edge, so the three don't cross into
@@ -122,6 +121,11 @@ export function triggerCruiserSupport(run) {
     const x = arena.left - 60 - rng.range(0, 220);
     return createCruiser(x, y, "summoned");
   });
+  // Fired after the squad is actually built rather than before, so the middle ship's own
+  // (roughly on-screen) spawn point is known — the other two start further off the left edge
+  // still in the dark, but the flourish reads fine landing on the one that's closest to view.
+  const anchor = room.cruiserSquad[1];
+  emit(EVENTS.CRUISER_SQUAD_ARRIVE, { x: anchor?.x ?? arena.left, y: anchor?.y ?? arena.top + arena.height / 2 });
 }
 
 /**

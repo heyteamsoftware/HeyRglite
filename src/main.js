@@ -1329,28 +1329,37 @@ function onDeath(payload) {
   const wasHard = run.hardMode;
   const wasWaves = run.wavesMode;
 
-  showDeathScreen(
-    {
-      time: run.time,
-      kills: run.kills,
-      floor: run.floorIndex,
-      // Modo Oleadas' own `roomIndex` is a sentinel (see WAVES_MODE_ROOM_INDEX), meaningless
-      // as a room count — the wave reached is the number worth showing instead.
-      room: run.wavesMode ? (run.room?.waveIndex ?? 0) : run.roomIndex + 1,
-      damageDealt: run.damageDealt,
-      damageTaken: run.damageTaken,
-      cores: earned,
-      build,
-      won: Boolean(payload?.won),
-      score,
-      bestScore: save.stats[scoreBucket],
-      isNewBest,
-    },
-    {
+  // A real defeat holds off putting the results screen up over the canvas for a beat — long
+  // enough for the ship's own explosion (see feedback.js's DEATH handler) to actually play,
+  // instead of being cut off the same frame it starts. A win has nothing to wait for: there is
+  // no ship-death moment to see, so it cuts to the results screen the instant it's ready, same
+  // as it always has.
+  const deathScreenDelay = payload?.won ? 0 : 700;
+  // Captured now rather than read off `run` inside the timeout below: `run` itself is a mutable
+  // outer binding (could in principle be reassigned before this fires), and every value the
+  // screen needs is already known at this exact point anyway.
+  const deathStats = {
+    time: run.time,
+    kills: run.kills,
+    floor: run.floorIndex,
+    // Modo Oleadas' own `roomIndex` is a sentinel (see WAVES_MODE_ROOM_INDEX), meaningless
+    // as a room count — the wave reached is the number worth showing instead.
+    room: run.wavesMode ? (run.room?.waveIndex ?? 0) : run.roomIndex + 1,
+    damageDealt: run.damageDealt,
+    damageTaken: run.damageTaken,
+    cores: earned,
+    build,
+    won: Boolean(payload?.won),
+    score,
+    bestScore: save.stats[scoreBucket],
+    isNewBest,
+  };
+  setTimeout(() => {
+    showDeathScreen(deathStats, {
       onRetry: () => startRun({ infinity: wasInfinity, hard: wasHard, waves: wasWaves }),
       onMenu: enterMenu,
-    },
-  );
+    });
+  }, deathScreenDelay);
 }
 
 function enterPause() {
@@ -1728,7 +1737,7 @@ function render(alpha) {
     // A small constant warp rather than 0 — the stars stretch and drift just enough to read as
     // an actual interstellar cruise behind the menu, not the stationary sky a fight pauses on.
     drawStarfield(ctx, menuTime, 0.1);
-    drawMenuBackdrop(ctx, menuTime);
+    drawMenuBackdrop(ctx, menuTime, save.stats.bestFloor);
     applyPost(0, 0);
   }
 }

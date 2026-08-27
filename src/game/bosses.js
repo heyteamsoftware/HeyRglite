@@ -330,7 +330,12 @@ export function updateBoss(boss, run, dt) {
   while (boss.orbsDropped < owed) {
     boss.orbsDropped++;
     const shield = boss.shields.find((s) => s.alive);
-    if (shield) shield.alive = false;
+    if (shield) {
+      shield.alive = false;
+      // Purely presentational — the plate used to just vanish between one frame and the next
+      // (see drawShields() in boss_render.js, which only ever draws a shield while `.alive`).
+      emit(EVENTS.SHIELD_BREAK, { x: boss.x, y: boss.y });
+    }
     dropBossOrb(boss, run);
   }
 
