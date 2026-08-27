@@ -453,6 +453,7 @@ const BOSS_ENCOUNTER_LINES = {
   devourer: ["playerVsDevourer", "audio/vo/player_vsdevorador.mp3"],
   clockmaker: ["playerVsClockmaker", "audio/vo/player_vsclock.mp3"],
   mirror: ["playerVsMirror", "audio/vo/player_vsespejo.mp3"],
+  swarm: ["playerVsSwarm", "audio/vo/player_abejas.mp3"],
 };
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
@@ -809,6 +810,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/player_vsdevorador.mp3");
   preloadVoice("audio/vo/player_vsclock.mp3");
   preloadVoice("audio/vo/player_vsespejo.mp3");
+  preloadVoice("audio/vo/player_abejas.mp3");
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) preloadVoice(`audio/vo/boss_scream${n}.mp3`);
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can

@@ -350,6 +350,7 @@ export const TEXTS = {
     playerVsDevourer: "TIO, ¿ESO ES UNA SERPIENTE GIGANTE?",
     playerVsClockmaker: "TIC TAC TIC TAC, ESTE TIO ES COMO UN RELOJ GIGANTE",
     playerVsMirror: "¿TRES CONTRA UNO? ¡ESO NO ES JUSTO!",
+    playerVsSwarm: "WOW, ESTE SI QUE LAS TIENE COLGANDO!",
     playerLoveYouToo: "¡YO TAMBIÉN TE QUIERO, BABY!",
     testComms: "TEST: COMUNICACIONES",
 // --- Ability names/descriptions (translated content) ---
@@ -1225,6 +1226,7 @@ export const TEXTS = {
     playerVsDevourer: "DUDE, IS THAT A GIANT SNAKE?",
     playerVsClockmaker: "TICK TOCK TICK TOCK, THIS GUY IS LIKE A GIANT CLOCK",
     playerVsMirror: "THREE ON ONE? THAT'S NOT FAIR!",
+    playerVsSwarm: "WOW, THIS ONE'S GOT SOME NERVE!",
     playerLoveYouToo: "I LOVE YOU TOO, BABY!",
     testComms: "TEST: COMMS",
     // --- Ability names/descriptions (translated content) ---
