@@ -16,6 +16,22 @@ const DASH_PREVIEW_LENGTH = 230;
 const TURRET_BEHAVIORS = new Set(["keepDistance", "orbit", "turret", "sentry", "mothership"]);
 
 /**
+ * How far a turret's barrel actually reaches from its own mount point — i.e. where the muzzle
+ * is. Its own function purely so drawMuzzleCharge() below can put the charge spark exactly on
+ * the barrel tip without restating drawTurrets()'s internal scaling: a first version duplicated
+ * the numbers by hand and had the mothership's own spark floating ~9px out past the end of its
+ * gun, detached from it.
+ * @param {number} size @param {boolean} embedded @param {number} lengthScale
+ */
+function turretBarrelLength(size, embedded, lengthScale) {
+  const scale = (embedded ? 0.55 : 1) * lengthScale;
+  // The embedded variant reads better with a stubbier barrel and a chunkier ball joint —
+  // a short stub poking out of a fat socket, rather than a scaled-down copy of a lone
+  // enemy's own long, thin barrel.
+  return size * (embedded ? 0.85 : 1.5) * scale;
+}
+
+/**
  * One or two small barrels riding an enemy's body, tracking `aimAngle` independently of
  * whatever the body itself is doing. A pair sits side by side rather than doubled up, so two
  * turrets actually reads as two guns rather than one drawn twice in the same spot.
@@ -40,10 +56,7 @@ function drawTurrets(
   lengthScale = 1,
 ) {
   const scale = (embedded ? 0.55 : 1) * lengthScale;
-  // The embedded variant reads better with a stubbier barrel and a chunkier ball joint —
-  // a short stub poking out of a fat socket, rather than a scaled-down copy of a lone
-  // enemy's own long, thin barrel.
-  const length = size * (embedded ? 0.85 : 1.5) * scale;
+  const length = turretBarrelLength(size, embedded, lengthScale);
   const width = size * 0.3 * scale;
   const ballRadius = size * (embedded ? 0.5 : 0.32) * scale;
   const lateral = count === 2 ? size * (embedded ? 0.3 : 0.45) : 0;
@@ -1102,18 +1115,17 @@ function drawEclipse(ctx, time, healthRatio = 1) {
   // slow flicker that keeps it from reading as a static decal. The flicker itself sharpens and
   // quickens as the boss wears down — a calm breath early, a guttering candle near the end.
   const flicker = 0.85 + (0.15 + hurt * 0.25) * Math.sin(time * (1.7 + hurt * 3.5));
-  const coronaColor = lerpColor("#ffd696", "#ff4d3d", hurt * 0.8);
   ctx.globalCompositeOperation = "lighter";
   for (let i = 12; i >= 1; i--) {
     const t = i / 12;
     const alpha = (1 - t) ** 2.4 * (0.34 + hurt * 0.12) * flicker;
-    ring(ctx, cx, cy, radius * (1 + t * 0.55), `${hexToRgba(coronaColor, alpha)}`, radius * 0.09);
+    ring(ctx, cx, cy, radius * (1 + t * 0.55), blendedRgba("#ffd696", "#ff4d3d", hurt * 0.8, alpha), radius * 0.09);
   }
 
   // Rays, turning slowly. Long, thin and few — a dozen would read as a cartoon sun. They speed
   // up with the same hurt ratio as everything else here, so the whole sky visibly agitates as
   // the fight nears its end instead of turning only redder.
-  ctx.strokeStyle = hexToRgba(lerpColor("#ffe2b0", "#ff6b5c", hurt * 0.7), 0.09 * flicker);
+  ctx.strokeStyle = blendedRgba("#ffe2b0", "#ff6b5c", hurt * 0.7, 0.09 * flicker);
   ctx.lineWidth = 2;
   for (let i = 0; i < 7; i++) {
     const a = time * (0.06 + hurt * 0.1) + (i / 7) * TAU;
@@ -1129,7 +1141,7 @@ function drawEclipse(ctx, time, healthRatio = 1) {
   // than a hole punched in the canvas. Its own rim glow reddens the same way the corona does.
   ctx.globalCompositeOperation = "source-over";
   circle(ctx, cx, cy, radius, "#02030a");
-  ring(ctx, cx, cy, radius, hexToRgba(lerpColor("#ffecc8", "#ff8a72", hurt * 0.7), 0.55 * flicker), 2.2);
+  ring(ctx, cx, cy, radius, blendedRgba("#ffecc8", "#ff8a72", hurt * 0.7, 0.55 * flicker), 2.2);
 
   ctx.restore();
 }
@@ -1178,6 +1190,26 @@ function hexToRgba(hex, alpha) {
   const g = (v >> 8) & 255;
   const b = v & 255;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Blends two hex colours *and* applies an alpha, in one step.
+ *
+ * Deliberately not `hexToRgba(lerpColor(a, b, t), alpha)`: lerpColor() in draw.js returns an
+ * `rgb(...)` string, not a hex one, so feeding it to hexToRgba() above parses to NaN and
+ * silently yields `rgba(0, 0, 0, alpha)` — pure black, which under the `lighter` composite the
+ * eclipse's corona is drawn with means *invisible*, not merely wrong. The two helpers simply do
+ * not compose, so anything needing both at once goes through here instead.
+ * @param {string} from @param {string} to @param {number} t @param {number} alpha
+ * @returns {string}
+ */
+function blendedRgba(from, to, t, alpha) {
+  const a = parseInt(from.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, t));
+  const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, t));
+  const bl = Math.round(lerp(a & 255, b & 255, t));
+  return `rgba(${r}, ${g}, ${bl}, ${alpha})`;
 }
 
 /**
@@ -2921,12 +2953,18 @@ function drawEnemies(ctx, alpha) {
         const bellyX = x + Math.cos(e.facing) * e.size * 0.55;
         const bellyY = y + Math.sin(e.facing) * e.size * 0.55;
         drawTurrets(ctx, bellyX, bellyY, e.turretAim, e.size, e.turretCount, true, e.facing, 0.7);
-        drawMuzzleCharge(ctx, bellyX, bellyY, e.turretAim, e.size * 0.6, e.cannonCooldown);
+        // The cannon's own cooldown, not `e.cooldown` — that one times the swarmling launch
+        // bay (see mothership() in enemies.js), which is not what this barrel fires.
+        drawMuzzleCharge(
+          ctx, bellyX, bellyY, e.turretAim,
+          turretBarrelLength(e.size, true, 0.7),
+          e.cannonCooldown,
+        );
       } else {
         // e.facing already tracks the player every step for these, so it doubles as the
         // barrel's aim without needing the player position here.
         drawTurrets(ctx, x, y, e.facing, e.size, e.turretCount);
-        drawMuzzleCharge(ctx, x, y, e.facing, e.size * 1.5, e.cooldown);
+        drawMuzzleCharge(ctx, x, y, e.facing, turretBarrelLength(e.size, false, 1), e.cooldown);
       }
     }
 

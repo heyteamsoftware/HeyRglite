@@ -121,11 +121,17 @@ export function triggerCruiserSupport(run) {
     const x = arena.left - 60 - rng.range(0, 220);
     return createCruiser(x, y, "summoned");
   });
-  // Fired after the squad is actually built rather than before, so the middle ship's own
-  // (roughly on-screen) spawn point is known — the other two start further off the left edge
-  // still in the dark, but the flourish reads fine landing on the one that's closest to view.
+  // Fired after the squad is built, so the middle ship's own lane is known — but reported at
+  // the arena's left edge rather than at that ship's actual spawn x. Every ship starts well
+  // outside the arena (arena.left - 60 - up to 220 more, so x is negative on any real screen:
+  // ROOM.marginX is only 14), which is off the physical display entirely — anything drawn
+  // there simply cannot be seen. The edge they are about to cross is both visible and the
+  // honest place to point the player's eye.
   const anchor = room.cruiserSquad[1];
-  emit(EVENTS.CRUISER_SQUAD_ARRIVE, { x: anchor?.x ?? arena.left, y: anchor?.y ?? arena.top + arena.height / 2 });
+  emit(EVENTS.CRUISER_SQUAD_ARRIVE, {
+    x: arena.left + 8,
+    y: anchor?.y ?? arena.top + arena.height / 2,
+  });
 }
 
 /**

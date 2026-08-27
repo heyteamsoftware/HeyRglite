@@ -371,14 +371,20 @@ export function attachFeedback(run) {
     sfx.poof();
   });
 
-  on(EVENTS.CLEAR_ROOM, () => {
+  on(EVENTS.CLEAR_ROOM, ({ room }) => {
     // Centred: the door is the whole room's own event, not a sound coming from one point in it.
     setSfxPan(0);
     sfx.door();
     // A room going quiet used to be silent, presentation-wise — the music simply paused (see
     // main.js's own CLEAR_ROOM handler). One ring sweeping out from the middle of the arena,
-    // fading as it goes, gives that "power down" beat something to actually look at, the same
-    // way the room's own reward already lights up when it appears.
+    // fading as it goes, gives that "power down" beat something to actually look at.
+    //
+    // Never on a boss room. A boss room fires this the same instant the boss dies (see the
+    // `room.boss.dead` branch in updateRoom()), which is exactly when BOSS_DEATH is already
+    // running the loudest moment in the game — a full white-out, full aberration, shake 18 and
+    // three staggered shockwaves. A fourth ring inside that flash cannot even be seen, and its
+    // grid impulse only muddies the three already heaving the floor.
+    if (room?.type === "boss") return;
     const cx = arena.left + arena.width / 2;
     const cy = arena.top + arena.height / 2;
     shockwave(cx, cy, Math.max(arena.width, arena.height) * 0.6, COLORS.ally);
@@ -582,7 +588,7 @@ export function attachFeedback(run) {
     vibrate([40, 60, 40, 60, 200]);
   });
 
-  on(EVENTS.DEATH, ({ won, run }) => {
+  on(EVENTS.DEATH, ({ won, run: r }) => {
     if (won) {
       sfx.victory();
       vibrate([60, 80, 60, 80, 200]);
@@ -595,15 +601,15 @@ export function attachFeedback(run) {
       // canvas never got a chance to show the moment at all. It now holds off calling that for
       // a beat specifically so this has time to actually play: a real explosion at the ship's
       // own position, in its own hull colour, with the same weight a boss going down gets.
-      const player = run?.player;
+      const player = r?.player;
       if (player) {
-        const r = player.stats.size;
+        const size = player.stats.size;
         const heading = Math.atan2(player.velocityY, player.velocityX);
-        fragment(player.x, player.y, COLORS.player, r * 2, 0, 0);
-        shatterEdges(player.x, player.y, COLORS.player, r * 1.8, 4, heading);
+        fragment(player.x, player.y, COLORS.player, size * 2, 0, 0);
+        shatterEdges(player.x, player.y, COLORS.player, size * 1.8, 4, heading);
         burst(player.x, player.y, 22, "#fff3c4", { speed: 240, size: 3.6, life: 0.6 });
-        shockwave(player.x, player.y, r * 3, COLORS.player);
-        lingeringSmoke(player.x, player.y, 6, r);
+        shockwave(player.x, player.y, size * 3, COLORS.player);
+        lingeringSmoke(player.x, player.y, 6, size);
         addHitstop(0.12);
         addFlash(0.7);
         addAberration(0.6);
