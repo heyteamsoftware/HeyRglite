@@ -409,7 +409,12 @@ export const FINISHER_CLEAR_WAVE_CROSS_TIME = 4.5;
  *   the caller passes its own (the finisher wave uses FINISHER_CLEAR_WAVE_CROSS_TIME instead).
  */
 export function startClearWave(room, x, y, destructive = true, crossTime = CLEAR_WAVE_CROSS_TIME) {
-  const maxRadius = Math.hypot(arena.width, arena.height) * 0.6;
+  // The full diagonal, not a fraction of it — the wave's own centre can land anywhere in the
+  // arena (wherever the triggering kill/death/cruiser happened to be), and the diagonal is the
+  // longest any two points inside a rectangle can be apart. Anything shorter than that risked
+  // never actually reaching a far corner at all when the kill landed off-centre, which is what
+  // was leaving the wave visibly not sweeping the whole room instead of merely reading as fast.
+  const maxRadius = Math.hypot(arena.width, arena.height);
   room.clearWave = {
     x, y, radius: 0, maxRadius, speed: maxRadius / crossTime,
     destructive,

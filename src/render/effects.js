@@ -16,6 +16,7 @@ import { createPool } from "../core/pool.js";
 import { TAU, clamp } from "../core/math.js";
 import { viewport } from "../core/viewport.js";
 import { fontString } from "./draw.js";
+import { arena } from "../game/arena.js";
 
 /* ---------------- Particles ---------------- */
 
@@ -33,6 +34,11 @@ function createParticle() {
     drag: 0.06,
     /** Additive light, or ordinary alpha (smoke). */
     additive: true,
+    /** True only for the room-clear wave's own debris (see sweepingDebris() below) — reflects
+     *  off the arena's own walls instead of just flying off past them, so a burst launched
+     *  from one point actually keeps working the whole room over its life instead of crossing
+     *  it once and vanishing off the edge. */
+    bounce: false,
   };
 }
 
@@ -43,6 +49,7 @@ function resetParticle(p) {
   p.kind = "spark";
   p.drag = 0.06;
   p.additive = true;
+  p.bounce = false;
 }
 
 // A hard ceiling. Beyond this the screen is unreadable anyway, and readability beats spectacle.
@@ -216,9 +223,12 @@ export function setEffectClarity(value) {
  * @param {number} x @param {number} y @param {number} count
  * @param {string} color
  * @param {{speed?:number, spread?:number, angle?:number, size?:number, life?:number,
- *   kind?:string, inheritX?:number, inheritY?:number, drag?:number, additive?:boolean}} [options]
+ *   kind?:string, inheritX?:number, inheritY?:number, drag?:number, additive?:boolean,
+ *   bounce?:boolean}} [options]
  *   `inheritX/Y` carry the source's own velocity into the debris, so an explosion keeps the
- *   momentum of whatever just died instead of blooming symmetrically out of nowhere.
+ *   momentum of whatever just died instead of blooming symmetrically out of nowhere. `bounce`
+ *   reflects the particle off the arena's own walls instead of letting it fly past them — see
+ *   sweepingDebris() below, the only thing that sets it.
  */
 export function burst(x, y, count, color, options = {}) {
   const {
@@ -232,6 +242,7 @@ export function burst(x, y, count, color, options = {}) {
     inheritY = 0,
     drag = 0.06,
     additive = true,
+    bounce = false,
   } = options;
   const budget = Math.min(count, MAX_PARTICLES - particles.count);
 
@@ -252,9 +263,27 @@ export function burst(x, y, count, color, options = {}) {
     p.kind = kind;
     p.drag = drag;
     p.additive = additive;
+    p.bounce = bounce;
     p.rotation = Math.random() * TAU;
     p.spin = (Math.random() - 0.5) * 12;
   }
+}
+
+/**
+ * A big spray of debris that keeps bouncing off the arena's own walls instead of settling or
+ * flying off past them — the room-clear wave's own signature, meant to read as the room itself
+ * being swept out corner to corner rather than one more burst that fades where it started.
+ * Long-lived and low-drag on purpose: this has to still be visibly working the room most of the
+ * way through the wave's own several-second crossing, not burn out in the first half-second.
+ * @param {number} x @param {number} y @param {string} color
+ */
+export function sweepingDebris(x, y, color) {
+  burst(x, y, 26, color, {
+    kind: "streak", speed: 340, size: 3.2, life: 2.2, drag: 0.55, bounce: true,
+  });
+  burst(x, y, 18, color, {
+    kind: "shard", speed: 260, size: 2.6, life: 2.4, drag: 0.5, bounce: true,
+  });
 }
 
 /**
@@ -488,6 +517,25 @@ export function updateEffects(dt) {
     p.py = p.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    // Reflects off the arena's own walls, losing a little energy each time, rather than
+    // sailing straight past them — see sweepingDebris() above, the only thing that sets this.
+    if (p.bounce) {
+      const REBOUND = 0.72;
+      if (p.x < arena.left) {
+        p.x = arena.left + (arena.left - p.x);
+        p.vx = Math.abs(p.vx) * REBOUND;
+      } else if (p.x > arena.right) {
+        p.x = arena.right - (p.x - arena.right);
+        p.vx = -Math.abs(p.vx) * REBOUND;
+      }
+      if (p.y < arena.top) {
+        p.y = arena.top + (arena.top - p.y);
+        p.vy = Math.abs(p.vy) * REBOUND;
+      } else if (p.y > arena.bottom) {
+        p.y = arena.bottom - (p.y - arena.bottom);
+        p.vy = -Math.abs(p.vy) * REBOUND;
+      }
+    }
     // Drag, so debris settles instead of flying off forever.
     const drag = Math.pow(p.drag, dt);
     p.vx *= drag;

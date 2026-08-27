@@ -27,6 +27,7 @@ import {
   addGridImpulse,
   addFlash,
   addAberration,
+  sweepingDebris,
 } from "../render/effects.js";
 import { shapeSides } from "../render/draw.js";
 import { COLORS, WEAPON_COLORS } from "../data/balance.js";
@@ -195,21 +196,28 @@ export function attachFeedback(run) {
 
     if (finisher) {
       killStreak = 0;
-      // The kill that clears the room is its punctuation mark, not just one more death in
-      // the middle of a wave: a bigger burst, a bright flash ring, a real reverb tail on the
-      // explosion, and a haptic thump to match.
-      fragment(x, y, tint, radius * 1.8, inheritX, inheritY);
-      shatterEdges(x, y, tint, radius * 1.8, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
-      burst(x, y, 26, "#fff3c4", { speed: 220, size: 3.4, life: 0.55 });
+      // The kill that clears the room is its punctuation mark — the same weight the player's
+      // own death blast gets (see the DEATH handler below), not a bigger version of an
+      // ordinary kill. The local burst here is deliberately not the whole show any more: it's
+      // the spark that lights the fuse, and startClearWave() (called from landHit() in
+      // combat.js, since it needs the room and can't be reached from here) is what actually
+      // carries the moment — a slow ring plus real bouncing debris (sweepingDebris()) that
+      // keeps working the whole room for the several seconds the wave takes to cross it,
+      // instead of everything happening in this one instant and the wave going unnoticed
+      // underneath it.
+      fragment(x, y, tint, radius * 1.5, inheritX, inheritY);
+      shatterEdges(x, y, tint, radius * 1.5, shapeSides(shape ?? "square"), facing ?? 0, inheritX, inheritY);
+      burst(x, y, 18, "#fff3c4", { speed: 200, size: 3, life: 0.5 });
+      sweepingDebris(x, y, tint);
       shockwave(x, y, 70, tint);
-      addGridImpulse(x, y, 52, 300, 0.9);
       lingeringSmoke(x, y, 5, radius * 0.9);
       sfx.finisherBoom();
       // The gong is what actually reads as "room done" once the music cuts a beat later —
       // the explosion is fast, this is the sound that lingers into the silence.
       sfx.gong();
-      addShake(5);
-      addAberration(0.35);
+      addHitstop(0.08);
+      addShake(6);
+      addAberration(0.4);
       vibrate([25, 40, 70]);
       return;
     }
@@ -670,6 +678,7 @@ export function attachFeedback(run) {
       fragment(px, py, COLORS.player, size * 2.2, 0, 0);
       shatterEdges(px, py, COLORS.player, size * 2, 4, heading);
       burst(px, py, 34, "#fff3c4", { speed: 280, size: 4, life: 0.7 });
+      sweepingDebris(px, py, COLORS.player);
       shockwave(px, py, size * 3.5, COLORS.player);
       lingeringSmoke(px, py, 10, size * 1.3);
       addHitstop(0.15);
