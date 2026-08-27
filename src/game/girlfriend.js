@@ -324,9 +324,11 @@ export function updateGirlfriend(run, dt) {
   wrapPosition(g);
 
   // Her own gun: base damage/speed/fire-rate only — no multishot, no elemental procs, no
-  // legendary transform. A build's own abilities are the player's, not hers to inherit.
+  // legendary transform. A build's own abilities are the player's, not hers to inherit. Held
+  // through a boss room's own intro countdown, same as the player's own guns (see the identical
+  // gate in updateAutoFire() in combat.js) — she was still opening up on a boss mid-"3, 2, 1".
   g.fireCooldown -= dt;
-  if (target && g.fireCooldown <= 0) {
+  if (target && g.fireCooldown <= 0 && (run.room?.bossIntroTime ?? 0) <= 0) {
     g.fireCooldown = 1 / Math.max(0.3, s.fireRate);
     const dx = target.x - g.x;
     const dy = target.y - g.y;

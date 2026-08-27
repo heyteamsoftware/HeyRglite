@@ -141,6 +141,9 @@ function updateParasites(run, summons, s, dt) {
 
     p.cooldown -= dt;
     if (p.cooldown > 0) continue;
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js).
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
 
     const weakPoint = bossWeakPointInRange(run, p.x, p.y, s.range * 0.8);
     let target = weakPoint;
@@ -289,6 +292,11 @@ function updateCompanions(run, summons, s, dt) {
       continue;
     }
 
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js) — the healer role above is unaffected,
+    // only the attacking roles are.
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
+
     const weakPoint = bossWeakPointInRange(run, mate.x, mate.y, s.range);
     let targetPos = weakPoint;
     if (!targetPos) {
@@ -416,6 +424,9 @@ function updateDrones(run, summons, s, dt) {
 
     drone.cooldown -= dt;
     if (drone.cooldown > 0) continue;
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js).
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
 
     const weakPoint = bossWeakPointInRange(run, drone.x, drone.y, s.range);
     let target = weakPoint;
@@ -492,6 +503,9 @@ function updateTurrets(run, summons, s, dt) {
 
     turret.cooldown -= dt;
     if (turret.cooldown > 0) continue;
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js).
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
 
     const weakPoint = bossWeakPointInRange(run, turret.x, turret.y, s.range * 0.8);
     let target = weakPoint;
@@ -586,6 +600,9 @@ function updateClones(run, summons, s, dt) {
 
     clone.cooldown -= dt;
     if (clone.cooldown > 0) continue;
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js).
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
 
     const targetIndex = findNearestEnemy(clone.x, clone.y, range);
     if (targetIndex < 0) continue;

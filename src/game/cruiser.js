@@ -235,6 +235,10 @@ function updateOneCruiser(run, cruiser, dt) {
   for (const turret of cruiser.turrets) {
     turret.cooldown -= dt;
     if (turret.cooldown > 0) continue;
+    // Held through a boss room's own intro countdown, same as the player's own guns (see the
+    // identical gate in updateAutoFire() in combat.js) — the cooldown still ticks down so it
+    // doesn't fire the instant the countdown ends, it just can't loose a shot before then.
+    if ((run.room?.bossIntroTime ?? 0) > 0) continue;
 
     const perpX = -Math.sin(cruiser.facing);
     const perpY = Math.cos(cruiser.facing);
