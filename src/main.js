@@ -791,6 +791,7 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
   preloadVoice("audio/vo/player_bigone.mp3");
+  preloadVoice("audio/vo/player_bosssaying.mp3");
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
@@ -925,6 +926,15 @@ function startRun(options = {}) {
   // Fleeing is different: he's still there, taunting on the way out, so it gets the full
   // two-beat exchange every other arrival/departure does — his own card and line, then the
   // player's reply once it finishes.
+  // Clearing any boss's phase 2 gets a one-off reaction card — no boss-side line first, just
+  // RGPlayer muttering at whatever the boss just did to earn it. Fires for every boss, not one
+  // specific fight, and pinned to the run that asked for it the same way triggerCommunication()
+  // pins its own reply chains.
+  on(EVENTS.BOSS_PHASE2_CLEARED, () => {
+    if (!run) return;
+    triggerCharacterAnnounce("rgplayer", t("playerBossSaying"), run.time);
+    playSequencedVoice("audio/vo/player_bosssaying.mp3");
+  });
   on(EVENTS.BOUNTY_HUNTER_FLED, () =>
     triggerCommunication("bounty", "bountyFlee", "audio/vo/bounty_hunter_death.mp3", [
       "audio/vo/player_bountywhere.mp3",
@@ -1651,7 +1661,15 @@ function render(alpha) {
       drawFloorAnnouncement(ctx, floorAnnounceName, floorAnnounceIndex, run.time - floorAnnounceStart);
     }
     if (charAnnouncePortrait) {
-      drawCharacterAnnouncement(ctx, charAnnouncePortrait, charAnnounceText, run.time - charAnnounceStart);
+      // Bosses and their health bar/phase furniture live up top — during a boss room the card
+      // moves to the bottom edge instead of overlapping them.
+      drawCharacterAnnouncement(
+        ctx,
+        charAnnouncePortrait,
+        charAnnounceText,
+        run.time - charAnnounceStart,
+        run.room?.boss != null,
+      );
     }
   } else {
     // The DOM menu owns the screen, but the canvas behind it isn't wasted any more — the same

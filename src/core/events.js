@@ -104,6 +104,9 @@ export const EVENTS = {
   SHIELD_BLOCK: "onShieldBlock",
   /** A boss's last phase ran out: it switches off and drops the golden orb. */
   BOSS_DOWNED: "onBossDowned",
+  /** A boss has just cleared phase 2 (moved from phase 2 into phase 3) — fires for any boss,
+   *  not a specific one. */
+  BOSS_PHASE2_CLEARED: "onBossPhase2Cleared",
   /** An enemy has just spawned, whatever kind — fires from spawnEnemy() itself, so every spawn
    *  site (room.js, wavesmode.js, bountyhunter.js) reports through the one place. Currently
    *  only listened for by the Lore tab's own discovery tracking (main.js), which cares about a

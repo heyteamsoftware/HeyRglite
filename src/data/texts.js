@@ -346,6 +346,7 @@ export const TEXTS = {
     bountyFlee: "¡VOLVERÉ!",
     playerBountyWhere: "¿DÓNDE VAS, BRO?",
     playerBountyDeath: "PERDONA BRO, LA PRÓXIMA VEZ SALIMOS DE CERVEZAS",
+    playerBossSaying: "¿QUÉ ESTAS DICIENDO?",
     playerLoveYouToo: "¡YO TAMBIÉN TE QUIERO, BABY!",
     testComms: "TEST: COMUNICACIONES",
 // --- Ability names/descriptions (translated content) ---
@@ -1217,6 +1218,7 @@ export const TEXTS = {
     bountyFlee: "I'LL BE BACK!",
     playerBountyWhere: "WHERE ARE YOU GOING, BRO?",
     playerBountyDeath: "SORRY BRO, NEXT TIME WE GRAB A BEER",
+    playerBossSaying: "WHAT ARE YOU SAYING?",
     playerLoveYouToo: "I LOVE YOU TOO, BABY!",
     testComms: "TEST: COMMS",
     // --- Ability names/descriptions (translated content) ---

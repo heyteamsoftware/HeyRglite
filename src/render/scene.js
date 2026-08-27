@@ -634,8 +634,11 @@ const CHAR_CARD_MARGIN = 18;
  * event wants to speak — see main.js's own MEDIC_SHIP_ARRIVE handler for the first user of it.
  * @param {CanvasRenderingContext2D} ctx @param {string} portrait @param {string} message
  * @param {number} elapsed seconds since the announcement started
+ * @param {boolean} [atBottom] true while a boss is up — the boss itself, its health bar and
+ *   phase furniture all live up top, so the transmission moves down by the joystick instead of
+ *   overlapping them.
  */
-export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
+export function drawCharacterAnnouncement(ctx, portrait, message, elapsed, atBottom) {
   if (!portrait || elapsed < 0 || elapsed > CHAR_CARD_TOTAL) return;
 
   let t;
@@ -653,8 +656,12 @@ export function drawCharacterAnnouncement(ctx, portrait, message, elapsed) {
   const baseX = CHAR_CARD_MARGIN;
   // Sits right under the HUD's own health/shield bars (see hud.js's own top/barTop/shield
   // math) rather than down by the joystick, so it reads as a transmission coming in over the
-  // status readout instead of floating in the middle of the play area.
-  const y = 16 + viewport.safe.top + 92;
+  // status readout instead of floating in the middle of the play area. During a boss fight the
+  // boss's own health bar and phase furniture already own that space, so the card drops to the
+  // bottom edge instead, clear of the boss and its telegraphs.
+  const y = atBottom
+    ? viewport.height - viewport.safe.bottom - 16 - CHAR_CARD_HEIGHT
+    : 16 + viewport.safe.top + 92;
   const x = baseX - cardWidth * (1 - eased);
 
   ctx.save();

@@ -199,6 +199,14 @@ export function updateArsenal(run, dt) {
   const arsenal = run.arsenal;
   if (!arsenal) return;
 
+  // The boss room's own countdown holds every weapon system, not just the main gun — see the
+  // identical gate in updateAutoFire() in combat.js, which this one was missing entirely. A
+  // build carrying any arsenal ability (rockets, mines, a beam...) was opening fire the
+  // instant the room loaded, straight through its own "3, 2, 1" intro, while the main gun
+  // correctly waited. Safe to gate the whole update rather than just the launchers below: a
+  // boss room this fresh has no rockets/mines/beams already in flight yet to freeze mid-air.
+  if ((run.room?.bossIntroTime ?? 0) > 0) return;
+
   updateRocketLaunchers(run, arsenal, s, dt);
   updateRockets(run, dt);
   updateMineLayer(run, arsenal, s, dt);

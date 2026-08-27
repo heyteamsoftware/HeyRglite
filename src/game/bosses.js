@@ -305,6 +305,10 @@ export function updateBoss(boss, run, dt) {
     1 + Math.floor((1 - ratio) * boss.phaseCount),
   );
   if (targetPhase > boss.phase) {
+    // Clearing phase 2 (moving from it into phase 3) gets its own event, independent of which
+    // boss this is — the player's own "¿QUÉ ESTÁS DICIENDO?" line reacts to any boss reaching
+    // this point, not a specific fight.
+    if (boss.phase === 2) emit(EVENTS.BOSS_PHASE2_CLEARED, {});
     boss.phase = targetPhase;
     boss.phaseTime = 0;
     // Every phase change buys the player a moment to reposition. Non-negotiable.
