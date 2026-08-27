@@ -196,7 +196,14 @@ export function renderScene(run, alpha, hint) {
   drawFloorGrid(ctx, run.time, px, py, run.room?.boss?.hazards);
   drawHitRipples(ctx);
   drawLightPass(ctx, run, alpha);
-  if (run.room?.clearWave) drawClearWave(ctx, run.room.clearWave);
+  if (run.room?.clearWave) {
+    // The wave's own fallback colour, whenever it doesn't carry an explicit one of its own —
+    // never computed for a boss/shop/treasure/altar room, but the room-clear wave only ever
+    // fires in a combat/elite room to begin with (see the `finisher` condition in landHit()),
+    // and those are exactly the rooms theme+roomIndex always resolves a real planet colour for.
+    const fallback = theme && run.room ? planetColorFor(theme, run.room.roomIndex) : undefined;
+    drawClearWave(ctx, run.room.clearWave, fallback);
+  }
 
   // The walls breathe with the beat. Kept to a brightness change on a line that is already
   // there: anything that added area or moved would compete with enemy bullets for attention,
@@ -1003,7 +1010,7 @@ function drawFloorGrid(ctx, time, playerX, playerY, hazards) {
 }
 
 /**
- * The room-clear shockwave: a thick, bright ring riding the exact leading edge of
+ * The room-clear shockwave: a slim, soft-edged ring riding the exact leading edge of
  * `run.room.clearWave`'s own growing radius (see startClearWave() in combat.js and
  * updateClearWave() in run.js, which is what actually vaporises anything it reaches — this is
  * only the picture of that, drawn every frame at whatever radius the real one has reached so
@@ -1011,8 +1018,14 @@ function drawFloorGrid(ctx, time, playerX, playerY, hazards) {
  * rather than a single expanding circle.
  * @param {CanvasRenderingContext2D} ctx
  * @param {{x:number, y:number, radius:number, maxRadius:number, color?:string}} wave
+ * @param {string} [fallbackColor] used whenever the wave itself carries no explicit colour (the
+ *   room's actual last kill never sets one — see startClearWave()'s own default) — the room's
+ *   own backdrop planet colour, computed by the caller via planetColorFor(), so the wave reads
+ *   as belonging to the room it's sweeping rather than a fixed colour of its own. The player's
+ *   own death blast and a few other callers still pass their own colour explicitly, which
+ *   always wins over this.
  */
-function drawClearWave(ctx, wave) {
+function drawClearWave(ctx, wave, fallbackColor) {
   const fade = 1 - clamp(wave.radius / wave.maxRadius, 0, 1);
   if (fade <= 0.01) return;
   ctx.save();
@@ -1020,9 +1033,9 @@ function drawClearWave(ctx, wave) {
   ctx.rect(arena.left, arena.top, arena.width, arena.height);
   ctx.clip();
   ctx.globalCompositeOperation = "lighter";
-  const color = wave.color ?? "#5dffa0";
-  ring(ctx, wave.x, wave.y, wave.radius, hexToRgba(color, fade * 0.8), 8);
-  ring(ctx, wave.x, wave.y, Math.max(0, wave.radius - 22), hexToRgba(color, fade * 0.3), 4);
+  const color = wave.color ?? fallbackColor ?? "#5dffa0";
+  ring(ctx, wave.x, wave.y, wave.radius, hexToRgba(color, fade * 0.45), 3);
+  ring(ctx, wave.x, wave.y, Math.max(0, wave.radius - 22), hexToRgba(color, fade * 0.18), 1.5);
   ctx.restore();
 }
 
@@ -1270,11 +1283,24 @@ const PLANET_COLORS = [
  *  no real run/floor to read one from. Only `.index` is ever read by drawBackgroundPlanet(). */
 const MENU_PLANET_THEME = { index: 2 };
 
+/**
+ * The same colour drawBackgroundPlanet() below picks for a room's own backdrop planet, pulled
+ * out on its own so anything else drawn over that room — the room-clear wave, in particular —
+ * can pick it up too rather than carrying a fixed colour of its own. Deterministic off the
+ * exact same key (floor index and room index), so it always agrees with whatever planet is
+ * actually on screen behind it.
+ * @param {{index:number}} theme @param {number} roomIndex
+ */
+function planetColorFor(theme, roomIndex) {
+  const key = theme.index * 37 + roomIndex;
+  return PLANET_COLORS[key % PLANET_COLORS.length];
+}
+
 function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   const key = theme.index * 37 + roomIndex;
   const side = key % 2 === 0 ? 1 : -1;
   const radius = arena.height * 0.42;
-  const color = PLANET_COLORS[key % PLANET_COLORS.length];
+  const color = planetColorFor(theme, roomIndex);
 
   // A continuous downward drift — the ship visibly travelling past it, not a painting sitting
   // still next to the arena — that loops back above the top once it exits the bottom, plus a
