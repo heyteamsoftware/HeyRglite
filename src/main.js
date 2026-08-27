@@ -100,7 +100,6 @@ import {
 } from "./ui/screens.js";
 import {
   buildClassScreen,
-  buildBossTestScreen,
   buildCodexScreen,
   buildSettingsScreen,
   buildJukeboxScreen,
@@ -386,16 +385,6 @@ function enterMenu() {
       },
       onShipColor: () => openPanel(buildShipColorScreen),
       onClasses: () => openPanel(buildClassScreen),
-      // A build's own weapon and stats are handed out automatically — see startRun()'s own
-      // `grantRandomAbilities` default, which already kicks in for any startAtBoss run — so
-      // this is a genuine fight, not a fresh core against a floor-five boss.
-      onTestBosses: () =>
-        showBuiltScreen(
-          buildBossTestScreen({
-            onBack: enterMenu,
-            onSelectBoss: (floor) => startRun({ startFloor: floor, startAtBoss: true }),
-          }),
-        ),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
       // The menu's own track has to get out of the way — the jukebox plays through a
