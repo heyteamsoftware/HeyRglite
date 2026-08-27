@@ -1242,13 +1242,6 @@ const VOICE_VOLUME = 0.68 * 0.85;
 export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
 
 /**
- * @param {string} url
- * @param {() => void} [onEnded] called once the line actually finishes playing — the caller
- *   uses this to hold the music back until the announcer has had the room to itself, rather
- *   than guessing at a fixed delay that would drift out of sync with a longer or shorter line.
- * @param {number} [volume] overrides the default level for this one clip, 0..1.
- */
-/**
  * Warms up one voice clip ahead of when it'll actually be needed — creates the element and
  * starts it loading, same as preloadTrack() already does for music. A line that only ever
  * gets its very first `new Audio()` at the exact moment it needs to play has no time to
@@ -1261,10 +1254,24 @@ export function preloadVoice(url) {
   el.preload = "auto";
   el.volume = VOICE_VOLUME * levels.voiceVolume;
   voiceClips.set(url, el);
-  attachRadioFilter(el);
+  // Not filtered here any more — whether a given clip gets the radio chain at all depends on
+  // the `radio` flag playVoice() is actually called with (a narrator line or a boss's own
+  // growl never should, see its own doc below), which isn't known yet at preload time.
 }
 
-export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
+/**
+ * @param {string} url
+ * @param {() => void} [onEnded] called once the line actually finishes playing.
+ * @param {number} [volume] overrides the default level for this one clip, 0..1.
+ * @param {boolean} [radio] whether this line goes through the radio filter chain and gets its
+ *   own squelch click first — true for everything with a face on it (see
+ *   triggerCharacterAnnounce()/triggerCommunication() in main.js: the girlfriend, the bounty
+ *   hunter, the player's own replies, every ally). False for the two kinds of voice line that
+ *   were never meant to read as a transmission: the narrator's own room-intro banner lines
+ *   (nobody is pictured saying them — they're commentary, not a comms channel), and a boss's
+ *   own growls/death cry (a monster noise, not speech over a channel).
+ */
+export function playVoice(url, onEnded, volume = VOICE_VOLUME, radio = true) {
   if (levels.voiceVolume <= 0) {
     onEnded?.();
     return;
@@ -1274,10 +1281,14 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
     el = new Audio(url);
     voiceClips.set(url, el);
   }
-  attachRadioFilter(el);
   el.volume = volume * levels.voiceVolume;
   if (onEnded) el.onended = onEnded;
   el.currentTime = 0;
+  if (!radio) {
+    el.play().catch(() => onEnded?.());
+    return;
+  }
+  attachRadioFilter(el);
   // The squelch plays first and the line only actually starts once it has genuinely finished
   // (see playSquelch()) — a real radio doesn't start talking the instant the channel opens.
   playSquelch(() => {

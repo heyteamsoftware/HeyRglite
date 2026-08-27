@@ -547,28 +547,34 @@ function announceRoom(room, time) {
   // the vast majority of real cases.
   const isRescue = room.rescue;
   const isBoss = room.type === "boss";
-  playSequencedVoice(clip, () => {
-    // The distress call itself, chained right after the room's own intro line rather than
-    // played over it — "protege al crucero" first, then the call for help, not both at once.
-    // Routed through the same communication card every other ally uses, bomber portrait and
-    // all, rather than a bare voice line with nothing on screen.
-    if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
-    // Every boss fight gets the player's own reaction card — no card for the boss itself,
-    // just RGPlayer sizing up whatever just showed up. A few bosses get their own specific
-    // line instead of the generic one; the rest fall back to "playerBigOne".
-    if (isBoss && run) {
-      const askedBy = run;
-      const [textKey, clip] = BOSS_ENCOUNTER_LINES[room.boss?.id] ?? [
-        "playerBigOne",
-        "audio/vo/player_bigone.mp3",
-      ];
-      setTimeout(() => {
-        if (!run || run !== askedBy) return;
-        triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (textKey)), run.time);
-        playSequencedVoice(clip);
-      }, SILENT_REPLY_DELAY);
-    }
-  });
+  playSequencedVoice(
+    clip,
+    () => {
+      // The distress call itself, chained right after the room's own intro line rather than
+      // played over it — "protege al crucero" first, then the call for help, not both at once.
+      // Routed through the same communication card every other ally uses, bomber portrait and
+      // all, rather than a bare voice line with nothing on screen.
+      if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
+      // Every boss fight gets the player's own reaction card — no card for the boss itself,
+      // just RGPlayer sizing up whatever just showed up. A few bosses get their own specific
+      // line instead of the generic one; the rest fall back to "playerBigOne".
+      if (isBoss && run) {
+        const askedBy = run;
+        const [textKey, clip] = BOSS_ENCOUNTER_LINES[room.boss?.id] ?? [
+          "playerBigOne",
+          "audio/vo/player_bigone.mp3",
+        ];
+        setTimeout(() => {
+          if (!run || run !== askedBy) return;
+          triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (textKey)), run.time);
+          playSequencedVoice(clip);
+        }, SILENT_REPLY_DELAY);
+      }
+    },
+    // The narrator's own room-intro line — no face, no card, just the game itself announcing
+    // what kind of room this is. Never a radio transmission.
+    false,
+  );
 }
 
 /**
@@ -930,7 +936,9 @@ function startRun(options = {}) {
     // before this handler ever runs, so it can't answer "have we met before" on its own.
     const isFirstMeeting = !encounteredIn.bountyMetBefore;
     encounteredIn.bountyMetBefore = true;
-    playSequencedVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP, () => {
+    playSequencedVoice(
+      BOUNTY_ENCOUNTER_NARRATOR_CLIP,
+      () => {
       if (run !== encounteredIn) return;
       const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
       // No card for the bounty hunter itself — only the player gets a communication card in
@@ -954,7 +962,11 @@ function startRun(options = {}) {
           }, SILENT_REPLY_DELAY);
         });
       }, SILENT_REPLY_DELAY);
-    });
+      },
+      // The narrator's own "BOUNTY HUNTER!" line — the character's own reply right after it
+      // keeps the default radio treatment, only this one is exempt.
+      false,
+    );
   });
   // The kill itself still has no card of its own — a death cry needs no caption — but the
   // player gets the last word once it finishes, the same beat every other bounty outcome ends
@@ -1126,15 +1138,19 @@ function startRun(options = {}) {
     // hunter's own line, then the player's card+voice — each one only starting once the last
     // has actually finished.
     const testedIn = run;
-    playSequencedVoice(BOUNTY_ENCOUNTER_NARRATOR_CLIP, () => {
-      if (run !== testedIn) return;
-      const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
-      playSequencedVoice(bountyClip, () => {
-        if (!run || run !== testedIn) return;
-        triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
-        playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
-      });
-    });
+    playSequencedVoice(
+      BOUNTY_ENCOUNTER_NARRATOR_CLIP,
+      () => {
+        if (run !== testedIn) return;
+        const bountyClip = BOUNTY_INTRO_CLIPS[Math.floor(Math.random() * BOUNTY_INTRO_CLIPS.length)];
+        playSequencedVoice(bountyClip, () => {
+          if (!run || run !== testedIn) return;
+          triggerCharacterAnnounce("rgplayer", t("playerVsBountyAgain"), run.time);
+          playSequencedVoice("audio/vo/playervsbounty_youagain.mp3");
+        });
+      },
+      false,
+    );
   } else if (testCommsKind === "bomber") {
     triggerAllySquad(run);
   }
@@ -1437,7 +1453,7 @@ let voiceSilenced = false;
 /** Character lines that tried to play while the mic was already taken — the narrator's own
  *  room-intro line always wins that race (see playSequencedVoice()), so anything that would
  *  have talked over it waits here and plays right after, in the order it arrived. */
-/** @type {{clip:string, onDone?:() => void}[]} */
+/** @type {{clip:string, onDone?:() => void, radio:boolean}[]} */
 const voiceQueue = [];
 
 /** Pops and plays whatever's next in the queue, or releases the mic if nothing's waiting. */
@@ -1447,10 +1463,15 @@ function releaseOrAdvanceVoice() {
     voiceSilenced = false;
     return;
   }
-  playVoice(next.clip, () => {
-    next.onDone?.();
-    releaseOrAdvanceVoice();
-  });
+  playVoice(
+    next.clip,
+    () => {
+      next.onDone?.();
+      releaseOrAdvanceVoice();
+    },
+    undefined,
+    next.radio,
+  );
 }
 
 /**
@@ -1460,17 +1481,24 @@ function releaseOrAdvanceVoice() {
  * first thing to grab the mic for a given moment, everything else naturally waits its turn
  * behind it rather than overlapping — narrator first, always, no exceptions.
  * @param {string} clip @param {() => void} [onDone]
+ * @param {boolean} [radio] passed straight through to playVoice() — see its own doc in
+ *   audio.js. Defaults true; callers for the narrator's own lines pass false explicitly.
  */
-function playSequencedVoice(clip, onDone) {
+function playSequencedVoice(clip, onDone, radio = true) {
   if (voiceSilenced) {
-    voiceQueue.push({ clip, onDone });
+    voiceQueue.push({ clip, onDone, radio });
     return;
   }
   voiceSilenced = true;
-  playVoice(clip, () => {
-    onDone?.();
-    releaseOrAdvanceVoice();
-  });
+  playVoice(
+    clip,
+    () => {
+      onDone?.();
+      releaseOrAdvanceVoice();
+    },
+    undefined,
+    radio,
+  );
 }
 
 /**
@@ -1643,6 +1671,8 @@ function update(dt) {
         BOSS_LINE_CLIPS[Math.floor(Math.random() * BOSS_LINE_CLIPS.length)],
         undefined,
         BOSS_VOICE_VOLUME,
+        // A boss's own screams during the fight — a monster noise, not speech over a channel.
+        false,
       );
     }
   } else if (!boss || boss.dead) {

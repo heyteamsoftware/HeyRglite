@@ -474,8 +474,9 @@ export function attachFeedback(run) {
 
   on(EVENTS.BOSS_DOWNED, ({ x, y }) => {
     // The boss going quiet is the fight's real turning point, so its death cry belongs here
-    // rather than on the explosion that follows once the allies arrive.
-    playVoice("audio/vo/boss_death.mp3", undefined, BOSS_VOICE_VOLUME);
+    // rather than on the explosion that follows once the allies arrive. A monster's own dying
+    // cry, not speech over a channel.
+    playVoice("audio/vo/boss_death.mp3", undefined, BOSS_VOICE_VOLUME, false);
     sfx.bossPhase();
     shockwave(x, y, 120, "#ffd23d");
     burst(x, y, 30, "#ffd23d", { speed: 200, size: 3, life: 0.8 });
@@ -515,8 +516,9 @@ export function attachFeedback(run) {
 
   on(EVENTS.BOSS_STRIKE, () => {
     // The wing is inbound. The voice line lands here, on the call itself, rather than on the
-    // detonation — so it plays over the run-in instead of on top of the explosion.
-    playVoice("audio/vo/cavalry_coming.mp3");
+    // detonation — so it plays over the run-in instead of on top of the explosion. Narrator
+    // rather than any one character — no card, no face, just the game announcing it.
+    playVoice("audio/vo/cavalry_coming.mp3", undefined, undefined, false);
     sfx.jetPass();
     addShake(6);
   });
