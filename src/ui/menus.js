@@ -466,6 +466,34 @@ export function describeAbility(ability) {
 }
 
 /**
+ * One tap into any floor's boss fight, with a build already handed out — base stats against a
+ * floor-five boss tests nothing but how fast the player dies. Reuses FLOORS directly rather
+ * than a second hand-kept boss list, and the same lore_<id>_name key the HUD's own boss label
+ * already reads, so a fifth entry here can never drift out of sync with either.
+ * @param {{ onBack: () => void, onSelectBoss: (floor: number) => void }} actions
+ */
+export function buildBossTestScreen(actions) {
+  const { screen, body } = shell(t("testBosses"), actions.onBack);
+
+  for (const floor of FLOORS) {
+    const row = document.createElement("div");
+    row.className = "row";
+
+    const name = document.createElement("span");
+    name.className = "row-name";
+    name.textContent = t(/** @type {any} */ (`lore_${floor.boss}_name`));
+    row.append(name);
+
+    row.append(
+      button(`${t("testFloor")} ${floor.index}`, () => actions.onSelectBoss(floor.index), "btn btn-small"),
+    );
+    body.append(row);
+  }
+
+  return screen;
+}
+
+/**
  * The Codex: all 100 abilities, discovered ones revealed and the rest in silhouette.
  * @param {import('../core/storage.js').SaveData} save
  * @param {{ onBack: () => void }} actions

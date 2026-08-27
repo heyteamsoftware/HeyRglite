@@ -20,6 +20,7 @@ import { spawnEnemy, enemies } from "./enemies.js";
 import { dropPickup } from "./pickups.js";
 import { launchMissileFrom } from "./missiles.js";
 import { t } from "../data/texts.js";
+import { rhythm } from "../core/rhythm.js";
 
 /** Seconds of calm granted after every phase change. */
 const PHASE_BREATHER = 1.5;
@@ -122,6 +123,17 @@ export function serpentTail(boss) {
     if (boss.units[i].alive) return boss.units[i];
   }
   return null;
+}
+
+/**
+ * Picks a resurfacing edge, excluding whichever one it just dove through — reappearing right
+ * back where it vanished a moment ago read as a glitch more often than as a real re-entry.
+ * 0 = left, 1 = right, 2 = top, matching the resurface positions in always() below.
+ * @param {import('../core/rng.js').Rng} rng @param {number} exclude
+ */
+function pickResurfaceEdge(rng, exclude) {
+  const options = [0, 1, 2].filter((edge) => edge !== exclude);
+  return options[rng.int(0, options.length - 1)];
 }
 
 /** @param {number} x @param {number} y */
@@ -401,15 +413,35 @@ function updateHazards(boss, run, dt) {
       hazard.warn -= dt;
       // Still warning: harmless by construction.
       if (hazard.warn <= 0) hazard.active = true;
-    } else if (hazard.active && hazard.damage > 0) {
-      if (hazardHitsPlayer(hazard, player)) {
+    } else if (hazard.active) {
+      if (hazard.damage > 0 && hazardHitsPlayer(hazard, player)) {
         run.hurt?.(hazard.damage * boss.damageScale, hazard.x, hazard.y);
         // A hazard damages at most once per activation window.
         hazard.damage = 0;
       }
+      if (hazard.bounce) reflectShotsOffHazard(hazard);
     }
 
     if (hazard.life <= 0) boss.hazards.splice(i, 1);
+  }
+}
+
+/**
+ * Flips the vertical velocity of any live enemy bullet caught inside a `bounce`-flagged
+ * hazard — the mirror boss's own wall, currently the only thing that ever sets that flag.
+ * Nudges the shot clear of the band the instant it reflects, or the same bullet would still
+ * be sitting inside it next frame and get flipped straight back into an oscillation instead
+ * of an actual bounce.
+ * @param {any} hazard
+ */
+function reflectShotsOffHazard(hazard) {
+  for (let i = 0; i < enemyShots.count; i++) {
+    const shot = enemyShots.items[i];
+    if (Math.abs(shot.x - hazard.x) > hazard.halfW) continue;
+    if (Math.abs(shot.y - hazard.y) > hazard.halfH + 6) continue;
+    shot.vy = -shot.vy;
+    const dir = Math.sign(shot.vy) || (shot.y < hazard.y ? -1 : 1);
+    shot.y = hazard.y + dir * (hazard.halfH + 7);
   }
 }
 
@@ -574,7 +606,12 @@ export const BOSSES = {
         boss.x += Math.sign(player.x - boss.x) * 22 * dt;
         boss.t1 -= dt;
         if (boss.t1 <= 0) {
-          boss.t1 = 0.22;
+          // Opens at a gentler pace and tightens toward the phase's real rate over its first
+          // six seconds — the room visibly wakes up instead of being at full density from the
+          // very first shot, which is the one phase in the fight that never used to ramp at
+          // all.
+          const ramp = Math.min(1, boss.phaseTime / 6);
+          boss.t1 = 0.34 - ramp * 0.12;
           shoot(boss, boss.x, boss.y, boss.angle, 140, 9);
           shoot(boss, boss.x, boss.y, boss.angle + Math.PI, 140, 9);
         }
@@ -603,6 +640,19 @@ export const BOSSES = {
           boss.x += boss.aimX * 460 * dt;
           if (boss.x < arena.left + boss.radius || boss.x > arena.right - boss.radius) {
             boss.aimX *= -1;
+            // The wall itself becomes a brief hazard right where the dash hit it, so bouncing
+            // off an edge is a fresh moment to react to rather than a silent change of
+            // direction — the impact used to carry no threat of its own at all.
+            addHazard(boss, {
+              shape: "circle",
+              x: boss.x,
+              y: boss.y,
+              radius: 46,
+              warn: MIN_TELEGRAPH,
+              life: 0.6,
+              damage: 10,
+              color: "#ff6b3d",
+            });
           }
           if (boss.stateTime <= 0) {
             boss.state = "idle";
@@ -618,8 +668,13 @@ export const BOSSES = {
         boss.t3 -= dt;
         if (boss.t3 <= 0) {
           boss.t3 = 6;
+          // A little jitter on each chaser's own spawn point, so three fights in a row don't
+          // drop the same trio in the same three spots — clamped well inside the arena so a
+          // chaser never spawns overlapping the side walls.
           for (let i = 0; i < 3; i++) {
-            spawnEnemy("chaser", arena.left + arena.width * (0.25 + i * 0.25), arena.top + 30, 1);
+            const jitter = run.rng ? run.rng.range(-0.06, 0.06) : 0;
+            const fx = arena.left + arena.width * Math.min(0.92, Math.max(0.08, 0.25 + i * 0.25 + jitter));
+            spawnEnemy("chaser", fx, arena.top + 30, 1);
           }
         }
         return;
@@ -630,14 +685,22 @@ export const BOSSES = {
       boss.t1 -= dt;
       if (boss.t1 <= 0) {
         boss.t1 = 0.16;
-        shoot(boss, boss.x, boss.y, boss.angle * 2, 150, 8);
-        shoot(boss, boss.x, boss.y, -boss.angle * 2, 150, 8);
+        // A small kick on the beat: bolts launch a touch faster right as the pulse lands, so
+        // the spiral visibly breathes with the same rhythm every other wall/pulse effect in
+        // the game already follows, instead of firing on a clock with no relation to it.
+        const kick = 150 * (1 + rhythm.pulse * 0.15);
+        shoot(boss, boss.x, boss.y, boss.angle * 2, kick, 8);
+        shoot(boss, boss.x, boss.y, -boss.angle * 2, kick, 8);
       }
       boss.t2 -= dt;
       if (boss.t2 <= 0) {
         boss.t2 = 2.6;
-        // The gap moves each time, so the pattern is learnable but never static.
-        ring(boss, 22, 115, 10, 0, (boss.phaseTime * 1.3) % TAU, 0.42);
+        // The gap moves each time, so the pattern is learnable but never static — and it
+        // narrows a little the longer the phase runs, so "find the gap" keeps asking a bit
+        // more of the player instead of staying exactly as forgiving on the tenth ring as the
+        // first. Floored well short of actually closing, so it is always still passable.
+        const gapWidth = Math.max(0.3, 0.42 - Math.min(0.12, boss.phaseTime * 0.006));
+        ring(boss, 22, 115, 10, 0, (boss.phaseTime * 1.3) % TAU, gapWidth);
       }
     },
   },
@@ -714,7 +777,10 @@ export const BOSSES = {
       boss.shardCooldown = (boss.shardCooldown ?? 0) - amount;
       if (boss.shardCooldown > 0 || !rng.chance(0.3)) return;
       boss.shardCooldown = 24;
-      spawnEnemy("wasp", boss.x + rng.range(-18, 18), boss.y + boss.radius * 0.7, 1);
+      // Shaken loose from roughly the side that got hit, not a flat random spot on the sack —
+      // the same "it reacts to where you actually shot it" physicality the swing itself
+      // already has.
+      spawnEnemy("wasp", boss.x + lever * 12 + rng.range(-8, 8), boss.y + boss.radius * 0.7, 1);
     },
     onPhase(boss, run) {
       // The tether pays out as the nest gets lighter — it swings wider and slower the more
@@ -727,14 +793,18 @@ export const BOSSES = {
       // the fight is built around, so the number is deliberately absurd — they are the
       // weakest enemy in the game and the room wipes them when the boss dies.
       if (boss.phase >= boss.phaseCount) {
+        // Standing right under the nest when it bursts got a face full of a hundred bees at
+        // once even at half speed — cut further still when the player is caught close, so the
+        // finale is a wall to cut through rather than a coin-flip on where the player happened
+        // to be standing.
+        const player = run.player;
+        const distToNest = Math.hypot(player.x - boss.x, player.y - boss.y);
+        const burstSpeed = distToNest < 150 ? 0.35 : 0.5;
         for (let i = 0; i < 100; i++) {
           const a = (i / 100) * TAU * 3;
           const r = boss.radius * (0.4 + (i % 7) * 0.16);
           const bee = spawnEnemy("wasp", boss.x + Math.cos(a) * r, boss.y + Math.sin(a) * r, 1);
-          // Half speed. A hundred bees at the normal rate is not a swarm boiling out of a
-          // broken nest, it is an instant unavoidable wall — slowing them turns the same
-          // hundred bodies into something the player can actually cut a path through.
-          if (bee) bee.speed *= 0.5;
+          if (bee) bee.speed *= burstSpeed;
         }
       } else {
         // Every other phase just coughs out a burst as the chunk tears free.
@@ -744,12 +814,14 @@ export const BOSSES = {
         }
       }
 
-      // Debris from the torn chunk, telegraphed by the breather that precedes it.
+      // Debris from the torn chunk, telegraphed by the breather that precedes it — sized off
+      // the tether the nest is now swinging on, so a chunk torn free late in the fight (a
+      // longer tether, a wider swing) leaves visibly more wreckage than the first one did.
       addHazard(boss, {
         shape: "circle",
         x: boss.x,
         y: boss.y,
-        radius: 120,
+        radius: 90 + (boss.tether - 96) * 0.35,
         warn: 0.6,
         life: 1.2,
         damage: 14,
@@ -769,7 +841,24 @@ export const BOSSES = {
       const ratio = Math.max(0, boss.health / boss.maxHealth);
       const shouldLive = Math.max(1, Math.ceil(boss.units.length * ratio));
       for (let i = 0; i < boss.units.length; i++) {
-        boss.units[i].alive = i < shouldLive;
+        const unit = boss.units[i];
+        const nowAlive = i < shouldLive;
+        // A quick, harmless puff right where a lobe just gave out — the erosion itself runs
+        // continuously and silently otherwise, which left the nest visibly shrinking with no
+        // single moment that ever announced "that piece just went".
+        if (unit.alive && !nowAlive) {
+          addHazard(boss, {
+            shape: "circle",
+            x: boss.x + unit.x,
+            y: boss.y + unit.y,
+            radius: 18,
+            warn: 0,
+            life: 0.3,
+            damage: 0,
+            color: "#7bd67a",
+          });
+        }
+        unit.alive = nowAlive;
       }
 
       // Pendulum: gravity pulls the swing back toward straight down, damping bleeds it off.
@@ -802,7 +891,12 @@ export const BOSSES = {
       if (boss.t2 <= 0) {
         boss.t2 = Math.max(1.1, 2.4 - boss.phase * 0.3);
         const angle = Math.atan2(player.y - boss.y, player.x - boss.x);
-        for (const spread of [-0.22, 0, 0.22]) {
+        // Widens by two more bolts once it has lost real mass — the same "faster/denser the
+        // more broken it is" curve its own wasp stream and cooldowns already follow, just
+        // applied to the spit as well instead of leaving it the one attack that stays flat
+        // the whole fight.
+        const spreads = boss.phase >= 3 ? [-0.34, -0.17, 0, 0.17, 0.34] : [-0.22, 0, 0.22];
+        for (const spread of spreads) {
           shoot(boss, boss.x, boss.y, angle + spread, 130, 8);
         }
       }
@@ -836,6 +930,10 @@ export const BOSSES = {
         { x: boss.x - 90, y: boss.y, offset: -90 },
         { x: boss.x + 90, y: boss.y, offset: 90 },
       ];
+      // The line the whole trio bobs around — stored once so the real boss's own bob (added
+      // below) stays anchored to wherever it actually spawned instead of a second hardcoded
+      // constant duplicating startY.
+      boss.baseY = boss.y;
     },
     onPhase(boss) {
       // Each phase burns one copy off, so the identification problem visibly narrows: three
@@ -867,8 +965,16 @@ export const BOSSES = {
       // is what makes the fight winnable: the tell that identifies the real one is also the
       // window in which it can be punished. Without this it dodges forever and the fight
       // stalls, which is exactly what the simulator caught.
+      //
+      // The vertical bob runs on this same gate, and applies to the real boss now, not just
+      // the decoys below — it used to sit dead flat in Y for the whole fight while both
+      // decoys bobbed, which was an inadvertent tell all on its own: the one holding
+      // suspiciously still was always the real one. All three now share the same idle motion
+      // and all three now freeze together the instant the telegraph starts, so the pulse is
+      // the only thing that is ever allowed to single one out.
       if (boss.telegraph <= 0) {
         boss.x += (targetX - boss.x) * Math.min(1, dt * 2.4);
+        boss.y = boss.baseY + Math.sin(boss.phaseTime * 2) * 12;
       }
 
       // The core pulses half a second before every attack. That pulse is the tell that
@@ -879,7 +985,10 @@ export const BOSSES = {
       if (boss.t1 <= 0 && boss.telegraph <= 0) {
         // A generous wind-up: this is the fight's whole rhythm, not a reflex check.
         boss.telegraph = 0.9;
-        boss.t1 = boss.phase >= 2 ? 1.5 : 2.1;
+        // A third, tighter step for the final phase — the two earlier steps already tighten
+        // from 2.1s to 1.5s at phase 2; phase 3 used to just keep the phase-2 rate for the
+        // rest of the fight instead of asking anything more by the end.
+        boss.t1 = boss.phase >= 3 ? 1.15 : boss.phase >= 2 ? 1.5 : 2.1;
         boss.state = "aiming";
       } else if (boss.state === "aiming" && boss.telegraph <= 0) {
         boss.state = "";
@@ -895,9 +1004,18 @@ export const BOSSES = {
       }
 
       for (const decoy of boss.decoys) {
-        const wanted = boss.x + decoy.offset;
-        decoy.x += (wanted - decoy.x) * Math.min(1, dt * 2);
-        decoy.y = boss.y + Math.sin(boss.phaseTime * 2 + decoy.offset) * 12;
+        // Held still through the telegraph too, same reasoning as the real boss just above —
+        // three things frozen together tell the player nothing; the pulse alone still does.
+        if (boss.telegraph <= 0) {
+          // Down to the last decoy, a fixed left/right slot made the puzzle a one-time
+          // coin-flip: check the one remaining spot and the question is answered for good.
+          // Letting it drift slowly to the opposite side keeps some real uncertainty alive
+          // for as long as it's still up.
+          const offset = boss.decoys.length === 1 ? Math.sin(boss.phaseTime * 0.35) * 90 : decoy.offset;
+          const wanted = boss.x + offset;
+          decoy.x += (wanted - decoy.x) * Math.min(1, dt * 2);
+          decoy.y = boss.baseY + Math.sin(boss.phaseTime * 2 + decoy.offset) * 12;
+        }
       }
 
       // Phase 3: mirror walls that bounce everything, including its own fire.
@@ -916,6 +1034,12 @@ export const BOSSES = {
             life: 2.4,
             damage: 13,
             color: "#c77dff",
+            // The one hazard flag that actually makes good on "bounces everything, including
+            // its own fire" — see reflectShotsOffHazard() in updateHazards(). Scoped to the
+            // boss's own bullets rather than the player's, so this stays entirely the mirror's
+            // own trick instead of a general physics change every other hazard would need to
+            // account for too.
+            bounce: true,
           });
         }
       }
@@ -946,6 +1070,9 @@ export const BOSSES = {
       ];
       // Four plates with one gap between them; the gap is the only firing window.
       boss.plateAngle = 0;
+      // Counts down to the next residual spark at a torn-off arm's own socket — see its use
+      // in update(). Armed only once the first arm is actually gone.
+      boss.emberTimer = 0;
     },
     onPhase(boss) {
       // One arm torn off per phase, in order — the clock literally losing its hands.
@@ -962,13 +1089,40 @@ export const BOSSES = {
           damage: 13,
           color: "#ffb03d",
         });
+        boss.emberTimer = 1.4;
       }
     },
     update(boss, run, dt) {
       const player = run.player;
       // Fast enough that the firing window comes around every few seconds: this is meant to
-      // be a rhythm to play into, not a wait.
-      boss.plateAngle += dt * 2.2;
+      // be a rhythm to play into, not a wait. A small kick right on the beat ties the sweep
+      // itself to the same pulse the walls and the sentinel's own spiral already answer to,
+      // instead of running on a clock with no relation to the music — bounded to a tenth of
+      // the base rate, so the window still arrives on the same schedule it always has.
+      boss.plateAngle += dt * 2.2 * (1 + rhythm.pulse * 0.1);
+
+      // A dead arm's own socket still throws the odd spark, on top of the one debris burst
+      // its own tearing-off already left — a torn limb otherwise went completely quiet again
+      // the instant its own phase-change hazard finished, as if it had never been there.
+      if (boss.emberTimer > 0) {
+        boss.emberTimer -= dt;
+        if (boss.emberTimer <= 0) {
+          const deadArm = boss.arms.find((a) => !a.alive);
+          if (deadArm) {
+            addHazard(boss, {
+              shape: "circle",
+              x: boss.x + Math.cos(deadArm.angle) * deadArm.length,
+              y: boss.y + Math.sin(deadArm.angle) * deadArm.length,
+              radius: 14,
+              warn: 0,
+              life: 0.35,
+              damage: 0,
+              color: "#ffb03d",
+            });
+            boss.emberTimer = 1.6;
+          }
+        }
+      }
 
       // The arms reach: each turns toward the player at a limited rate and extends in a slow
       // grab, then draws back. Limited turn plus a visible extension is what keeps a limb
@@ -1003,14 +1157,20 @@ export const BOSSES = {
       }
 
       // Mortar bombs, lobbed onto where the player is standing. A long fuse: this is the
-      // boss's fairest attack and the player's cue to move.
+      // boss's fairest attack and the player's cue to move. A small, capped lead on the
+      // player's own current heading — not a hard read of where they'll actually be, just
+      // enough that drifting in a straight line stops being the unconditionally correct
+      // answer every single time. The warning itself is untouched: still the same 1.4s fuse
+      // on the same size circle, so the read stays exactly as fair as it always was.
       boss.t1 -= dt;
       if (boss.t1 <= 0) {
         boss.t1 = 2.2;
+        const leadX = player.x + Math.max(-40, Math.min(40, player.velocityX * 0.35));
+        const leadY = player.y + Math.max(-40, Math.min(40, player.velocityY * 0.35));
         addHazard(boss, {
           shape: "circle",
-          x: player.x,
-          y: player.y,
+          x: leadX,
+          y: leadY,
           radius: 54,
           warn: 1.4,
           life: 1.9,
@@ -1028,12 +1188,14 @@ export const BOSSES = {
         launchMissileFrom(boss.x, boss.y + boss.radius, player.x, player.y);
       }
 
-      // Phase 2 onward: twelve hour-turrets firing in sequence.
+      // Phase 2 onward: twelve hour-turrets firing in sequence. Reads its own position off
+      // plateAngle rather than a second, unrelated clock — the boss's whole identity is a
+      // single sweeping mechanism, not two independent timers that happen to share a name.
       if (boss.phase >= 2) {
         boss.t2 -= dt;
         if (boss.t2 <= 0) {
           boss.t2 = 0.34;
-          const hour = Math.floor(boss.phaseTime * 3) % 12;
+          const hour = Math.floor((boss.plateAngle / TAU) * 12) % 12;
           const angle = (hour / 12) * TAU;
           const radius = boss.radius + 22;
           shoot(
@@ -1074,7 +1236,10 @@ export const BOSSES = {
           const due = Math.floor(boss.stateTime / 0.18);
           if (due > fired && fired < 4) {
             boss.lastTick = fired + 1;
-            const spread = (fired - 1.5) * 26;
+            // A little jitter on top of the fixed fan, so four missiles a salvo doesn't read
+            // as the exact same four launch points on a loop every 3.2s.
+            const jitter = run.rng ? run.rng.range(-6, 6) : 0;
+            const spread = (fired - 1.5) * 26 + jitter;
             launchMissileFrom(boss.x + spread, boss.y + boss.radius, player.x, player.y);
           }
           if (fired >= 4) boss.state = "";
@@ -1147,6 +1312,10 @@ export const BOSSES = {
       boss.angle = Math.PI / 2;
       boss.state = "";
       boss.stateTime = 0;
+      // Which edge it last dove through, and whether this dive's own resurface point has
+      // already been rolled — see the "burrowed" branch in always().
+      boss.lastDiveEdge = 2;
+      boss.resurfaceChosen = false;
       // The tail is modelled as the boss's one and only destructible part, which is what
       // makes the rest of the body unhittable: hitsBoss() refuses the body outright while any
       // part still stands, and damageBoss routes every hit into the nearest living one.
@@ -1199,6 +1368,12 @@ export const BOSSES = {
         tail.alive = false;
       }
       armSerpentTail(boss);
+      // Down to the very last segment, the tail and the head are nearly the same point — the
+      // finishing blow otherwise landed with barely more room to breathe than any other phase
+      // change, despite being the one moment in the fight where the dangerous end and the
+      // vulnerable end are hardest to tell apart. A slightly longer breather here, and only
+      // here, matches the risk to the moment instead of treating every transition the same.
+      if (wantAlive === 1) boss.breather = PHASE_BREATHER + 0.6;
     },
     /**
      * Movement and the body both run every frame, breather or not: a serpent that froze
@@ -1226,31 +1401,55 @@ export const BOSSES = {
         // surfaces. Hard-capped, because a boss that cannot be reached cannot be beaten.
         boss.x += Math.cos(boss.angle) * speed * 1.5 * dt;
         boss.y += Math.sin(boss.angle) * speed * 1.5 * dt;
-        if (boss.stateTime > SERPENT_BURROW_TIME) {
-          // Surfaces from a random edge, aimed back across the arena so it always re-enters
-          // rather than skimming straight back out of the side it appeared from.
+
+        // The resurface point is rolled a beat before it's actually used, and marked with a
+        // brief ripple right there — it used to only ever appear at the exact instant it
+        // became real, with nothing telling the player where to look first.
+        const warnAt = SERPENT_BURROW_TIME - 0.4;
+        if (!boss.resurfaceChosen && boss.stateTime >= warnAt) {
+          boss.resurfaceChosen = true;
+          // Excludes whichever edge it just dove through, so it never resurfaces right back
+          // where it vanished a moment ago. Surfaces aimed back across the arena so it always
+          // re-enters rather than skimming straight back out the side it appeared from.
           //
-          // The entry point has to land *inside* the hunting state's own "gone too far,
-          // dive" margin (30px past the edge, below) — placing it at 40px used to mean the
-          // very first hunting frame after resurfacing saw itself as already out of bounds
-          // and dove straight back under, forever, without a single visible frame in
-          // between. That is what was leaving the serpent as a stuck, invisible "ball".
-          const edge = run.rng ? run.rng.int(0, 2) : 0;
+          // The entry point has to land *inside* the hunting state's own "gone too far, dive"
+          // margin (30px past the edge, below) — placing it at 40px used to mean the very
+          // first hunting frame after resurfacing saw itself as already out of bounds and
+          // dove straight back under, forever, without a single visible frame in between.
+          // That is what was leaving the serpent as a stuck, invisible "ball".
+          const edge = run.rng ? pickResurfaceEdge(run.rng, boss.lastDiveEdge) : (boss.lastDiveEdge + 1) % 3;
           if (edge === 0) {
-            boss.x = arena.left - 12;
-            boss.y = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
-            boss.angle = 0;
+            boss.resurfaceX = arena.left - 12;
+            boss.resurfaceY = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
+            boss.resurfaceAngle = 0;
           } else if (edge === 1) {
-            boss.x = arena.right + 12;
-            boss.y = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
-            boss.angle = Math.PI;
+            boss.resurfaceX = arena.right + 12;
+            boss.resurfaceY = arena.top + arena.height * (run.rng ? run.rng.range(0.15, 0.7) : 0.4);
+            boss.resurfaceAngle = Math.PI;
           } else {
-            boss.x = arena.left + arena.width * (run.rng ? run.rng.range(0.2, 0.8) : 0.5);
-            boss.y = arena.top - 12;
-            boss.angle = Math.PI / 2;
+            boss.resurfaceX = arena.left + arena.width * (run.rng ? run.rng.range(0.2, 0.8) : 0.5);
+            boss.resurfaceY = arena.top - 12;
+            boss.resurfaceAngle = Math.PI / 2;
           }
+          addHazard(boss, {
+            shape: "circle",
+            x: boss.resurfaceX,
+            y: boss.resurfaceY,
+            radius: 40,
+            warn: 0,
+            life: 0.4,
+            damage: 0,
+            color: "#ff4d6d",
+          });
+        }
+
+        if (boss.stateTime > SERPENT_BURROW_TIME) {
+          boss.x = boss.resurfaceX;
+          boss.y = boss.resurfaceY;
+          boss.angle = boss.resurfaceAngle;
           boss.state = "";
           boss.stateTime = 0;
+          boss.resurfaceChosen = false;
         }
       } else if (boss.state === "winding") {
         // Coiled to strike: it holds still and aims. The telegraph never drops below the
@@ -1292,6 +1491,11 @@ export const BOSSES = {
         if (out) {
           boss.state = "burrowed";
           boss.stateTime = 0;
+          // Which edge it actually left through — read by the resurface pick above, which
+          // excludes it so the serpent never re-emerges right where it just vanished.
+          if (boss.x < arena.left - 30) boss.lastDiveEdge = 0;
+          else if (boss.x > arena.right + 30) boss.lastDiveEdge = 1;
+          else boss.lastDiveEdge = 2;
         }
       }
 
@@ -1392,7 +1596,10 @@ export const BOSSES = {
       boss.t4 -= dt;
       if (tail && !tail.sub && boss.t4 <= 0) {
         if (Math.hypot(player.x - tail.x, player.y - tail.y) < 120) {
-          boss.t4 = 2.6;
+          // Now scales with agility like the spit and the lunge already do — the lash used to
+          // sit on a flat cooldown the whole fight, the one attack left that never sharpened
+          // as the serpent lost segments and got faster everywhere else.
+          boss.t4 = Math.max(1.4, 2.6 / agility);
           addHazard(boss, {
             shape: "circle",
             x: tail.x,

@@ -504,10 +504,15 @@ const BODY = {
         : SERPENT_SEGMENT_RADIUS * (0.72 + 0.28 * (1 - i / boss.units.length));
 
       // The living tail is the only thing on this boss that can be hurt, so it is the only
-      // thing lit up — the player should never have to guess which end to shoot.
+      // thing lit up — the player should never have to guess which end to shoot. The pulse
+      // itself quickens and brightens as this segment wears down, so the exact moment it is
+      // about to give way reads as more urgent than the same segment did when it was fresh,
+      // instead of one flat animation for the segment's entire life.
       if (isTail) {
-        const pulse = 0.75 + 0.25 * Math.sin(time * 6);
-        ring(ctx, unit.x, unit.y, r + 9 * pulse, "rgba(255, 210, 61, 0.5)", 2);
+        const worn = boss.parts[0] ? boss.parts[0].health / boss.parts[0].maxHealth : 1;
+        const urgency = 1 - worn;
+        const pulse = 0.75 + 0.25 * Math.sin(time * (6 + urgency * 6));
+        ring(ctx, unit.x, unit.y, r + 9 * pulse, `rgba(255, 210, 61, ${(0.5 + urgency * 0.3).toFixed(2)})`, 2 + urgency * 1.5);
       }
 
       withGlow(ctx, isTail ? "rgba(255, 210, 61, 0.6)" : `${color}66`, isTail ? 16 : 10, () => {

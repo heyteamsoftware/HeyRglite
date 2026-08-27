@@ -146,11 +146,14 @@ export function showLanguageScreen(onPick) {
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
  *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void,
- *   onTestMedic?: () => void, onTestComms?: () => void, onTestCommsBalls?: () => void }} actions
+ *   onTestMedic?: () => void, onTestComms?: () => void, onTestCommsBalls?: () => void,
+ *   onTestBosses?: () => void }} actions
  *   dev builds only: onTestScreens is absent in a production build, and its button is left out
  *   entirely rather than shown disabled. Same deal for
  *   onTestGirlfriend/onTestBounty/onTestChainer/onTestSnake/onTestMedic — temporary, only wired
- *   while those features are still being tuned.
+ *   while those features are still being tuned. onTestBosses is the one exception in this
+ *   group that stays wired in every build, by request — a standing way to jump straight into
+ *   any boss fight while tuning them, not a one-off left over from testing a specific feature.
  * @param {{ floorCount: number, selectedFloor: number, bossMode: boolean,
  *   onSelectFloor: (floor: number) => void, onToggleBoss: () => void }} [testTools]
  *   optional floor/boss jump so every floor and boss can be reached directly instead of
@@ -256,6 +259,8 @@ export function showMenuScreen(progress, actions, testTools) {
     screen.append(button(t("testCommsBalls"), actions.onTestCommsBalls));
   }
   if (actions.onTestComms) screen.append(button(t("testComms"), actions.onTestComms));
+
+  if (actions.onTestBosses) screen.append(button(t("testBosses"), actions.onTestBosses));
 
   if (testTools) screen.append(floorPicker(testTools));
 
