@@ -411,7 +411,7 @@ export function buildClassScreen(save, actions) {
           actions.onChange();
           screen.replaceWith(buildClassScreen(save, actions));
         },
-        "btn btn-small",
+        "btn btn-small btn-priced",
       );
       if (!affordable) buy.classList.add("btn-disabled");
       row.append(buy);

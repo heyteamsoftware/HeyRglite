@@ -760,6 +760,30 @@ body {
   opacity: 0.4;
 }
 
+/* A price tag that doubles as a buy button — the class shop and anywhere else pairs this with
+   `.btn-disabled` on the same element rather than one replacing the other, so "can afford it"
+   and "cannot" read as two ends of one scale (bright gold down to dim grey) instead of two
+   unrelated looks. */
+.btn-priced {
+  color: #ffc83d;
+  border-color: #ffc83d;
+  background: rgba(255, 200, 61, 0.1);
+}
+
+.btn-priced:active {
+  background: rgba(255, 200, 61, 0.28);
+}
+
+.btn-priced.btn-disabled {
+  color: var(--muted);
+  border-color: var(--ally-dim);
+  background: rgba(255, 255, 255, 0.04);
+  /* Overrides the plain .btn-disabled opacity dip: a locked price fades all the way toward
+     the panel's own background instead of just going translucent, so it reads as genuinely
+     out of reach rather than as a temporarily greyed-out version of the gold button. */
+  opacity: 1;
+}
+
 .btn-active {
   background: rgba(77, 226, 255, 0.28);
   border-color: var(--ally);
