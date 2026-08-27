@@ -52,6 +52,7 @@ import {
   resetMusic,
   preloadTrack,
   preloadVoice,
+  preloadSquelch,
   playTrackUrl,
   trackPosition,
   pollKick,
@@ -836,6 +837,7 @@ function startRun(options = {}) {
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) preloadVoice(`audio/vo/boss_scream${n}.mp3`);
   for (const n of PLAYER_START_LINES) preloadVoice(`audio/vo/player_start${n}.mp3`);
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
+  preloadSquelch();
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
   const devRoom = import.meta.env.DEV

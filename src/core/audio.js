@@ -938,47 +938,49 @@ function attachRadioFilter(el) {
   }
 }
 
-/** How long the channel stays open — silent — after the click before the line itself starts.
- *  Long enough that the click reads as its own sound, not just the voice's own attack; short
- *  enough that it never reads as a pause in the conversation. */
-const RADIO_CLICK_LEAD_MS = 90;
+/** Four real recorded squelch clips, one picked at random per line — the push-to-talk click
+ *  every voice line opens with. Real files rather than the synthesised noise burst this
+ *  replaced, run through the exact same attachRadioFilter() chain every voice clip gets, so a
+ *  squelch and the line it opens for read as coming off the same channel. */
+const SQUELCH_URLS = ["audio/vo/sq1.mp3", "audio/vo/sq2.mp3", "audio/vo/sq3.mp3", "audio/vo/sq4.mp3"];
+/** @type {Map<string, HTMLAudioElement>} */
+const squelchClips = new Map();
+
+/** Warms up every squelch clip so the very first line of a run doesn't have to load one cold. */
+export function preloadSquelch() {
+  for (const url of SQUELCH_URLS) {
+    if (squelchClips.has(url)) continue;
+    const el = new Audio(url);
+    el.preload = "auto";
+    el.volume = VOICE_VOLUME * levels.voiceVolume;
+    squelchClips.set(url, el);
+    attachRadioFilter(el);
+  }
+}
 
 /**
- * The push-to-talk click every line opens with. Deliberately not built from noise() above:
- * that helper fades a burst out exponentially, which is a soft decay, not a squelch — the
- * actual sound of a channel opening is bright noise that gets cut, hard, the instant the
- * signal locks. A plain linear ramp to (near) zero over the same short window is what gives it
- * that snap instead of a fade. Routed through sfxBus, not the voice's own filter chain (see
- * attachRadioFilter()) — this is the sound of the channel opening, not something said over it.
+ * Plays one random squelch clip and calls `onDone` once it actually finishes — chained the
+ * same way every other back-to-back voice sequence in this game is (see triggerCommunication()
+ * in main.js), off the clip's own real length rather than a guessed fixed delay, so a longer
+ * or shorter recording never leaves a line starting too early or a dead gap before it.
+ * @param {() => void} onDone
  */
-function radioClick() {
-  if (!ctx || !sfxBus) return;
-  try {
-    const now = ctx.currentTime;
-    const duration = 0.05;
-    const frames = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < frames; i++) data[i] = Math.random() * 2 - 1;
-
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = "highpass";
-    highpass.frequency.value = 2500;
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.4, now);
-    env.gain.linearRampToValueAtTime(0.0001, now + duration);
-
-    source.connect(highpass);
-    highpass.connect(env);
-    env.connect(sfxBus);
-    source.start(now);
-  } catch {
-    // Ignored on purpose, same as noise() above.
+function playSquelch(onDone) {
+  if (levels.voiceVolume <= 0) {
+    onDone();
+    return;
   }
+  const url = SQUELCH_URLS[Math.floor(Math.random() * SQUELCH_URLS.length)];
+  let el = squelchClips.get(url);
+  if (!el) {
+    el = new Audio(url);
+    squelchClips.set(url, el);
+  }
+  attachRadioFilter(el);
+  el.volume = VOICE_VOLUME * levels.voiceVolume;
+  el.onended = onDone;
+  el.currentTime = 0;
+  el.play().catch(onDone);
 }
 
 /** How long a track switch takes to cross-fade, in milliseconds. */
@@ -1276,18 +1278,15 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME) {
   el.volume = volume * levels.voiceVolume;
   if (onEnded) el.onended = onEnded;
   el.currentTime = 0;
-  radioClick();
-  // A real radio doesn't start talking the instant the channel opens — there's a beat where
-  // the squelch snaps and the line is just open. Playing the click and the voice in the same
-  // instant buried the click under the line's own attack; this gap is what actually lets it
-  // be heard as its own separate sound first.
-  setTimeout(() => {
+  // The squelch plays first and the line only actually starts once it has genuinely finished
+  // (see playSquelch()) — a real radio doesn't start talking the instant the channel opens.
+  playSquelch(() => {
     el.play().catch(() => {
       // Not available yet (no gesture, or the file failed to load) — the caller still needs
       // to know not to wait forever for a line that was never actually going to play.
       onEnded?.();
     });
-  }, RADIO_CLICK_LEAD_MS);
+  });
 }
 
 export function resetMusic() {
