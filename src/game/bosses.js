@@ -335,22 +335,23 @@ export function updateBoss(boss, run, dt) {
   }
 
   // The final phase running out does not kill it — it switches it off. It stops attacking,
-  // stops moving and stops being a valid target. The golden orb used to be a pickup left for
-  // the player to go and collect, but a boss room stalling forever with one unreached orb
-  // somewhere off-screen was a real bug, not just a rare QA edge case — so the win condition
-  // and the reward it always carried are both granted directly the instant the boss switches
-  // off, rather than gated on physically reaching a pickup.
+  // stops moving and stops being a valid target, but its last orb is a real pickup the player
+  // has to go collect, exactly like the ones before it — same drop, same green (never golden:
+  // dropBossOrb always passes value 0), same homing flight to the player and the same heal on
+  // arrival. It used to be granted directly the instant the boss switched off, to dodge a boss
+  // dying off-screen with one unreachable orb, but every bossOrb pickup already homes straight
+  // to the player (see updatePickups() in pickups.js) — a boss fought into a corner can no
+  // longer strand this one any more than it could the two before it, so there is no reason left
+  // for the finishing orb to skip the same collect-it-yourself beat the rest of the fight had.
   if (!boss.deactivated && boss.phase >= boss.phaseCount && boss.health <= 1) {
     boss.deactivated = true;
     boss.hazards.length = 0;
     boss.orbsDropped++;
-    // No flat heal on top any more — every orb already heals its own share on pickup (see
-    // collect() in pickups.js); this last one just completes the set the same way.
-    // Same event a physically-collected golden orb would have fired — this is what actually
-    // completes the set and starts the victory sequence (see the BOSS_ORB handler in run.js).
-    emit(EVENTS.BOSS_ORB, {});
+    dropBossOrb(boss, run);
     // Its death cry lands here, on being switched off — that is the moment the fight is
-    // actually decided, not the later explosion, which is just the allies tidying up.
+    // actually decided, not the later explosion, which is just the allies tidying up. The
+    // victory sequence itself (the strike wing, the floor jump) only starts once the orb
+    // dropped above is actually collected — see the BOSS_ORB handler in run.js.
     emit(EVENTS.BOSS_DOWNED, { x: boss.x, y: boss.y });
     // Whatever transient state the boss was in the instant it switched off — mid-lunge,
     // mid-burrow, halfway across an edge — must not be what the player is left staring at.

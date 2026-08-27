@@ -43,7 +43,7 @@ import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from ".
 import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
 import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
 import { createMedicShip, triggerMedicShip, updateMedicShip } from "./medicship.js";
-import { createRoom, updateRoom, isPlayerAtExit } from "./room.js";
+import { createRoom, updateRoom, isPlayerAtExit, ELITE_ENEMY_IDS } from "./room.js";
 import { createWavesArena, updateWavesMode, WAVES_MODE_ROOM_INDEX } from "./wavesmode.js";
 import { generateFloorPlan, getFloor, FLOOR_COUNT } from "./floor.js";
 import { arena, arenaCenter, confine } from "./arena.js";
@@ -133,6 +133,12 @@ const ORB_GATHER_MAX_TIME = 2;
 /** How long the collected boss orbs hold their victory-lap orbit before the strike wing is
  * actually called in. Long enough to register as a deliberate beat, not a hitch. */
 export const BOSS_ORBIT_HOLD_TIME = 1.1;
+/** The elite room's own archetype spawn — a tougher fight than the room's usual wave, so its
+ *  own kill is guaranteed a heal drop the way an ordinary enemy's isn't. */
+const NOTABLE_HEAL_IDS = new Set(ELITE_ENEMY_IDS);
+/** How much a notable kill (elite archetype, the snake, any mothership) heals for — well above
+ *  the scavenger stat's own drop, since these are set-piece kills, not routine loot. */
+const NOTABLE_KILL_HEAL = 10;
 
 /**
  * @param {number} [seed]
@@ -663,6 +669,16 @@ export function createRun(
     // Scavenger turns some of that payout into healing instead.
     if (run.player.stats.scavenge > 0 && rng.chance(run.player.stats.scavenge)) {
       dropPickup("heal", payload.x, payload.y, 6, rng.next);
+    }
+    // A notable kill — an elite room's own archetype, the floor's guaranteed snake, any
+    // mothership — always leaves healing behind, independent of scavenge. These are set-piece
+    // fights the player is meant to come away from better off, not routine wave kills.
+    if (
+      NOTABLE_HEAL_IDS.has(payload.id) ||
+      payload.behavior === "snake" ||
+      payload.behavior === "mothership"
+    ) {
+      dropPickup("heal", payload.x, payload.y, NOTABLE_KILL_HEAL, rng.next);
     }
     // The tutorial's own script: every kill during its "kill" phase counts toward the ten
     // it asks for, and frees up the next single spawn.
