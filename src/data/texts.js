@@ -346,6 +346,8 @@ export const TEXTS = {
     playerJustInTime: "¡JUSTO A TIEMPO!",
     playerVsBountyAgain: "¿TÚ OTRA VEZ?",
     playerFirstBounty: "¡BONITA NAVE! ¿TÚ QUIEN ERES?",
+    bountyFlee: "¡VOLVERÉ!",
+    playerBountyWhere: "¿DÓNDE VAS, BRO?",
     playerLoveYouToo: "¡YO TAMBIÉN TE QUIERO, BABY!",
     testComms: "TEST: COMUNICACIONES",
 // --- Ability names/descriptions (translated content) ---
@@ -1217,6 +1219,8 @@ export const TEXTS = {
     playerJustInTime: "JUST IN TIME!",
     playerVsBountyAgain: "YOU AGAIN?",
     playerFirstBounty: "NICE SHIP! WHO ARE YOU?",
+    bountyFlee: "I'LL BE BACK!",
+    playerBountyWhere: "WHERE ARE YOU GOING, BRO?",
     playerLoveYouToo: "I LOVE YOU TOO, BABY!",
     testComms: "TEST: COMMS",
     // --- Ability names/descriptions (translated content) ---

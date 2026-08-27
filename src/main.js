@@ -787,6 +787,7 @@ function startRun(options = {}) {
   for (const [clip] of PLAYER_REPLIES) preloadVoice(clip);
   preloadVoice("audio/vo/playervsbounty_youagain.mp3");
   preloadVoice("audio/vo/player_firstbounty.mp3");
+  preloadVoice("audio/vo/player_bountywhere.mp3");
   preloadVoice("audio/vo/okayerandgf_iloveyoutoo.mp3");
   preloadVoice("audio/vo/bombers_coming.mp3");
   preloadVoice("audio/vo/battle_cruiser_coming.mp3");
@@ -909,9 +910,17 @@ function startRun(options = {}) {
       }, SILENT_REPLY_DELAY);
     });
   });
-  // Same ducking for the death/flee line — whichever floor, whichever outcome.
+  // A kill has nothing left to talk back to — same ducked line as before, no card.
   on(EVENTS.BOUNTY_HUNTER_DEFEATED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
-  on(EVENTS.BOUNTY_HUNTER_FLED, () => playDuckedVoice("audio/vo/bounty_hunter_death.mp3"));
+  // Fleeing is different: he's still there, taunting on the way out, so it gets the full
+  // two-beat exchange every other arrival/departure does — his own card and line, then the
+  // player's reply once it finishes.
+  on(EVENTS.BOUNTY_HUNTER_FLED, () =>
+    triggerCommunication("bounty", "bountyFlee", "audio/vo/bounty_hunter_death.mp3", [
+      "audio/vo/player_bountywhere.mp3",
+      "playerBountyWhere",
+    ]),
+  );
   // The girlfriend pickup: fires the instant she actually drops in — activateGirlfriend()
   // itself is guarded against re-firing while she's already present, but a second pickup
   // later in the same run (she leaves after her own two rooms, see girlfriend.js) plays this
