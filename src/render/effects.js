@@ -279,10 +279,10 @@ export function burst(x, y, count, color, options = {}) {
  */
 export function sweepingDebris(x, y, color) {
   burst(x, y, 26, color, {
-    kind: "streak", speed: 340, size: 3.2, life: 2.2, drag: 0.55, bounce: true,
+    kind: "streak", speed: 340, size: 3.2, life: 4.5, drag: 0.7, bounce: true,
   });
   burst(x, y, 18, color, {
-    kind: "shard", speed: 260, size: 2.6, life: 2.4, drag: 0.5, bounce: true,
+    kind: "shard", speed: 260, size: 2.6, life: 5, drag: 0.65, bounce: true,
   });
 }
 

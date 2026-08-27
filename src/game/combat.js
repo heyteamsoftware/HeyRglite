@@ -394,7 +394,7 @@ export const CLEAR_WAVE_CROSS_TIME = 1.6;
 /** The room's actual last kill gets a much slower sweep than any other clear-wave — this is
  *  the room's own punctuation mark, meant to be savoured on its own with nothing left to dodge,
  *  not a beat that has to keep pace with a fight still going on around it. */
-export const FINISHER_CLEAR_WAVE_CROSS_TIME = 4.5;
+export const FINISHER_CLEAR_WAVE_CROSS_TIME = 9;
 
 /**
  * Starts the slow shockwave a real payoff moment sets off — see updateClearWave() in run.js
