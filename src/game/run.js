@@ -35,6 +35,7 @@ import {
   temporalAuraSlow,
   enemies,
   applyKnockback,
+  damageEnemy,
 } from "./enemies.js";
 import { updateMissiles } from "./missiles.js";
 import { updateAsteroids, resetAsteroids, asteroids } from "./asteroids.js";
@@ -1278,6 +1279,19 @@ function updateClearWave(run, dt) {
   if (!wave.destructive) {
     if (wave.radius >= wave.maxRadius) room.clearWave = null;
     return;
+  }
+
+  // Anything still alive is caught in the blast too, not just static hazards — the room's own
+  // last kill never finds any (there is nothing left standing by definition), but the player's
+  // own death blast (see feedback.js's DEATH handler) reuses this exact wave and very much can.
+  for (let i = 0; i < enemies.count; ) {
+    const e = enemies.items[i];
+    const dx = e.x - wave.x;
+    const dy = e.y - wave.y;
+    if (dx * dx + dy * dy <= radiusSq && damageEnemy(i, e.health + e.shield + 1, false, wave.x, wave.y)) {
+      continue;
+    }
+    i++;
   }
 
   for (let i = room.mines.length - 1; i >= 0; i--) {

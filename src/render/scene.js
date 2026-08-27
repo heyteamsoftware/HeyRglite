@@ -3163,6 +3163,14 @@ function drawBossOrbit(ctx, run) {
  */
 function drawPlayer(ctx, run, alpha, time) {
   const player = run.player;
+  // The player's own death blast (see feedback.js's DEATH handler) is centred exactly on the
+  // ship's own position and starts growing the instant it fires — the hull has no business
+  // still sitting there, intact, at the middle of its own explosion. Gone the moment that wave
+  // exists, same as an ordinary asteroid or mine caught in it (see updateClearWave() in run.js,
+  // which is what is actually consuming everything nearby — this only stops drawing the one
+  // thing it was never going to sweep up on its own, since the player isn't in the enemies
+  // pool it sweeps).
+  if (run.over && run.room?.clearWave) return;
   let x = lerp(player.prevX, player.x, alpha);
   let y = lerp(player.prevY, player.y, alpha);
 
@@ -3289,6 +3297,10 @@ function drawPlayer(ctx, run, alpha, time) {
  */
 export function drawPlayerHull(ctx, run, alpha, time) {
   const player = run.player;
+  // Same cutout as drawPlayer() above, for the same reason — see its own comment. Both passes
+  // draw the ship every frame otherwise, so skipping only one would leave the crisp hull
+  // redraw floating on screen by itself once the bloomed layer beneath it stops drawing it.
+  if (run.over && run.room?.clearWave) return;
   const x = lerp(player.prevX, player.x, alpha);
   const y = lerp(player.prevY, player.y, alpha);
   // Same off-grid cutout as drawPlayer() above — see its own comment for why.

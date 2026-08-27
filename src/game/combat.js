@@ -380,16 +380,21 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
     if (s.explosionRadius > 0) explode(run, x, y, s.explosionRadius, s.explosionDamage);
     if (s.contagion > 0) spreadStatuses(enemy, 70);
     chargeStar(run);
-    if (finisher && room) startClearWave(room, x, y);
+    if (finisher && room) startClearWave(room, x, y, true, FINISHER_CLEAR_WAVE_CROSS_TIME);
   }
 
   return died;
 }
 
-/** How fast the room-clear shockwave crosses the arena — tuned to actually be watched, not
- *  just registered. A flat time-to-cross rather than a flat speed, so a wide phone screen and
- *  a narrow one both take the same beat to sweep, however far that physically is. */
+/** How fast an ordinary shockwave (an ally cruiser going down, the player's own final death
+ *  blast) crosses the arena — tuned to actually be watched, not just registered. A flat
+ *  time-to-cross rather than a flat speed, so a wide phone screen and a narrow one both take
+ *  the same beat to sweep, however far that physically is. */
 export const CLEAR_WAVE_CROSS_TIME = 1.6;
+/** The room's actual last kill gets a much slower sweep than any other clear-wave — this is
+ *  the room's own punctuation mark, meant to be savoured on its own with nothing left to dodge,
+ *  not a beat that has to keep pace with a fight still going on around it. */
+export const FINISHER_CLEAR_WAVE_CROSS_TIME = 4.5;
 
 /**
  * Starts the slow shockwave a real payoff moment sets off — see updateClearWave() in run.js
@@ -400,11 +405,13 @@ export const CLEAR_WAVE_CROSS_TIME = 1.6;
  * same wave purely for the spectacle — it has nothing left to prove by clearing hazards too.
  * @param {import('./room.js').Room} room @param {number} x @param {number} y
  * @param {boolean} [destructive]
+ * @param {number} [crossTime] seconds to fully cross the arena — CLEAR_WAVE_CROSS_TIME unless
+ *   the caller passes its own (the finisher wave uses FINISHER_CLEAR_WAVE_CROSS_TIME instead).
  */
-export function startClearWave(room, x, y, destructive = true) {
+export function startClearWave(room, x, y, destructive = true, crossTime = CLEAR_WAVE_CROSS_TIME) {
   const maxRadius = Math.hypot(arena.width, arena.height) * 0.6;
   room.clearWave = {
-    x, y, radius: 0, maxRadius, speed: maxRadius / CLEAR_WAVE_CROSS_TIME,
+    x, y, radius: 0, maxRadius, speed: maxRadius / crossTime,
     destructive,
     // The radius the last grid-deforming pulse fired at — see updateClearWave() in run.js.
     pulsedAt: 0,
