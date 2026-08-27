@@ -1,7 +1,11 @@
 /**
- * Reports the meta-currency economy: average cores earned per run, using the exact same bot
- * and formula as tools/simulate.js and main.js's onDeath(). A one-off analysis tool, not part
- * of the regular test suite — run by hand when tuning Lab prices.
+ * Reports the meta-currency economy: average Oro (the "cores" save field, shown in the UI as
+ * gold — see onDeath() in main.js) banked per run, using the exact same bot as
+ * tools/simulate.js. A one-off analysis tool, not part of the regular test suite — run by hand
+ * when tuning ship-colour prices.
+ *
+ * Banked Oro is now simply whatever gold was left unspent when the run ended — no separate
+ * formula left to duplicate here, so this only has one number to report, not two.
  *
  *   node tools/economy.js --runs=500
  */
@@ -26,14 +30,9 @@ const args = Object.fromEntries(
 const runCount = Number(args.runs ?? 300);
 const baseSeed = Number(args.seed ?? 1);
 
-/** Exactly main.js's onDeath() formula. */
-function coresFor(floorIndex, roomIndex, kills) {
-  return Math.round(floorIndex * 12 + roomIndex * 2 + kills * 0.4);
-}
-
-const cores = [];
-const winCores = [];
-const lossCores = [];
+const gold = [];
+const winGold = [];
+const lossGold = [];
 let wins = 0;
 let failed = 0;
 
@@ -41,13 +40,13 @@ for (let i = 0; i < runCount; i++) {
   const seed = baseSeed + i;
   try {
     const result = simulate(seed);
-    const earned = coresFor(result.floorIndex, result.roomIndex, result.kills);
-    cores.push(earned);
+    const earned = Math.round(result.gold);
+    gold.push(earned);
     if (result.won) {
       wins++;
-      winCores.push(earned);
+      winGold.push(earned);
     } else {
-      lossCores.push(earned);
+      lossGold.push(earned);
     }
   } catch {
     failed++;
@@ -62,17 +61,17 @@ function stats(list) {
   return { mean, median, min: sorted[0], max: sorted[sorted.length - 1] };
 }
 
-const all = stats(cores);
-const won = stats(winCores);
-const lost = stats(lossCores);
+const all = stats(gold);
+const won = stats(winGold);
+const lost = stats(lossGold);
 
 console.log(`\n${runCount - failed} runs simulated (${failed} failed, excluded), ${wins} wins\n`);
-console.log("Cores per run:");
+console.log("Oro banked per run (unspent gold at run end):");
 console.log(`  all    mean ${all.mean.toFixed(1)}  median ${all.median}  min ${all.min}  max ${all.max}`);
 console.log(`  wins   mean ${won.mean.toFixed(1)}  median ${won.median}  min ${won.min}  max ${won.max}`);
 console.log(`  losses mean ${lost.mean.toFixed(1)}  median ${lost.median}  min ${lost.min}  max ${lost.max}`);
 console.log(
-  `\nOver 100 runs at this mean, expect roughly ${Math.round(all.mean * 100)} total cores banked.\n`,
+  `\nOver 100 runs at this mean, expect roughly ${Math.round(all.mean * 100)} total Oro banked.\n`,
 );
 
 function simulate(seed) {
@@ -113,6 +112,11 @@ function simulate(seed) {
     roomIndex: run.roomIndex,
     kills: run.kills,
     won: run.won,
+    // Captured at the exact moment the run ends — whatever was left unspent in the player's
+    // pocket, same as what's actually lost to death today (gold carries no meta value at all
+    // right now; this is here purely to measure what a gold-to-meta-currency change would
+    // have to work with).
+    gold: run.gold,
   };
 }
 

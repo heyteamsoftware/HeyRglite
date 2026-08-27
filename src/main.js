@@ -1211,13 +1211,14 @@ function onDeath(payload) {
   release();
   setMothershipPresence(false);
 
-  // Cores are the meta currency: earned for depth reached and for the run's kills, and
-  // always kept, which is what makes a failed run still worth something. Modo Oleadas has no
-  // rooms to count (`roomIndex` sits pinned at its own sentinel — see WAVES_MODE_ROOM_INDEX in
-  // wavesmode.js) so it credits waves survived instead, at a comparable rate.
-  const earned = Math.round(
-    run.floorIndex * 12 + (run.wavesMode ? (run.room?.waveIndex ?? 0) * 3 : run.roomIndex * 2) + run.kills * 0.4,
-  );
+  // The meta currency is called "Oro" in the UI and is still stored under the old internal
+  // name `save.cores` (kept as-is rather than migrated, to avoid rewriting every existing
+  // player's save data for a rename with no functional difference). It used to be a synthetic
+  // formula off depth-reached and kills, disconnected from anything the player actually saw
+  // happen; now it is simply whatever gold was still in your pocket when the run ended —
+  // banked instead of lost, so gold collected but never spent at a shop is never wasted, and
+  // the incentive to actually go pick more of it up is real rather than incidental.
+  const earned = Math.round(run.gold);
   save.cores += earned;
   // Modo Oleadas' own synthetic floorIndex (see wavesmode.js) tracks its internal difficulty
   // tier, not real Arcade depth — it must never feed the Arcade "best floor" stat.

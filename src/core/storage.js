@@ -72,6 +72,11 @@ export function defaultSave() {
   return {
     /** null until the player picks one on first launch. */
     language: /** @type {string|null} */ (null),
+    /** Shown in the UI as "Oro"/"Gold" — the meta currency, banked from whatever gold was
+     * still unspent when a run ended (see onDeath() in main.js). Kept under its old internal
+     * name rather than renamed to `gold`, which would collide with the per-run `run.gold`
+     * balance this is banked from and force every reference here to be re-checked for which
+     * one it actually meant. */
     cores: 0,
     /** Permanent Lab upgrade levels, keyed by upgrade id. */
     metaLevels: /** @type {Record<string, number>} */ ({}),
