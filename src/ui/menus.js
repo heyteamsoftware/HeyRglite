@@ -362,10 +362,15 @@ export function buildTestScreen(actions) {
 export function buildClassScreen(save, actions) {
   const { screen, body } = shell(t("classes"), actions.onBack);
 
+  const wallet = document.createElement("p");
+  wallet.className = "wallet";
+  wallet.textContent = `${t("cores")}: ${save.cores}`;
+  body.append(wallet);
+
   for (const playerClass of CLASSES) {
-    const unlocked = save.unlockedClasses.includes(playerClass.id);
+    const owned = save.unlockedClasses.includes(playerClass.id);
     const row = document.createElement("div");
-    row.className = unlocked ? "row" : "row row-locked";
+    row.className = owned ? "row" : "row row-locked";
 
     const info = document.createElement("div");
     info.className = "row-info";
@@ -374,15 +379,11 @@ export function buildClassScreen(save, actions) {
     name.textContent = t(/** @type {any} */ (`class_${playerClass.id}_name`));
     const desc = document.createElement("span");
     desc.className = "row-desc";
-    desc.textContent = unlocked
-      ? t(/** @type {any} */ (`class_${playerClass.id}_desc`))
-      : playerClass.unlockedBy
-        ? `${t("locked")}: ${t("beatBoss")} ${playerClass.unlockedBy}`
-        : `${t("locked")}: ${t("winRequiredLabel")} ${playerClass.winsRequired} ${t("timesLabel")}`;
+    desc.textContent = t(/** @type {any} */ (`class_${playerClass.id}_desc`));
     info.append(name, desc);
     row.append(info);
 
-    if (unlocked) {
+    if (owned) {
       const select = button(
         save.selectedClass === playerClass.id ? t("selected") : t("select"),
         () => {
@@ -394,6 +395,26 @@ export function buildClassScreen(save, actions) {
         "btn btn-small",
       );
       row.append(select);
+    } else {
+      // Same "visible but out of reach" convention the Lab and the premium ship colours both
+      // use: an unaffordable price still shows and still does nothing on tap, so the player
+      // sees exactly what they're saving toward instead of a plain locked row with no number
+      // to work with.
+      const affordable = save.cores >= playerClass.cost;
+      const buy = button(
+        `${playerClass.cost}`,
+        () => {
+          if (save.cores < playerClass.cost) return;
+          save.cores -= playerClass.cost;
+          save.unlockedClasses.push(playerClass.id);
+          save.selectedClass = playerClass.id;
+          actions.onChange();
+          screen.replaceWith(buildClassScreen(save, actions));
+        },
+        "btn btn-small",
+      );
+      if (!affordable) buy.classList.add("btn-disabled");
+      row.append(buy);
     }
     body.append(row);
   }

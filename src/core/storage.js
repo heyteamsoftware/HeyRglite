@@ -90,7 +90,10 @@ export function defaultSave() {
     /** Enemy ids the player has actually met in a run, for the Codex's own Enemies tab — fills
      *  in the same as-you-go way discoveredCharacters above does, via EVENTS.ENEMY_SPAWNED. */
     discoveredEnemies: /** @type {string[]} */ ([]),
-    /** Class ids unlocked by defeating bosses. */
+    /** Class ids the player owns — "core" free from the start, every other one bought with
+     *  Oro (see CLASSES' own `cost` field in data/meta.js). Kept under its old name rather
+     *  than renamed to something like `purchasedClasses` now that money bought them instead
+     *  of a boss — same reasoning as `cores` staying `cores` after becoming "Oro" in the UI. */
     unlockedClasses: /** @type {string[]} */ (["core"]),
     selectedClass: "core",
     /** Highest Abyss tier cleared, 0 until the first victory. */

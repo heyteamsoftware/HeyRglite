@@ -46,24 +46,21 @@ export function upgradeCost(upgrade, level) {
 }
 
 /**
- * Unlockable classes. They change the starting stat sheet and opening ability, never the
+ * Purchasable classes. They change the starting stat sheet and opening ability, never the
  * controls: a class is a different run, not a different game.
  *
- * A class unlocks one of two ways, and never both:
- *  - `unlockedBy`: the id of the boss whose defeat earns it. The five floor bosses are
- *    fought in a fixed order (see `BOSS_ORDER` in run.js/main.js), so this alone is enough
- *    to know how many runs deep a class sits — no separate difficulty number to keep in
- *    sync with it by hand.
- *  - `winsRequired`: full victories needed, for the classes past the last boss. The bosses
- *    run out after five; the climb does not have to.
+ * Every class past the free default costs Oro (see save.cores in storage.js, shown in the UI
+ * as "Oro"/"Gold" — the meta currency banked from unspent gold at the end of a run) — no boss
+ * or win-count gating any more. Listed cheapest to priciest, and priced to actually track
+ * power: a class near the bottom of this list is a lateral, skill-dependent sidegrade with a
+ * real downside; a class near the top is a straightforwardly stronger pick with less to give
+ * up for it. See the price comment on each entry for the reasoning behind where it landed.
  *
  * @typedef {object} PlayerClass
  * @property {string} id
  * @property {string} name
  * @property {string} desc
- * @property {string} unlockedBy  boss id that unlocks it, '' for the default or a
- *   `winsRequired`-gated class
- * @property {number} [winsRequired]  full victories needed, for a class beyond the last boss
+ * @property {number} cost  Oro price. 0 for the free starting class.
  * @property {(stats:any)=>void} apply
  * @property {string[]} startingAbilities
  */
@@ -74,15 +71,39 @@ export const CLASSES = [
     id: "core",
     name: "Nucleo",
     desc: "Equilibrado. Sin sorpresas.",
-    unlockedBy: "",
+    cost: 0,
     apply: () => {},
     startingAbilities: [],
+  },
+  // Cheapest: real identities, but each gives up as much as it gains — a sidegrade for a
+  // player who wants a different feel more than a stronger one.
+  {
+    id: "phantom",
+    name: "Nucleo Fantasma",
+    desc: "Esquiva muchisimo, casi no aguanta un golpe",
+    cost: 150,
+    apply: (s) => {
+      s.dodge += 0.22;
+      s.speed *= 1.18;
+      s.maxHealth *= 0.55;
+    },
+    startingAbilities: ["evasion"],
+  },
+  {
+    id: "void",
+    name: "Nucleo Vacio",
+    desc: "Empiezas con una legendaria y la mitad de vida",
+    cost: 300,
+    apply: (s) => {
+      s.maxHealth *= 0.5;
+    },
+    startingAbilities: ["wpn_sniper"],
   },
   {
     id: "swift",
     name: "Nucleo Agil",
     desc: "Mas rapido y evasivo, mas fragil",
-    unlockedBy: "sentinel",
+    cost: 500,
     apply: (s) => {
       s.speed *= 1.2;
       s.dodge += 0.12;
@@ -90,23 +111,26 @@ export const CLASSES = [
     },
     startingAbilities: ["swift"],
   },
+  // Mid tier: the downside stops outweighing the upside — each of these is a genuine net
+  // gain over the default, not just a different shape of the same power.
   {
-    id: "dense",
-    name: "Nucleo Denso",
-    desc: "Resistente y blindado, dispara mas lento",
-    unlockedBy: "swarm",
+    id: "battery",
+    name: "Nucleo Arsenal",
+    desc: "Cohetes propios desde el inicio, pistola algo mas debil",
+    cost: 750,
     apply: (s) => {
-      s.maxHealth *= 1.4;
-      s.armor += 0.12;
-      s.fireRate *= 0.8;
+      // Was *0.85 — trimmed to a smaller tax on the main gun now that rocket_pod's own
+      // damage is what the price tag is actually paying for, not a straight sidegrade.
+      s.damage *= 0.92;
+      s.fireRate *= 0.9;
     },
-    startingAbilities: ["plating"],
+    startingAbilities: ["rocket_pod"],
   },
   {
     id: "unstable",
     name: "Nucleo Inestable",
     desc: "Dano enorme, pero te danas al disparar",
-    unlockedBy: "mirror",
+    cost: 1050,
     apply: (s) => {
       s.damage *= 1.75;
       s.maxHealth *= 0.85;
@@ -116,23 +140,10 @@ export const CLASSES = [
     startingAbilities: ["sharp_edge"],
   },
   {
-    id: "void",
-    name: "Nucleo Vacio",
-    desc: "Empiezas con una legendaria y la mitad de vida",
-    unlockedBy: "clockmaker",
-    apply: (s) => {
-      s.maxHealth *= 0.5;
-    },
-    startingAbilities: ["wpn_sniper"],
-  },
-  {
     id: "ravenous",
     name: "Nucleo Devorador",
     desc: "Roba vida con cada golpe. Muy fragil",
-    // The last of the five bosses, and the last class that comes from beating one — the
-    // fitting thing for a class named after the Devourer to unlock is winning the run it
-    // sits at the end of, not merely reaching it.
-    unlockedBy: "devourer",
+    cost: 1400,
     apply: (s) => {
       s.damage *= 1.5;
       s.lifesteal += 0.06;
@@ -140,37 +151,25 @@ export const CLASSES = [
     },
     startingAbilities: ["wpn_vampire"],
   },
+  // Top tier: the real reason to actually save up — each one is a clear step up in raw
+  // power, not just a different way to play.
   {
-    id: "phantom",
-    name: "Nucleo Fantasma",
-    desc: "Esquiva muchisimo, casi no aguanta un golpe",
-    unlockedBy: "",
-    winsRequired: 2,
+    id: "dense",
+    name: "Nucleo Denso",
+    desc: "Resistente y blindado, dispara mas lento",
+    cost: 1800,
     apply: (s) => {
-      s.dodge += 0.22;
-      s.speed *= 1.18;
-      s.maxHealth *= 0.55;
+      s.maxHealth *= 1.4;
+      s.armor += 0.12;
+      s.fireRate *= 0.8;
     },
-    startingAbilities: ["evasion"],
-  },
-  {
-    id: "battery",
-    name: "Nucleo Arsenal",
-    desc: "Cohetes propios desde el inicio, pistola mas debil",
-    unlockedBy: "",
-    winsRequired: 3,
-    apply: (s) => {
-      s.damage *= 0.85;
-      s.fireRate *= 0.9;
-    },
-    startingAbilities: ["rocket_pod"],
+    startingAbilities: ["plating"],
   },
   {
     id: "stellar",
     name: "Nucleo Estelar",
     desc: "Te enciendes con pocas muertes. Muy fragil",
-    unlockedBy: "",
-    winsRequired: 5,
+    cost: 2300,
     apply: (s) => {
       // Baked straight into the stat sheet rather than granted through an ability: this is
       // the one class that hands out star power itself, from the very first kill of the run.
@@ -185,16 +184,19 @@ export const CLASSES = [
   {
     id: "absolute",
     name: "Nucleo Absoluto",
-    desc: "Mejora todo un poco. La vida baja mucho. La recompensa final",
-    unlockedBy: "",
-    winsRequired: 10,
+    desc: "Mejora todo un poco. La vida baja algo. La recompensa final",
+    cost: 3000,
     apply: (s) => {
+      // Health penalty was *0.5 — the most expensive class in the game reading as barely
+      // stronger than the free one (once the health tax was weighed against five stat
+      // buffs at once) undercut the entire point of a price tag this high. Eased to *0.65
+      // so the "improves everything a little" pitch is actually true instead of a wash.
       s.damage *= 1.35;
       s.fireRate *= 1.15;
       s.speed *= 1.1;
       s.armor += 0.1;
       s.dodge += 0.08;
-      s.maxHealth *= 0.5;
+      s.maxHealth *= 0.65;
     },
     startingAbilities: ["sharp_edge", "vitality"],
   },

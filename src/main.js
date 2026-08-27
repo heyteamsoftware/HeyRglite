@@ -1160,33 +1160,6 @@ function presentDeniedReward() {
   });
 }
 
-/** The five floor bosses, in the fixed order every run fights them. */
-const BOSS_ORDER = ["sentinel", "swarm", "mirror", "clockmaker", "devourer"];
-
-/**
- * Unlocks the classes earned by how far the run got, or by how many runs have now been won.
- *
- * Reaching floor N means the boss of floor N-1 was beaten, so a boss-gated class's unlock is
- * derived from depth rather than tracked separately and risking the two disagreeing. A class
- * gated on win count instead — there being only five bosses to run out of — reads straight
- * off `save.stats.wins`, already incremented for this run by the caller before this runs.
- * @param {number} floorReached
- * @param {boolean} won
- */
-function unlockClasses(floorReached, won) {
-  const bossesBeaten = won ? 5 : floorReached - 1;
-  for (const playerClass of CLASSES) {
-    if (save.unlockedClasses.includes(playerClass.id)) continue;
-
-    const winsRequired = playerClass.winsRequired ?? 0;
-    const earned = playerClass.unlockedBy
-      ? BOSS_ORDER.indexOf(playerClass.unlockedBy) + 1 <= bossesBeaten
-      : winsRequired > 0 && save.stats.wins >= winsRequired;
-
-    if (earned) save.unlockedClasses.push(playerClass.id);
-  }
-}
-
 /** @param {string[]} ids */
 function rememberDiscovered(ids) {
   let changed = false;
@@ -1259,12 +1232,6 @@ function onDeath(payload) {
   // The steel hull colour: sticking around for ten runs, win or lose — save.stats.runs already
   // counts every one, incremented the instant a run starts (see startRun()).
   if (save.stats.runs >= 10) save.steelColorUnlocked = true;
-  // Class unlocks are keyed on "how many bosses deep did this run get" (see unlockClasses()'s
-  // own floorReached math) — a proxy that only holds for a real Arcade/Infinity run, where the
-  // floors and their bosses are fought in a fixed order. Modo Oleadas' mini-bosses rotate
-  // independently of its synthetic floorIndex, so that proxy no longer holds; skipped rather
-  // than risk a class unlocking without its boss ever actually having been beaten.
-  if (!run.wavesMode) unlockClasses(run.floorIndex, Boolean(payload?.won));
 
   // The run's own score, and whether it's a new personal best for its mode — see runScore()
   // and save.stats.bestScoreArcade/Infinity/Waves above.
