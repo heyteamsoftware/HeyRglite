@@ -471,7 +471,7 @@ function maybePlayStartLine(run, room) {
     if (!run || run !== askedBy) return;
     triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (`playerStart${n}`)), run.time);
     playSequencedVoice(`audio/vo/player_start${n}.mp3`);
-  }, SILENT_REPLY_DELAY + 2000);
+  }, SILENT_REPLY_DELAY + 3000);
 }
 
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
