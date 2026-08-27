@@ -446,8 +446,17 @@ function openPanel(builder) {
  */
 const ROUND_CLIPS = [1, 2, 3, 4, 5, 6, 7].map((n) => `audio/vo/round${n}.mp3`);
 
+/** Per-boss encounter reaction, keyed by boss id — the player's own card/line the first moment
+ *  a specific fight starts, instead of the generic "playerBigOne" every other boss falls back
+ *  to (see the isBoss branch in announceRoom's playSequencedVoice callback below). */
+const BOSS_ENCOUNTER_LINES = {
+  devourer: ["playerVsDevourer", "audio/vo/player_vsdevorador.mp3"],
+  clockmaker: ["playerVsClockmaker", "audio/vo/player_vsclock.mp3"],
+  mirror: ["playerVsMirror", "audio/vo/player_vsespejo.mp3"],
+};
+
 /** Boss battle chatter: one random line every so often while the fight is actually live. */
-const BOSS_LINE_CLIPS = [1, 2, 3].map((n) => `audio/vo/boss_nuevo${n}.mp3`);
+const BOSS_LINE_CLIPS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `audio/vo/boss_scream${n}.mp3`);
 /** The narrator's own dedicated line for this encounter — "BOUNTY HUNTER!" — the same role
  *  boss_fight.mp3/round1.mp3/elite_combat.mp3 play for every other room type. Used to live
  *  mixed into the character pool below with only a 1-in-5 chance of ever actually playing,
@@ -524,21 +533,18 @@ function announceRoom(room, time) {
     // all, rather than a bare voice line with nothing on screen.
     if (isRescue) triggerCommunication("bomber", "protectAlliesHelp", "audio/vo/cruiser_help.mp3");
     // Every boss fight gets the player's own reaction card — no card for the boss itself,
-    // just RGPlayer sizing up whatever just showed up. The devourer (floor 5) gets its own
-    // specific line instead of the generic one — a giant serpent earns a different reaction
-    // than "here we go again".
+    // just RGPlayer sizing up whatever just showed up. A few bosses get their own specific
+    // line instead of the generic one; the rest fall back to "playerBigOne".
     if (isBoss && run) {
       const askedBy = run;
-      const isDevourer = room.boss?.id === "devourer";
+      const [textKey, clip] = BOSS_ENCOUNTER_LINES[room.boss?.id] ?? [
+        "playerBigOne",
+        "audio/vo/player_bigone.mp3",
+      ];
       setTimeout(() => {
         if (!run || run !== askedBy) return;
-        if (isDevourer) {
-          triggerCharacterAnnounce("rgplayer", t("playerVsDevourer"), run.time);
-          playSequencedVoice("audio/vo/player_vsdevorador.mp3");
-        } else {
-          triggerCharacterAnnounce("rgplayer", t("playerBigOne"), run.time);
-          playSequencedVoice("audio/vo/player_bigone.mp3");
-        }
+        triggerCharacterAnnounce("rgplayer", t(/** @type {any} */ (textKey)), run.time);
+        playSequencedVoice(clip);
       }, SILENT_REPLY_DELAY);
     }
   });
@@ -801,6 +807,9 @@ function startRun(options = {}) {
   preloadVoice("audio/vo/player_bigone.mp3");
   preloadVoice("audio/vo/player_bosssaying.mp3");
   preloadVoice("audio/vo/player_vsdevorador.mp3");
+  preloadVoice("audio/vo/player_vsclock.mp3");
+  preloadVoice("audio/vo/player_vsespejo.mp3");
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) preloadVoice(`audio/vo/boss_scream${n}.mp3`);
   for (let n = 1; n <= 25; n++) preloadVoice(`audio/vo/rgplayer/${n}.mp3`);
   // Development shortcut: ?room=shop makes every room a shop, so a specific room type can
   // be looked at immediately. Vite strips this branch out of a production build entirely.
