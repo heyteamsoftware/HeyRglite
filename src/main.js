@@ -1609,7 +1609,13 @@ function update(dt) {
   // line gets the room to itself, music picking up only once it has actually finished. All
   // three hold off both the real soundtrack and the procedural fallback.
   if (musicSilenceTimer > 0) musicSilenceTimer -= dt;
-  if (musicSilenceTimer <= 0 && !roomSilenced && !voiceSilenced) {
+  // run.over guards this specifically because it can flip true mid-frame: updateRun() just
+  // above is what emits DEATH, and onDeath()'s own pauseTrack() call (see its own comment)
+  // runs synchronously inside that emit, before execution ever gets here. Without this check,
+  // playTrackUrl() in audio.js sees the same track URL as already current and — exactly
+  // because it's now paused — resumes it right back, undoing the death sequence's own silence
+  // the same frame it was set.
+  if (musicSilenceTimer <= 0 && !roomSilenced && !voiceSilenced && !run.over) {
     // A bounty hunter interception gets its own track — the most intense one on hand — rather
     // than staying on whatever the just-cleared room was playing.
     if (run.warpMode === "bounty") applyTrack(MUSIC.bossTrack);
