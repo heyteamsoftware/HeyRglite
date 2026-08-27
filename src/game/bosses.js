@@ -1516,16 +1516,31 @@ export const BOSSES = {
         if (boss.trail.length > cap) boss.trail.length = cap;
       }
 
-      // Segments ride the trail, each a fixed number of points further back than the last.
+      // Segments ride the trail, each a fixed distance further back than the last. Points are
+      // only laid down once every SERPENT_POINT_GAP of travel (see above), so snapping a
+      // segment straight to boss.trail[at] moves it in visible ~7px steps every few frames
+      // instead of every frame — the "tirones" (jerks) in the body. leadDist is how far the
+      // head has travelled past the newest recorded point on this exact frame (0 up to just
+      // under SERPENT_POINT_GAP); subtracting it from each segment's nominal distance-behind-
+      // head and walking the trail array by that amount gives a fractional index to lerp
+      // between, so segments glide continuously in step with the head instead of hopping
+      // between whole trail points.
+      const leadDist = Math.hypot(boss.x - boss.trail[0].x, boss.y - boss.trail[0].y);
       for (const unit of boss.units) {
-        const at = Math.min((unit.index + 1) * SERPENT_POINTS_PER, boss.trail.length - 1);
-        const point = boss.trail[at];
-        const ahead = boss.trail[Math.max(0, at - 2)];
-        if (!point) continue;
-        unit.x = point.x;
-        unit.y = point.y;
-        unit.sub = point.sub;
-        if (ahead) unit.angle = Math.atan2(ahead.y - point.y, ahead.x - point.x);
+        const target = Math.max(0, (unit.index + 1) * SERPENT_POINTS_PER * SERPENT_POINT_GAP - leadDist);
+        const idx = target / SERPENT_POINT_GAP;
+        const i0 = Math.min(Math.floor(idx), boss.trail.length - 1);
+        const i1 = Math.min(i0 + 1, boss.trail.length - 1);
+        const frac = i0 === i1 ? 0 : idx - i0;
+        const p0 = boss.trail[i0];
+        const p1 = boss.trail[i1];
+        if (!p0) continue;
+        unit.x = p0.x + (p1.x - p0.x) * frac;
+        unit.y = p0.y + (p1.y - p0.y) * frac;
+        unit.sub = p0.sub;
+        // p0 sits closer to the head than p1 (lower trail index), so this points toward the
+        // head — the segment's forward-facing direction, same as the old ahead-based calc.
+        unit.angle = Math.atan2(p0.y - p1.y, p0.x - p1.x);
       }
 
       // The living tail is the boss's one part, so its offset has to follow it every frame.
