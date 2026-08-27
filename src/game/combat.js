@@ -386,15 +386,19 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
   return died;
 }
 
-/** How fast an ordinary shockwave (an ally cruiser going down, the player's own final death
- *  blast) crosses the arena — tuned to actually be watched, not just registered. A flat
- *  time-to-cross rather than a flat speed, so a wide phone screen and a narrow one both take
- *  the same beat to sweep, however far that physically is. */
+/** How fast an ordinary shockwave (an ally cruiser going down) crosses the arena — tuned to
+ *  actually be watched, not just registered. A flat time-to-cross rather than a flat speed, so
+ *  a wide phone screen and a narrow one both take the same beat to sweep, however far that
+ *  physically is. */
 export const CLEAR_WAVE_CROSS_TIME = 1.6;
 /** The room's actual last kill gets a much slower sweep than any other clear-wave — this is
  *  the room's own punctuation mark, meant to be savoured on its own with nothing left to dodge,
  *  not a beat that has to keep pace with a fight still going on around it. */
 export const FINISHER_CLEAR_WAVE_CROSS_TIME = 9;
+/** The player's own final blast — twice as slow as an ordinary cruiser-style wave, since this
+ *  is the very last thing the run has left to show and has nothing left competing for the
+ *  screen's attention either. */
+export const DEATH_CLEAR_WAVE_CROSS_TIME = CLEAR_WAVE_CROSS_TIME * 2;
 
 /**
  * Starts the slow shockwave a real payoff moment sets off — see updateClearWave() in run.js
@@ -407,8 +411,11 @@ export const FINISHER_CLEAR_WAVE_CROSS_TIME = 9;
  * @param {boolean} [destructive]
  * @param {number} [crossTime] seconds to fully cross the arena — CLEAR_WAVE_CROSS_TIME unless
  *   the caller passes its own (the finisher wave uses FINISHER_CLEAR_WAVE_CROSS_TIME instead).
+ * @param {string} [color] the ring's own colour — green by default (the room's own last kill,
+ *   an ally cruiser going down); the player's own death blast passes its equipped hull colour
+ *   instead (COLORS.player), so every stage of that sequence reads as the same event.
  */
-export function startClearWave(room, x, y, destructive = true, crossTime = CLEAR_WAVE_CROSS_TIME) {
+export function startClearWave(room, x, y, destructive = true, crossTime = CLEAR_WAVE_CROSS_TIME, color = "#5dffa0") {
   // The full diagonal, not a fraction of it — the wave's own centre can land anywhere in the
   // arena (wherever the triggering kill/death/cruiser happened to be), and the diagonal is the
   // longest any two points inside a rectangle can be apart. Anything shorter than that risked
@@ -418,6 +425,7 @@ export function startClearWave(room, x, y, destructive = true, crossTime = CLEAR
   room.clearWave = {
     x, y, radius: 0, maxRadius, speed: maxRadius / crossTime,
     destructive,
+    color,
     // The radius the last grid-deforming pulse fired at — see updateClearWave() in run.js.
     pulsedAt: 0,
   };

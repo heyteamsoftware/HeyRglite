@@ -1010,7 +1010,7 @@ function drawFloorGrid(ctx, time, playerX, playerY, hazards) {
  * far). A second, fainter ring trails it, so the wave reads as a real front pushing outward
  * rather than a single expanding circle.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{x:number, y:number, radius:number, maxRadius:number}} wave
+ * @param {{x:number, y:number, radius:number, maxRadius:number, color?:string}} wave
  */
 function drawClearWave(ctx, wave) {
   const fade = 1 - clamp(wave.radius / wave.maxRadius, 0, 1);
@@ -1020,8 +1020,9 @@ function drawClearWave(ctx, wave) {
   ctx.rect(arena.left, arena.top, arena.width, arena.height);
   ctx.clip();
   ctx.globalCompositeOperation = "lighter";
-  ring(ctx, wave.x, wave.y, wave.radius, `rgba(93, 255, 160, ${(fade * 0.8).toFixed(3)})`, 8);
-  ring(ctx, wave.x, wave.y, Math.max(0, wave.radius - 22), `rgba(93, 255, 160, ${(fade * 0.3).toFixed(3)})`, 4);
+  const color = wave.color ?? "#5dffa0";
+  ring(ctx, wave.x, wave.y, wave.radius, hexToRgba(color, fade * 0.8), 8);
+  ring(ctx, wave.x, wave.y, Math.max(0, wave.radius - 22), hexToRgba(color, fade * 0.3), 4);
   ctx.restore();
 }
 

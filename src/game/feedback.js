@@ -34,7 +34,7 @@ import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { setSfxPan } from "../core/audio.js";
 import { ELITE_ENEMY_IDS } from "./room.js";
-import { startClearWave, CLEAR_WAVE_CROSS_TIME } from "./combat.js";
+import { startClearWave, DEATH_CLEAR_WAVE_CROSS_TIME } from "./combat.js";
 
 /** Beats of the player's own death sequence — see the DEATH handler below. Two small
  *  explosions building up, then the real one, exported so main.js can hold the results screen
@@ -45,7 +45,7 @@ export const DEATH_SMALL_EXPLOSION_2_DELAY = 700;
 export const DEATH_BIG_EXPLOSION_DELAY = 1150;
 /** The big explosion's own sweep takes as long to finish as any other clear-wave — see
  *  startClearWave() in combat.js — so the results screen waits for the whole thing. */
-export const DEATH_SCREEN_DELAY = DEATH_BIG_EXPLOSION_DELAY + CLEAR_WAVE_CROSS_TIME * 1000;
+export const DEATH_SCREEN_DELAY = DEATH_BIG_EXPLOSION_DELAY + DEATH_CLEAR_WAVE_CROSS_TIME * 1000;
 
 /** The elite room's own archetype spawn, reused here to give an elite kill its own explosion
  *  — see the `finisher`-branch precedent right below in the KILL handler, same idea for a kill
@@ -656,9 +656,13 @@ export function attachFeedback(run) {
     const size = player.stats.size;
     const heading = Math.atan2(player.velocityY, player.velocityX);
 
+    // Three real waves, each visibly bigger than the last — fixed pixel radii rather than
+    // ones scaled off the player's own (tiny, ~10-15px) hull size, which read as barely more
+    // than a local flash. All three stay in the ship's own equipped colour (COLORS.player,
+    // live-mutated by applyShipColor() — see data/balance.js), never a generic explosion tint.
     setTimeout(() => {
       burst(px, py, 10, "#fff3c4", { speed: 160, size: 2.6, life: 0.4 });
-      shockwave(px, py, size * 1.3, COLORS.player);
+      shockwave(px, py, 55, COLORS.player);
       fragment(px, py, COLORS.player, size * 0.8, 0, 0);
       addShake(3);
       vibrate(30);
@@ -666,10 +670,10 @@ export function attachFeedback(run) {
     }, DEATH_SMALL_EXPLOSION_1_DELAY);
 
     setTimeout(() => {
-      burst(px, py, 14, "#fff3c4", { speed: 190, size: 3, life: 0.45 });
-      shockwave(px, py, size * 1.7, COLORS.player);
+      burst(px, py, 16, "#fff3c4", { speed: 210, size: 3.2, life: 0.5 });
+      shockwave(px, py, 120, COLORS.player);
       fragment(px, py, COLORS.player, size * 1.1, 0, 0);
-      addShake(5);
+      addShake(6);
       vibrate(45);
       sfx.explosion();
     }, DEATH_SMALL_EXPLOSION_2_DELAY);
@@ -679,7 +683,7 @@ export function attachFeedback(run) {
       shatterEdges(px, py, COLORS.player, size * 2, 4, heading);
       burst(px, py, 34, "#fff3c4", { speed: 280, size: 4, life: 0.7 });
       sweepingDebris(px, py, COLORS.player);
-      shockwave(px, py, size * 3.5, COLORS.player);
+      shockwave(px, py, 200, COLORS.player);
       lingeringSmoke(px, py, 10, size * 1.3);
       addHitstop(0.15);
       addFlash(0.85);
@@ -687,7 +691,7 @@ export function attachFeedback(run) {
       addShake(16);
       sfx.bigExplosion();
       vibrate([50, 60, 50, 60, 200]);
-      if (r.room) startClearWave(r.room, px, py, true);
+      if (r.room) startClearWave(r.room, px, py, true, DEATH_CLEAR_WAVE_CROSS_TIME, COLORS.player);
     }, DEATH_BIG_EXPLOSION_DELAY);
   });
 

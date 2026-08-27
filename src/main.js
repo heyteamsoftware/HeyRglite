@@ -1261,6 +1261,12 @@ function onDeath(payload) {
   mode = "dead";
   release();
   setMothershipPresence(false);
+  // A real defeat cuts the music the instant control is lost, rather than letting it keep
+  // playing under the whole death sequence (two small blasts, then the big one and its own
+  // sweep — see feedback.js's DEATH handler) — the explosion is the only thing that should be
+  // heard from here on, not a track still going underneath it. A win has nothing to silence:
+  // sfx.victory() plays over the same track that's already been playing all run.
+  if (!payload?.won) pauseTrack();
 
   // The meta currency is called "Oro" in the UI and is still stored under the old internal
   // name `save.cores` (kept as-is rather than migrated, to avoid rewriting every existing
