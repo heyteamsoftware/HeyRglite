@@ -83,6 +83,16 @@ export function beginBountyWarp(run) {
  * @param {import('./run.js').Run} run
  */
 export function armBountyEncounter(run) {
+  // A room clear's own post-kill invulnerability (see the CLEAR_ROOM handler in run.js, which
+  // sets this to Infinity right before the jump this encounter just intercepted) is only ever
+  // meant to survive until whatever comes next actually starts — normally that's enterRoom(),
+  // which clears it back to 0 the instant a fresh room's dangers become the player's to answer
+  // to again. A bounty interception skips enterRoom() entirely (see beginTransition() in
+  // run.js), so without this the player carried that Infinity into the entire duel and could
+  // never be hit again for the rest of the run — this is that same reset, just for the one
+  // path that doesn't go through enterRoom() to get it. HUNTER_ENTRY_DELAY still buys a real
+  // beat before the hunter itself exists to actually swing at anyone.
+  run.player.invulnerableFor = 0;
   run.bountyIntroTimer = HUNTER_ENTRY_DELAY;
   emit(EVENTS.BOUNTY_HUNTER_ENCOUNTER, { floorIndex: run.floorIndex });
 }
