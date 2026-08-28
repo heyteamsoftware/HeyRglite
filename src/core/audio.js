@@ -9,6 +9,7 @@
 
 import { MUSIC } from "../data/balance.js";
 import { clamp } from "./math.js";
+import { getLanguage } from "../data/texts.js";
 
 /** @type {AudioContext|null} */
 let ctx = null;
@@ -1241,26 +1242,73 @@ const VOICE_VOLUME = 0.68 * 0.85;
  *  other voice clip, including the announcer's own "BOSS FIGHT" intro line. */
 export const BOSS_VOICE_VOLUME = VOICE_VOLUME * 0.85;
 
+/** Every `audio/vo/es/...` URL that's already failed to load once — so a line that has no
+ *  Spanish recording yet only ever tries the missing file once, not on every single play.
+ *  Grows as the run goes; nothing ever needs to clear it, since a file that's missing this
+ *  session stays missing for the rest of it. */
+const missingEsClips = new Set();
+
+/** @param {string} url an `audio/vo/...` clip @returns {string} its Spanish counterpart's URL */
+function esVariant(url) {
+  return url.replace("audio/vo/", "audio/vo/es/");
+}
+
+/**
+ * Which URL a voice line should actually be played from right now: its own Spanish recording
+ * when the app is in Spanish and one exists, its original (English) file otherwise. Spanish
+ * voice-over is being recorded incrementally — see esVariant() and missingEsClips above — so
+ * this always has to be able to fall back cleanly rather than assume every line has one yet.
+ * @param {string} url
+ */
+function resolveVoiceUrl(url) {
+  if (getLanguage() !== "es") return url;
+  const esUrl = esVariant(url);
+  return missingEsClips.has(esUrl) ? url : esUrl;
+}
+
 /**
  * Warms up one voice clip ahead of when it'll actually be needed — creates the element and
  * starts it loading, same as preloadTrack() already does for music. A line that only ever
  * gets its very first `new Audio()` at the exact moment it needs to play has no time to
  * actually have the file ready; this gives it a head start instead.
+ *
+ * Also warms up the clip's own Spanish recording, if one exists — regardless of the language
+ * the app happens to be in right now, since a language switch mid-session (see the settings
+ * screen) must not leave the newly-current language's lines uncached. A missing recording
+ * simply 404s once, quietly, and gets remembered in missingEsClips so playVoice() never tries
+ * it again.
  * @param {string} url
  */
 export function preloadVoice(url) {
-  if (voiceClips.has(url)) return;
-  const el = new Audio(url);
-  el.preload = "auto";
-  el.volume = VOICE_VOLUME * levels.voiceVolume;
-  voiceClips.set(url, el);
+  if (!voiceClips.has(url)) {
+    const el = new Audio(url);
+    el.preload = "auto";
+    el.volume = VOICE_VOLUME * levels.voiceVolume;
+    voiceClips.set(url, el);
+  }
+  const esUrl = esVariant(url);
+  if (!voiceClips.has(esUrl) && !missingEsClips.has(esUrl)) {
+    const esEl = new Audio(esUrl);
+    esEl.preload = "auto";
+    esEl.volume = VOICE_VOLUME * levels.voiceVolume;
+    esEl.addEventListener(
+      "error",
+      () => {
+        missingEsClips.add(esUrl);
+        voiceClips.delete(esUrl);
+      },
+      { once: true },
+    );
+    voiceClips.set(esUrl, esEl);
+  }
   // Not filtered here any more — whether a given clip gets the radio chain at all depends on
   // the `radio` flag playVoice() is actually called with (a narrator line or a boss's own
   // growl never should, see its own doc below), which isn't known yet at preload time.
 }
 
 /**
- * @param {string} url
+ * @param {string} url the clip's own (English) URL — always this, never the Spanish one
+ *   directly; resolveVoiceUrl() decides which file actually plays.
  * @param {() => void} [onEnded] called once the line actually finishes playing.
  * @param {number} [volume] overrides the default level for this one clip, 0..1.
  * @param {boolean} [radio] whether this line goes through the radio filter chain and gets its
@@ -1276,28 +1324,50 @@ export function playVoice(url, onEnded, volume = VOICE_VOLUME, radio = true) {
     onEnded?.();
     return;
   }
-  let el = voiceClips.get(url);
+  playResolvedVoice(resolveVoiceUrl(url), url, onEnded, volume, radio);
+}
+
+/**
+ * Actually plays `targetUrl` — the Spanish file, or the English one directly when there's no
+ * Spanish to try. If `targetUrl` is the Spanish variant and it fails to play (no recording for
+ * this line yet, and missingEsClips somehow hadn't caught it — a fresh clip whose `error` event
+ * hasn't had time to fire, see preloadVoice()), this retries once, immediately, with the
+ * original English `fallbackUrl` — so a still-untranslated line never goes silent, it just
+ * plays in English same as it always did.
+ * @param {string} targetUrl @param {string} fallbackUrl
+ * @param {(() => void)|undefined} onEnded @param {number} volume @param {boolean} radio
+ */
+function playResolvedVoice(targetUrl, fallbackUrl, onEnded, volume, radio) {
+  let el = voiceClips.get(targetUrl);
   if (!el) {
-    el = new Audio(url);
-    voiceClips.set(url, el);
+    el = new Audio(targetUrl);
+    voiceClips.set(targetUrl, el);
   }
   el.volume = volume * levels.voiceVolume;
   if (onEnded) el.onended = onEnded;
   el.currentTime = 0;
+
+  const attemptPlay = () => {
+    el.play().catch(() => {
+      if (targetUrl !== fallbackUrl) {
+        missingEsClips.add(targetUrl);
+        playResolvedVoice(fallbackUrl, fallbackUrl, onEnded, volume, radio);
+        return;
+      }
+      // Not available yet (no gesture, or the file failed to load) — the caller still needs
+      // to know not to wait forever for a line that was never actually going to play.
+      onEnded?.();
+    });
+  };
+
   if (!radio) {
-    el.play().catch(() => onEnded?.());
+    attemptPlay();
     return;
   }
   attachRadioFilter(el);
   // The squelch plays first and the line only actually starts once it has genuinely finished
   // (see playSquelch()) — a real radio doesn't start talking the instant the channel opens.
-  playSquelch(() => {
-    el.play().catch(() => {
-      // Not available yet (no gesture, or the file failed to load) — the caller still needs
-      // to know not to wait forever for a line that was never actually going to play.
-      onEnded?.();
-    });
-  });
+  playSquelch(attemptPlay);
 }
 
 export function resetMusic() {

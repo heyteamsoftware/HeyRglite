@@ -1793,6 +1793,12 @@ export function setLanguage(code) {
   if (code in TEXTS) current = code;
 }
 
+/** The current language code — read by anything that needs to pick a language-specific asset
+ *  rather than a text string, e.g. audio.js's own Spanish voice-line lookup. */
+export function getLanguage() {
+  return current;
+}
+
 /**
  * Looks up a string. Falls back to the key itself so a missing translation is visible
  * during development rather than rendering as an empty label.
