@@ -34,7 +34,7 @@ import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { arena } from "./arena.js";
 import { setSfxPan } from "../core/audio.js";
 import { ELITE_ENEMY_IDS } from "./room.js";
-import { startClearWave, DEATH_CLEAR_WAVE_CROSS_TIME } from "./combat.js";
+import { startClearWave, DEATH_CLEAR_WAVE_CROSS_TIME, BOSS_CLEAR_WAVE_CROSS_TIME } from "./combat.js";
 
 /** Beats of the player's own death sequence — see the DEATH handler below. Two small
  *  explosions building up, then the real one, exported so main.js can hold the results screen
@@ -46,6 +46,21 @@ export const DEATH_BIG_EXPLOSION_DELAY = 1150;
 /** The big explosion's own sweep takes as long to finish as any other clear-wave — see
  *  startClearWave() in combat.js — so the results screen waits for the whole thing. */
 export const DEATH_SCREEN_DELAY = DEATH_BIG_EXPLOSION_DELAY + DEATH_CLEAR_WAVE_CROSS_TIME * 1000;
+
+/** A boss's own sendoff: four explosions, each bigger and more violent than the last, rather
+ *  than the wing of allies that used to fly in and bomb it from below. The fourth is the real
+ *  payoff — it starts the same destructive clear wave a room's own last kill and the player's
+ *  own death do, sized and timed for a boss (see BOSS_CLEAR_WAVE_CROSS_TIME), sweeping every
+ *  regular enemy, mine and asteroid still on screen and leaving it clean. Boss orb/heal pickups
+ *  are never touched by it — updateClearWave() only ever sweeps enemies and hazards, never the
+ *  pickups pool — so whatever the boss just dropped is still there to collect once the dust
+ *  settles. run.js's own BOSS_DEFEAT_SEQUENCE_TIME (this, in seconds) is what actually gates
+ *  the room's progression to its reward/next floor — see the "defeating" bossVictoryPhase. */
+export const BOSS_EXPLOSION_1_DELAY = 280;
+export const BOSS_EXPLOSION_2_DELAY = 650;
+export const BOSS_EXPLOSION_3_DELAY = 1050;
+export const BOSS_EXPLOSION_4_DELAY = 1500;
+export const BOSS_DEFEAT_SEQUENCE_DELAY = BOSS_EXPLOSION_4_DELAY + BOSS_CLEAR_WAVE_CROSS_TIME * 1000;
 
 /** The elite room's own archetype spawn, reused here to give an elite kill its own explosion
  *  — see the `finisher`-branch precedent right below in the KILL handler, same idea for a kill
@@ -514,15 +529,6 @@ export function attachFeedback(run) {
     vibrate([20, 40, 40]);
   });
 
-  on(EVENTS.BOSS_STRIKE, () => {
-    // The wing is inbound. The voice line lands here, on the call itself, rather than on the
-    // detonation — so it plays over the run-in instead of on top of the explosion. Narrator
-    // rather than any one character — no card, no face, just the game announcing it.
-    playVoice("audio/vo/cavalry_coming.mp3", undefined, undefined, false);
-    sfx.jetPass();
-    addShake(6);
-  });
-
   on(EVENTS.ALLY_SQUAD_ARRIVE, () => {
     // The squad's own voice line has moved to main.js's own ALLY_SQUAD_ARRIVE handler, ducked
     // and queued through the same narrator-first communication card every other ally uses —
@@ -611,29 +617,73 @@ export function attachFeedback(run) {
     vibrate([30, 50, 30, 50, 60]);
   });
 
-  on(EVENTS.BOSS_DEATH, ({ x, y, color, radius }) => {
-    // The single biggest payoff in the game: a boss actually going down. Three staggered
-    // shockwave rings and a wide fragment/burst scaled off the boss's own radius, so a bigger
-    // boss reads as a bigger explosion rather than every boss detonating identically.
+  on(EVENTS.BOSS_DEATH, ({ x, y, color, radius, room }) => {
+    // The single biggest payoff in the game: a boss actually going down. Same shape as the
+    // player's own three-beat death (see the DEATH handler below), just one beat longer and
+    // scaled to the boss's own radius — every boss reads as a bigger explosion than the
+    // player's own ship, and each of the four beats reads as bigger than the last.
     const r = radius ?? 40;
-    fragment(x, y, color ?? COLORS.hostile, r * 2.4);
-    burst(x, y, 48, "#fff3c4", { speed: 320, size: 4.2, life: 0.75 });
-    burst(x, y, 30, "#ffffff", { speed: 480, size: 3, life: 0.5, kind: "streak" });
-    shockwave(x, y, r * 2.2, color ?? COLORS.hostile);
-    lingeringSmoke(x, y, 18, r * 1.1);
-    // Three staggered pushes rather than one, so the floor keeps heaving after the flash.
-    addGridImpulse(x, y, 120, 560, 1.3);
-    setTimeout(() => addGridImpulse(x, y, 78, 650, 1.2), 160);
-    setTimeout(() => addGridImpulse(x, y, 48, 720, 1.1), 340);
-    setTimeout(() => shockwave(x, y, r * 3.2, "#fff3c4"), 120);
-    setTimeout(() => shockwave(x, y, r * 4.2, color ?? COLORS.hostile), 260);
+    const c = color ?? COLORS.hostile;
     sfx.bossDeath();
-    addShake(18);
-    addHitstop(0.1);
-    // The one moment in a run that earns a full white-out.
-    addFlash(1);
-    addAberration(1);
-    vibrate([40, 60, 40, 60, 200]);
+
+    setTimeout(() => {
+      burst(x, y, 16, "#fff3c4", { speed: 200, size: 3, life: 0.45 });
+      shockwave(x, y, r * 1.2, c);
+      fragment(x, y, c, r * 0.9);
+      addGridImpulse(x, y, 90, 500, 1.1);
+      addShake(6);
+      vibrate(35);
+      sfx.explosion();
+    }, BOSS_EXPLOSION_1_DELAY);
+
+    setTimeout(() => {
+      burst(x, y, 24, "#fff3c4", { speed: 260, size: 3.6, life: 0.55 });
+      shockwave(x, y, r * 1.8, c);
+      fragment(x, y, c, r * 1.4);
+      addGridImpulse(x, y, 100, 560, 1.2);
+      addShake(9);
+      vibrate(45);
+      sfx.explosion();
+    }, BOSS_EXPLOSION_2_DELAY);
+
+    setTimeout(() => {
+      burst(x, y, 36, "#fff3c4", { speed: 320, size: 4, life: 0.65 });
+      burst(x, y, 24, "#ffffff", { speed: 460, size: 3, life: 0.5, kind: "streak" });
+      shockwave(x, y, r * 2.6, c);
+      fragment(x, y, c, r * 2);
+      lingeringSmoke(x, y, 14, r);
+      addGridImpulse(x, y, 110, 620, 1.3);
+      addHitstop(0.06);
+      addShake(13);
+      addFlash(0.4);
+      vibrate([40, 50, 40]);
+      sfx.explosion();
+    }, BOSS_EXPLOSION_3_DELAY);
+
+    setTimeout(() => {
+      // The fourth and biggest: the same destructive traveling wave a room's own last kill
+      // and the player's own death use, just slower and grander — see
+      // BOSS_CLEAR_WAVE_CROSS_TIME. It sweeps every regular enemy, mine and asteroid left on
+      // screen as it grows, leaving the room clean by the time it finishes; pickups are never
+      // touched by it, so the boss's own heal/orb drops stay right where they landed.
+      fragment(x, y, c, r * 3.5);
+      burst(x, y, 60, "#fff3c4", { speed: 380, size: 4.6, life: 0.8 });
+      burst(x, y, 40, "#ffffff", { speed: 560, size: 3.4, life: 0.6, kind: "streak" });
+      shockwave(x, y, r * 4.2, c);
+      lingeringSmoke(x, y, 22, r * 1.5);
+      addGridImpulse(x, y, 130, 700, 1.4);
+      setTimeout(() => addGridImpulse(x, y, 84, 760, 1.25), 160);
+      setTimeout(() => addGridImpulse(x, y, 52, 820, 1.1), 340);
+      setTimeout(() => shockwave(x, y, r * 5.5, "#fff3c4"), 120);
+      sfx.bigExplosion();
+      addHitstop(0.12);
+      addShake(20);
+      // The one moment in a run that earns a full white-out.
+      addFlash(1);
+      addAberration(1);
+      vibrate([40, 60, 40, 60, 200]);
+      if (room) startClearWave(room, x, y, true, BOSS_CLEAR_WAVE_CROSS_TIME, c);
+    }, BOSS_EXPLOSION_4_DELAY);
   });
 
   on(EVENTS.DEATH, ({ won, run: r }) => {

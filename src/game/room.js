@@ -638,8 +638,15 @@ export function updateRoom(room, run, rng, dt) {
 
   if (room.pending.length > 0) return;
 
-  // Next wave once the current one is mostly dead, rather than fully cleared.
-  const remaining = enemies.count;
+  // Next wave once the current one is mostly dead, rather than fully cleared. The floor's own
+  // guaranteed snake doesn't count toward this: it arrives on its own independent clock (see
+  // eliteSpawns above), not as part of any wave's budget, and is meant to be a lingering
+  // hazard the player can leave wandering the room rather than something that holds the next
+  // wave hostage until it's hunted down too.
+  let remaining = 0;
+  for (let i = 0; i < enemies.count; i++) {
+    if (enemies.items[i].behavior !== "snake") remaining++;
+  }
   if (room.waveIndex < room.waveCount) {
     const threshold = room.hard ? NEXT_WAVE_THRESHOLD_HARD : NEXT_WAVE_THRESHOLD;
     if (remaining <= Math.floor(room.waveSize * threshold)) {

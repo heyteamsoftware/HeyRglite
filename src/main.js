@@ -58,6 +58,7 @@ import {
   pollKick,
   pauseTrack,
   playVoice,
+  stopVoice,
   BOSS_VOICE_VOLUME,
   setMothershipPresence,
   setRoomReverb,
@@ -896,7 +897,7 @@ function startRun(options = {}) {
   // boss branch above does for a room's own boss. Every spawn, whatever its id, also fills in
   // the Codex's own Enemies tab the same way.
   on(EVENTS.ENEMY_SPAWNED, ({ id }) => {
-    if (id === "mothership" || id === "mothershipMini" || id === "mothershipTitan") {
+    if (id === "mothership" || id === "mothershipMini" || id === "mothershipTitan" || id === "mothershipMega") {
       rememberDiscoveredCharacter("mothership");
     } else if (id === "snake" || id === "chainer") {
       rememberDiscoveredCharacter("serpent");
@@ -1040,6 +1041,9 @@ function startRun(options = {}) {
   on(EVENTS.ALLY_SQUAD_ARRIVE, () =>
     triggerCommunication("bomber", "bomberIncoming", "audio/vo/bombers_coming.mp3"),
   );
+  // Whatever's on the comms channel — or waiting behind it — belongs to the room being left,
+  // not wherever this jump lands. See cutVoiceQueue()'s own doc.
+  on(EVENTS.ROOM_TRANSITION, cutVoiceQueue);
   on(EVENTS.FLOOR_CLEAR, () => {
     musicSilenceTimer = FLOOR_CLEAR_SILENCE;
     pauseTrack();
@@ -1455,6 +1459,19 @@ let voiceSilenced = false;
  *  have talked over it waits here and plays right after, in the order it arrived. */
 /** @type {{clip:string, onDone?:() => void, radio:boolean}[]} */
 const voiceQueue = [];
+
+/**
+ * Cuts the mic outright: whatever's currently playing stops mid-word, and everything still
+ * queued behind it is thrown away rather than allowed to play out. Used when a room jump makes
+ * every one of those lines stale at once (see the ROOM_TRANSITION handler below) — a girlfriend
+ * line about the fight that just ended, or a narrator banner for the room being left, has
+ * nothing left to say once the ship is already jumping to the next one.
+ */
+function cutVoiceQueue() {
+  voiceQueue.length = 0;
+  voiceSilenced = false;
+  stopVoice();
+}
 
 /** Pops and plays whatever's next in the queue, or releases the mic if nothing's waiting. */
 function releaseOrAdvanceVoice() {

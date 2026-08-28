@@ -37,11 +37,11 @@ import {
   applyKnockback,
   damageEnemy,
 } from "./enemies.js";
-import { updateMissiles } from "./missiles.js";
+import { updateMissiles, resetMissiles } from "./missiles.js";
 import { updateAsteroids, resetAsteroids, asteroids } from "./asteroids.js";
 import { resetAsteroidField } from "./asteroidfield.js";
 import { updateCruiser, CRUISER_DEPART_DURATION, triggerCruiserSupport } from "./cruiser.js";
-import { createAllySquad, triggerAllySquad, triggerBossStrike, updateAllySquad } from "./allies.js";
+import { createAllySquad, triggerAllySquad, updateAllySquad } from "./allies.js";
 import { createGirlfriend, updateGirlfriend, followGirlfriendThroughWarp } from "./girlfriend.js";
 import { createMedicShip, triggerMedicShip, updateMedicShip } from "./medicship.js";
 import { createRoom, updateRoom, isPlayerAtExit, ELITE_ENEMY_IDS } from "./room.js";
@@ -75,6 +75,8 @@ import {
 import { CLASSES_BY_ID } from "../data/meta.js";
 import { MUSIC, PLAYER_BASE } from "../data/balance.js";
 import { updateRhythm, resetRhythm, setBpm } from "../core/rhythm.js";
+import { clearEffects } from "../render/effects.js";
+import { BOSS_DEFEAT_SEQUENCE_DELAY } from "./feedback.js";
 
 /**
  * Seconds the screen holds between rooms — a lightspeed dash forward and a screen wipe, long
@@ -244,7 +246,7 @@ export function createRun(
     wavesMode,
     /** Modo Oleadas' own per-run state (wave-milestone tracking, boss rotation) — lazily
      *  created by wavesmode.js the first time it runs; null outside Modo Oleadas.
-     *  @type {{lastHandledWave:number, bossCycleIndex:number, swarmMinisPending:boolean}|null} */
+     *  @type {{lastHandledWave:number, bossCycleIndex:number, swarmMinisPending:boolean, finalePending:boolean}|null} */
     wavesModeState: null,
     /** @type {string[]} */
     plan: [],
@@ -281,8 +283,10 @@ export function createRun(
     bossOrbs: 0,
     /**
      * `""` outside the boss-victory beat, `"orbit"` while the collected orbs circle the ship
-     * and the strike wing has not been called in yet. See `BOSS_ORBIT_HOLD_TIME` and the
-     * `BOSS_ORB`/`BOSS_STRIKE_COMPLETE` handlers below for what drives it.
+     * and the boss has not actually been struck down yet, then `"defeating"` for the boss's
+     * own four-explosion sendoff (see BOSS_DEFEAT_SEQUENCE_DELAY in feedback.js) once it has.
+     * See `BOSS_ORBIT_HOLD_TIME` and the `BOSS_ORB`/`BOSS_STRIKE_COMPLETE` handlers below for
+     * what drives it.
      */
     bossVictoryPhase: "",
     bossVictoryTimer: 0,
@@ -736,9 +740,29 @@ function dropAbilityOrb(run) {
  * @param {Run} run
  * @param {string} [minRarity]
  */
-export function offerChoice(run, minRarity = "") {
+/**
+ * Ends the run in outright victory — the same terminal state a plain Arcade run reaches after
+ * its floor 5 boss, just triggered directly rather than through advance()'s own room-plan
+ * bookkeeping, since Modo Oleadas' one fixed arena has no floor plan for that to walk off the
+ * end of. Used by wavesmode.js once its own final wave's mega mothership goes down.
+ * @param {Run} run
+ */
+export function winVictory(run) {
   if (run.over) return;
-  const options = rollChoices(run, undefined, minRarity, true);
+  run.over = true;
+  run.won = true;
+  emit(EVENTS.DEATH, { run, won: true });
+}
+
+/**
+ * @param {Run} run @param {string} [minRarity]
+ * @param {number} [count] overrides the player's own choiceCount stat — used by Modo Oleadas'
+ *   own, more frequent milestone offers (see wavesmode.js), which trade a smaller pick for a
+ *   faster cadence rather than the ordinary 3-wide roll every combat/elite room grants.
+ */
+export function offerChoice(run, minRarity = "", count = undefined) {
+  if (run.over) return;
+  const options = rollChoices(run, count, minRarity, true);
   // An empty roll means everything that could still appear is already owned. Skipping is
   // correct; freezing the run on an empty screen would strand the player.
   if (options.length === 0) return;
@@ -1833,15 +1857,22 @@ export function updateRun(run, dt) {
   updateGirlfriend(run, dt);
   updateMedicShip(run, dt);
   updateMissiles(run, dt);
-  updateAsteroids(run.rng, dt, run.room?.boss ?? null);
+  updateAsteroids(run.rng, dt, run.room?.boss ?? null, run.room ?? null);
   updateCruiser(run, dt);
   resolveBodyCollisions(run);
   updateAllySquad(run, dt);
   if (run.bossVictoryPhase === "orbit") {
     run.bossVictoryTimer -= dt;
     if (run.bossVictoryTimer <= 0) {
+      run.bossVictoryPhase = "defeating";
+      run.bossVictoryTimer = BOSS_DEFEAT_SEQUENCE_DELAY / 1000;
+      defeatBoss(run);
+    }
+  } else if (run.bossVictoryPhase === "defeating") {
+    run.bossVictoryTimer -= dt;
+    if (run.bossVictoryTimer <= 0) {
       run.bossVictoryPhase = "";
-      triggerBossStrike(run);
+      emit(EVENTS.BOSS_STRIKE_COMPLETE, {});
     }
   }
   updateChaoticAbilities(run, dt);
@@ -2103,6 +2134,24 @@ export function debugForceBountyEncounter(run) {
   run.warpSwapped = false;
 }
 
+/**
+ * Actually strikes the boss down, once the post-orbit beat is over — see the "orbit" branch
+ * of updateRun(). Used to be the moment the ten-ship strike wing got called in; that whole
+ * wing is gone now, replaced by the boss's own four-explosion sendoff (see the BOSS_DEATH
+ * handler in feedback.js), so this just kills it outright and lets that handler do the rest.
+ * The heal pickup this always left behind survives that sendoff untouched — see
+ * BOSS_DEFEAT_SEQUENCE_DELAY's own doc comment for why.
+ * @param {Run} run
+ */
+function defeatBoss(run) {
+  const boss = run.room?.boss;
+  if (!boss || boss.dead) return;
+  boss.health = 0;
+  boss.dead = true;
+  dropPickup("heal", boss.x, boss.y, run.player.stats.maxHealth, run.rng.next);
+  emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius, room: run.room });
+}
+
 function beginTransition(run) {
   // The bounty hunter gets first refusal on this exact jump — see bountyhunter.js. When it
   // fires, the real transition below never starts; it picks back up once the encounter
@@ -2112,6 +2161,8 @@ function beginTransition(run) {
     // standing, which used to carry straight over into the encounter with the player.
     clearEnemies();
     clearProjectiles();
+    resetMissiles();
+    clearEffects();
     resetAsteroids();
     resetAsteroidField();
     clearPickups();
@@ -2120,6 +2171,9 @@ function beginTransition(run) {
     run.transitionTotal = TRANSITION_TIME;
     run.transition = run.transitionTotal;
     run.warpSwapped = false;
+    // Same reasoning as the ordinary jump's own emit below: whatever comms are still queued
+    // up belong to the room being left behind, not the encounter about to start.
+    emit(EVENTS.ROOM_TRANSITION, { floorJump: false });
     return;
   }
 
@@ -2135,6 +2189,8 @@ function beginTransition(run) {
   run.transition = run.transitionTotal;
   run.warpSwapped = false;
   clearProjectiles();
+  resetMissiles();
+  clearEffects();
   // The old room's scenery has to actually go, not just sit frozen on screen until the room
   // itself swaps at the midpoint — an asteroid, a coin still sitting there uncollected, or an
   // escort that isn't moving because updateSummons() does not run mid-jump, all read as
@@ -2143,7 +2199,8 @@ function beginTransition(run) {
   // door-triggered jump, and whatever was not picked up before reaching the door was the
   // player's to grab and wasn't. The escorts due at the *next* room are deployed fresh once
   // it actually arrives (see enterRoom()), so clearing them here costs nothing they were
-  // owed.
+  // owed. Missiles/particles are cleared for the same reason — a rocket still crossing the
+  // screen or an impact still fizzling out both belong to the room the ship is leaving.
   resetAsteroids();
   clearPickups();
   run.summons.companions.length = 0;
@@ -2177,6 +2234,8 @@ function beginOrbTransition(run) {
   run.warpFloorJump = false;
   run.warpSwapped = false;
   clearProjectiles();
+  resetMissiles();
+  clearEffects();
   // Same reasoning as beginTransition()'s own call to this: the room being left has to
   // actually clear out the instant the ship starts gliding away, not linger through the
   // whole jump waiting for the later room-swap — EXCEPT pickups: collectGroundLoot() already

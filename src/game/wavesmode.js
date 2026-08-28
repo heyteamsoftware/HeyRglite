@@ -1,8 +1,11 @@
 /**
- * Modo Oleadas: one fixed arena, no floors, no doors — the player just holds the line against
- * an endless run of waves, with elite waves, the bounty hunter, mini-bosses and a mothership
- * swarm event dropped in on a fixed cadence as the wave count climbs. Unlocked once, after
- * winning a plain Arcade run (see save.wavesModeUnlocked, set in main.js's onDeath()).
+ * Modo Oleadas: one fixed arena, no floors, no doors — the player holds the line against a
+ * long run of waves, with elite waves, the bounty hunter, mini-bosses and a mothership swarm
+ * event dropped in on a fixed cadence as the wave count climbs, until wave
+ * WAVES_MODE_FINAL_WAVE brings in the mega mothership — the mode's actual ending. Beating it
+ * wins the run outright, the same terminal state a plain Arcade run reaches after floor 5's
+ * boss (see winVictory() in run.js). Unlocked once, after winning a plain Arcade run (see
+ * save.wavesModeUnlocked, set in main.js's onDeath()).
  *
  * Reuses the ordinary combat room's whole wave scheduler (see room.js's createRoom()/
  * updateRoom(), both aware of `type === "waves"`) rather than inventing a second one: a
@@ -19,7 +22,7 @@ import { FLOORS } from "../data/floors.js";
 import { createBoss } from "./bosses.js";
 import { spawnEnemy, enemies } from "./enemies.js";
 import { arena } from "./arena.js";
-import { offerChoice } from "./run.js";
+import { offerChoice, winVictory } from "./run.js";
 
 /** A "waves" room's own fixed room-index — never 0, never a real comet/snake room index (both
  *  -1 when unset), so none of the room-index-keyed special cases elsewhere (the opening-room
@@ -48,6 +51,19 @@ const BOUNTY_HEALTH_MULT_PER_WAVE = 0.12;
 const MINIBOSS_ORDER = ["sentinel", "swarm", "mirror", "clockmaker", "devourer"];
 const MINIBOSS_HEALTH_MULT = 0.42;
 const MINIBOSS_DAMAGE_MULT = 0.85;
+
+/** How often Modo Oleadas offers an ability pick, and how wide that pick is — every
+ *  WAVES_MODE_CHOICE_INTERVAL waves, WAVES_MODE_CHOICE_COUNT options rather than the ordinary
+ *  3-wide roll a combat/elite room grants in Arcade. A narrower, more frequent offer instead of
+ *  Arcade's wider, rarer one — a wave here is a much smaller beat than a whole room. */
+const WAVES_MODE_CHOICE_INTERVAL = 3;
+const WAVES_MODE_CHOICE_COUNT = 2;
+
+/** Modo Oleadas' own real ending: unlike every other set piece here, this one only ever fires
+ *  once. Reaching it freezes the wave scheduler for good (see the finale branch below) and
+ *  brings in the mega mothership — Modo Oleadas' actual win condition, not one more cycle of
+ *  an otherwise endless mode. */
+const WAVES_MODE_FINAL_WAVE = 100;
 
 /**
  * A synthetic floor-shaped object for wave `waveIndex`, standing in for `getFloor()` — every
@@ -88,7 +104,7 @@ export function createWavesArena(rng) {
 
 /**
  * @param {import('./run.js').Run} run
- * @returns {{lastHandledWave:number, bossCycleIndex:number, swarmMinisPending:boolean}}
+ * @returns {{lastHandledWave:number, bossCycleIndex:number, swarmMinisPending:boolean, finalePending:boolean}}
  */
 function ensureWavesModeState(run) {
   let state = run.wavesModeState;
@@ -102,6 +118,9 @@ function ensureWavesModeState(run) {
       /** True from the moment a swarm event's three minis are queued until the titan itself
        *  has been queued to follow them in. */
       swarmMinisPending: false,
+      /** True from the moment the final wave's mega mothership is queued until it actually
+       *  goes down and the run ends in victory. */
+      finalePending: false,
     };
     run.wavesModeState = state;
   }
@@ -154,6 +173,22 @@ function triggerMiniBoss(run, room, state) {
   room.bossIntroTime = BOSS_INTRO_DURATION;
 }
 
+function triggerFinale(run, room, state) {
+  state.finalePending = true;
+  // No more waves after this — the mega mothership, whatever's already on screen and the
+  // player are the entire rest of the fight. Same trick a boss room uses (waveCount capped at
+  // the current wave so `waveIndex < waveCount` never trips again), just without a room.boss
+  // to pause updateRoom() for it, since the mega is an ordinary (if enormous) enemy, not a
+  // real Boss object with phases and orbs.
+  room.waveCount = room.waveIndex;
+  room.mothershipSpawns.push({
+    enemyId: "mothershipMega",
+    x: arena.left + arena.width * 0.5,
+    y: arena.top + 60,
+    timer: MOTHERSHIP_TITAN_WARP_DELAY,
+  });
+}
+
 function triggerSwarmEvent(room, state) {
   state.swarmMinisPending = true;
   const fractions = [0.25, 0.5, 0.75];
@@ -199,6 +234,21 @@ export function updateWavesMode(run, dt) {
     });
   }
 
+  // Modo Oleadas' actual ending: once the mega mothership the finale queued up is dead and
+  // nothing is still waiting to bring it in, the run is won outright — see winVictory() in
+  // run.js. Checked ahead of the `lastHandledWave` guard below because room.waveCount was
+  // capped to the finale's own wave the instant it triggered, so waveIndex never advances
+  // again and that guard would otherwise never let this run a second time.
+  if (
+    state.finalePending &&
+    countAliveById("mothershipMega") === 0 &&
+    room.mothershipSpawns.every((s) => s.enemyId !== "mothershipMega")
+  ) {
+    state.finalePending = false;
+    winVictory(run);
+    return;
+  }
+
   const wave = room.waveIndex;
   if (wave === state.lastHandledWave) return;
   state.lastHandledWave = wave;
@@ -211,9 +261,19 @@ export function updateWavesMode(run, dt) {
 
   if (wave === 0) return;
 
-  // Reliable every 5 waves regardless of whatever else this wave also triggers — the run's own
-  // sense of "I'm still getting stronger" must never get crowded out by a bigger event.
-  if (wave % 5 === 0) offerChoice(run);
+  // The real ending outranks everything else this wave could otherwise also trigger — no
+  // ability offer, no elite wave stacked on top of it, just the mega mothership.
+  if (wave === WAVES_MODE_FINAL_WAVE) {
+    triggerFinale(run, room, state);
+    return;
+  }
+
+  // Reliable every WAVES_MODE_CHOICE_INTERVAL waves regardless of whatever else this wave also
+  // triggers — the run's own sense of "I'm still getting stronger" must never get crowded out
+  // by a bigger event. A narrower pick (2 rather than the ordinary 3) is what actually makes
+  // the faster cadence work: the real 3-wide roll every combat/elite room grants in Arcade
+  // comes with a whole room's worth of a breather to weigh it, which a wave here doesn't have.
+  if (wave % WAVES_MODE_CHOICE_INTERVAL === 0) offerChoice(run, "", WAVES_MODE_CHOICE_COUNT);
 
   // The bigger set-pieces stay mutually exclusive with each other, priority order below —
   // otherwise wave 40 (a multiple of both 10 and 40) would try to throw an elite wave and the

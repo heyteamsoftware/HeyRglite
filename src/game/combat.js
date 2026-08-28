@@ -404,6 +404,11 @@ export const FINISHER_CLEAR_WAVE_CROSS_TIME = 2.5;
  *  is the very last thing the run has left to show and has nothing left competing for the
  *  screen's attention either. */
 export const DEATH_CLEAR_WAVE_CROSS_TIME = CLEAR_WAVE_CROSS_TIME * 2;
+/** A boss going down gets the grandest wave of all — a real "the room is being levelled"
+ *  beat, not just a punctuation mark. Slower than even the player's own death wave, since the
+ *  boss's four-explosion sendoff has already been building the moment for longer by the time
+ *  this one starts. */
+export const BOSS_CLEAR_WAVE_CROSS_TIME = CLEAR_WAVE_CROSS_TIME * 2.5;
 
 /**
  * Starts the slow shockwave a real payoff moment sets off — see updateClearWave() in run.js

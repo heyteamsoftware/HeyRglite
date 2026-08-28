@@ -202,6 +202,16 @@ const STALL_TELEPORT_TIME = 20;
  *  position is the whole point of the archetype" — but that predictability is a softer
  *  requirement than "a room must never be permanently unreachable", so they no longer are. */
 const STALL_TELEPORT_EXEMPT = new Set(["chainer", "snake"]);
+/** The slowest an enemy is ever allowed to walk in from its outside-the-grid spawn point to
+ *  its actual door position — see the `entering` branch of updateEnemies(). A stationary
+ *  enemy's own `speed` (the turret's is 0) describes how it behaves once it has arrived, not
+ *  how fast it gets there; using it for the walk-in too left the turret stuck outside the
+ *  arena forever, `entering` never clearing and its real behaviour never once running. */
+const ENTRY_WALK_MIN_SPEED = 90;
+/** The two "screen-filling finale" motherships — the swarm room's own titan, and Modo
+ *  Oleadas' mega finale that caps it off — both get the same double-cannon, fast-pouring
+ *  tuning below rather than the ordinary mothership's single barrel and slower spawn rate. */
+const TITAN_TIER_MOTHERSHIPS = new Set(["mothershipTitan", "mothershipMega"]);
 
 /**
  * The 10-unit invader swarm: enters as a single connected row, Galaga-style, sweeping and
@@ -635,7 +645,7 @@ function buildEnemy(data, x, y, healthScale, groupSlot, groupTotal) {
   // The titan always mounts its full double cannon — it is the swarm room's finale, not a
   // roll of the dice.
   e.turretCount =
-    data.id === "mothershipTitan" ? 2 : turretHash - Math.floor(turretHash) < TWIN_TURRET_CHANCE ? 2 : 1;
+    TITAN_TIER_MOTHERSHIPS.has(data.id) ? 2 : turretHash - Math.floor(turretHash) < TWIN_TURRET_CHANCE ? 2 : 1;
   // Without this, cooldown's default of 0 would make a fresh replicant clone itself the
   // instant it exists — it needs the same head start every other cooldown-driven behaviour
   // gets explicitly, just set here instead of at first use since "just spawned" and "timer
@@ -1596,7 +1606,7 @@ const BEHAVIORS = {
       // swarmling count moves without changing how any one burst reads. Was cut once already
       // (0.35/0.75); the player still couldn't hold fire on the titan itself through the
       // swarm, so this is a second, independent 25% cut on top of that one.
-      const isTitan = e.id === "mothershipTitan";
+      const isTitan = TITAN_TIER_MOTHERSHIPS.has(e.id);
       e.cooldown = isTitan ? MOTHERSHIP_SPAWN_INTERVAL * (0.35 / 0.75 / 0.75) : MOTHERSHIP_SPAWN_INTERVAL;
       const launches = isTitan ? 3 : 1;
       // Same health-scale ratio the splitter uses for its children, so a mothership on a
@@ -1618,7 +1628,7 @@ const BEHAVIORS = {
     // Every mothership carries at least one cannon of its own, firing ordinary shots at the
     // player on its own slower, independent cadence — separate from the swarmling spawner
     // above. The titan doubles up: two cannon barrels, and a pair of missile launchers besides.
-    const isTitan = e.id === "mothershipTitan";
+    const isTitan = TITAN_TIER_MOTHERSHIPS.has(e.id);
     e.cannonCooldown -= dt;
     if (e.cannonCooldown <= 0 && e.bulletSpeed > 0) {
       e.cannonCooldown = MOTHERSHIP_CANNON_INTERVAL;
@@ -2164,8 +2174,15 @@ export function updateEnemies(target, dt, altTarget = null) {
       if (dist < 6) {
         e.entering = false;
       } else {
-        e.vx = (dx / dist) * e.speed;
-        e.vy = (dy / dist) * e.speed;
+        // The turret's own speed is 0 — it never moves again once it's actually in the room,
+        // but that same 0 used for this walk-in would mean it never actually got there either:
+        // stuck outside the grid forever, `entering` never clearing, so its real turret()
+        // behaviour (see enemies.js) never once runs. Floored to a real walking pace here, same
+        // as every other enemy's own arrival — it only sits still starting the instant it
+        // actually arrives.
+        const walkSpeed = Math.max(e.speed, ENTRY_WALK_MIN_SPEED);
+        e.vx = (dx / dist) * walkSpeed;
+        e.vy = (dy / dist) * walkSpeed;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
         e.facing = Math.atan2(dy, dx);

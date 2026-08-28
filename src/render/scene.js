@@ -840,7 +840,9 @@ function wrapText(ctx, message, x, centerY, maxWidth, lineHeight) {
  * @param {import('../game/room.js').Room} room
  */
 function drawTitanWarp(ctx, room) {
-  const incoming = room.mothershipSpawns.find((s) => s.enemyId === "mothershipTitan");
+  const incoming = room.mothershipSpawns.find(
+    (s) => s.enemyId === "mothershipTitan" || s.enemyId === "mothershipMega",
+  );
   if (!incoming) return;
 
   const progress = clamp(1 - incoming.timer / MOTHERSHIP_TITAN_WARP_DELAY, 0, 1);

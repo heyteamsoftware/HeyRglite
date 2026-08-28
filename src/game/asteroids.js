@@ -108,8 +108,9 @@ export function resetAsteroids() {
  * @param {import('../core/rng.js').Rng} rng
  * @param {number} dt
  * @param {import('../game/bosses.js').Boss|null} [boss]
+ * @param {import('./room.js').Room|null} [room]
  */
-export function updateAsteroids(rng, dt, boss = null) {
+export function updateAsteroids(rng, dt, boss = null, room = null) {
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnTimer = rng.range(SPAWN_INTERVAL_RANGE[0], SPAWN_INTERVAL_RANGE[1]);
@@ -163,7 +164,7 @@ export function updateAsteroids(rng, dt, boss = null) {
         const fraction = BOSS_HIT_FRACTION[Math.min(a.tier, BOSS_HIT_FRACTION.length - 1)];
         const justDied = damageBoss(boss, boss.maxHealth * fraction, a.x, a.y, rng);
         if (justDied) {
-          emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius });
+          emit(EVENTS.BOSS_DEATH, { x: boss.x, y: boss.y, color: boss.color, radius: boss.radius, room });
         }
         destroyAsteroid(a, rng);
         asteroids.release(i);

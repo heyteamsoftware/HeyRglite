@@ -271,6 +271,21 @@ export const ENEMIES = [
     bulletDamage: 10,
   },
   {
+    // Modo Oleadas' own true finale — bigger and tougher again than the swarm room's titan,
+    // it only ever appears once, at the mode's final wave (see WAVES_MODE_FINAL_WAVE in
+    // wavesmode.js), and beating it is Modo Oleadas' actual win condition.
+    id: "mothershipMega",
+    behavior: "mothership",
+    health: 5200,
+    speed: 12,
+    contactDamage: 30,
+    size: 96,
+    color: "#081840",
+    shape: "ufo",
+    bulletSpeed: 180,
+    bulletDamage: 13,
+  },
+  {
     id: "flanker",
     behavior: "flank",
     health: 20,

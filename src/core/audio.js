@@ -979,8 +979,12 @@ function playSquelch(onDone) {
   }
   attachRadioFilter(el);
   el.volume = VOICE_VOLUME * levels.voiceVolume;
-  el.onended = onDone;
+  el.onended = () => {
+    if (activeVoiceEl === el) activeVoiceEl = null;
+    onDone();
+  };
   el.currentTime = 0;
+  activeVoiceEl = el;
   el.play().catch(onDone);
 }
 
@@ -1235,6 +1239,12 @@ export function updateMusic(dt, floorIndex, bossFight, random) {
  */
 const voiceClips = new Map();
 
+/** Whichever element — a squelch click or the line it opens for — is actually mid-playback
+ *  right now, so stopVoice() has something concrete to cut. Cleared the instant either one
+ *  finishes on its own; see playSquelch() and playResolvedVoice()'s own attemptPlay(). */
+/** @type {HTMLAudioElement|null} */
+let activeVoiceEl = null;
+
 /** Every voice clip's default level, before any per-call override. Was 0.85, then 0.68 —
  *  dropped another 15% on top of that. */
 const VOICE_VOLUME = 0.68 * 0.85;
@@ -1344,10 +1354,14 @@ function playResolvedVoice(targetUrl, fallbackUrl, onEnded, volume, radio) {
     voiceClips.set(targetUrl, el);
   }
   el.volume = volume * levels.voiceVolume;
-  if (onEnded) el.onended = onEnded;
+  el.onended = () => {
+    if (activeVoiceEl === el) activeVoiceEl = null;
+    onEnded?.();
+  };
   el.currentTime = 0;
 
   const attemptPlay = () => {
+    activeVoiceEl = el;
     el.play().catch(() => {
       if (targetUrl !== fallbackUrl) {
         missingEsClips.add(targetUrl);
@@ -1368,6 +1382,22 @@ function playResolvedVoice(targetUrl, fallbackUrl, onEnded, volume, radio) {
   // The squelch plays first and the line only actually starts once it has genuinely finished
   // (see playSquelch()) — a real radio doesn't start talking the instant the channel opens.
   playSquelch(attemptPlay);
+}
+
+/**
+ * Cuts whatever's actually making noise on the voice channel right now — a squelch click or
+ * the line it was about to open for — without calling its `onEnded`/`onDone` callback. Used
+ * when a room jump makes every queued comms line stale at once (see the ROOM_TRANSITION
+ * handler in main.js): those lines were about to talk about a room the player is already
+ * leaving, so this needs to actually stop the channel, not just let the current line finish
+ * and quietly skip everything queued behind it.
+ */
+export function stopVoice() {
+  if (!activeVoiceEl) return;
+  activeVoiceEl.onended = null;
+  activeVoiceEl.pause();
+  activeVoiceEl.currentTime = 0;
+  activeVoiceEl = null;
 }
 
 export function resetMusic() {

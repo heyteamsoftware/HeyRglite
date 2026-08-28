@@ -100,10 +100,9 @@ export const EVENTS = {
   ALLY_SQUAD_BOMB: "onAllySquadBomb",
   /** One of the orbs a boss sheds per phase has been collected. */
   BOSS_ORB: "onBossOrb",
-  /** The full set of boss orbs is in: the strike wing is inbound to finish the boss. */
-  BOSS_STRIKE: "onBossStrike",
-  /** The strike wing has finished its pass and left the arena entirely — the boss room is
-   * actually clear now, not just the instant the bomb landed. */
+  /** The boss's own four-explosion sendoff (see BOSS_DEATH's handler in feedback.js) has
+   *  finished playing out — the boss room is actually clear now, not just the instant the
+   *  killing blow landed. */
   BOSS_STRIKE_COMPLETE: "onBossStrikeComplete",
   /** A shot struck a boss's shield plate instead of the boss. */
   SHIELD_BLOCK: "onShieldBlock",
