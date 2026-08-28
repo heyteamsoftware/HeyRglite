@@ -90,11 +90,16 @@ export const SNAKE_SEGMENT_SPACING = 26;
 /** How far from the arena's centre the head is allowed to wander before its own heading gets
  *  nudged back in, blended with its ordinary wobble rather than replacing it. */
 const SNAKE_ROAM_RADIUS_FACTOR = 0.42;
-/** Once it's the last living thing in the room: how hard it actually bites, how much faster
- *  than its own base speed it commits, and how fast it can turn onto the player. */
+/** Once enraged: how hard it actually bites, how much faster than its own base speed it
+ *  commits, and how fast it can turn onto the player. */
 const SNAKE_ENRAGED_CONTACT_DAMAGE = 9;
 const SNAKE_ENRAGED_SPEED_MULT = 1.35;
 const SNAKE_ENRAGED_TURN_RATE = 2.6;
+/** The room count it actually turns hostile at and drops back to calm at — two different
+ *  numbers, not one, so it doesn't flicker in and out of enraged every time a kill nudges the
+ *  count across a single boundary. Between the two it just holds whatever it already was. */
+const SNAKE_ENRAGE_AT_COUNT = 5;
+const SNAKE_CALM_AT_COUNT = 10;
 /** Hard cap on recorded trail points — generous relative to what SNAKE_SEGMENT_COUNT could
  *  ever need, just there so the array can't grow without bound. */
 const SNAKE_TRAIL_MAX_POINTS = 240;
@@ -1785,17 +1790,25 @@ const BEHAVIORS = {
    * enemy, not a boss with its own units/parts arrays. `e.x/e.y` — and so every generic system
    * that reads them (collision, contact damage, the standard per-enemy render pass) — are kept
    * on the current *tail* position, not the head; the head is tracked separately in
-   * `snakeHeadX/Y` and only ever used to lay down the trail the visible body follows. Normally
-   * it never attacks and never even looks for the player, right up until it's the last thing
-   * left alive in the room — see `snakeEnraged` below.
+   * `snakeHeadX/Y` and only ever used to lay down the trail the visible body follows. It reads
+   * the room emptying out around it rather than caring about the player directly — see
+   * `snakeEnraged` below.
    */
   snake(e, target, dt) {
     e.stateTime += dt;
-    // The one time it actually cares who the player is: down to being the last living thing
-    // in the room, it stops wandering, turns hostile (see the red tint in scene.js) and comes
-    // straight for whoever it's chasing — a real fight rather than a target that can just be
-    // ignored right up until the room won't clear without it.
-    e.snakeEnraged = enemies.count === 1 && !reinforcementsPending;
+    // Two thresholds, not one: it turns hostile (stops wandering, turns red, comes straight for
+    // whoever it's chasing — see the red tint in scene.js) once the room is down to
+    // SNAKE_ENRAGE_AT_COUNT things left alive, and only calms back down once the count climbs
+    // back up to SNAKE_CALM_AT_COUNT — a real gap between the two, so it can't flicker in and
+    // out of enraged every time one more kill nudges the count across a single number. Held
+    // off entirely while reinforcements are still queued (see setReinforcementsPending()),
+    // same reasoning the old single-threshold version had: a low count that's about to be
+    // topped up by the room's own next wave was never really "the room clearing out".
+    if (enemies.count <= SNAKE_ENRAGE_AT_COUNT && !reinforcementsPending) {
+      e.snakeEnraged = true;
+    } else if (enemies.count >= SNAKE_CALM_AT_COUNT) {
+      e.snakeEnraged = false;
+    }
 
     if (e.snakeEnraged) {
       const dx = target.x - e.snakeHeadX;
