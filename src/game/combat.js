@@ -350,8 +350,13 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
   // instead of once per room. Requiring the last wave to have started and nothing left queued
   // behind a door is what pins it down to the actual final kill.
   const room = run.room;
+  // The tutorial's own hand-built room has no real wave count (waveCount stays 0 the whole
+  // time), so this would otherwise read true on every single one of its one-at-a-time kills
+  // instead of just a real room's actual last one — a full destructive shockwave every kill,
+  // capable of sweeping up the very next enemy the tutorial spawns before it's even landed.
   const finisher = Boolean(
-    room &&
+    !run.tutorial &&
+      room &&
       (room.type === "combat" || room.type === "elite") &&
       room.state === "fighting" &&
       room.waveIndex >= room.waveCount &&

@@ -1055,6 +1055,10 @@ function createTutorialRoom(floor) {
     rescue: false,
     cruiser: null,
     cruiserSquad: [],
+    // A real room always has this (see createRoom() in room.js) — needed because every kill
+    // in the tutorial satisfies the finisher condition (waveIndex 0 >= waveCount 0) and so
+    // triggers a real destructive clear wave, which reads room.mines unconditionally.
+    mines: [],
   });
 }
 
