@@ -1510,6 +1510,52 @@ const LEGENDARY_2 = [
       s.damage *= 0.6; s.fireRate *= 0.7;
     },
   }),
+  ability({
+    id: "wpn_magnet", name: "Canon Magnetico", desc: "Cada impacto arrastra a los enemigos cercanos hacia el",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "tendrils",
+    apply: (s) => {
+      s.weapon = "magnet";
+      s.damage *= 1.15; s.projectileSpeed *= 0.85; s.projectileSize *= 1.3;
+      s.pullStrength = 220; s.pullRadius = 100;
+    },
+  }),
+  ability({
+    id: "wpn_vortex", name: "Vortice Anclado", desc: "Cada impacto abre un pozo gravitatorio que arrastra y daña",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "shadow",
+    apply: (s) => {
+      s.weapon = "vortex";
+      s.damage *= 0.85; s.fireRate *= 0.55; s.projectileSpeed *= 0.7;
+      s.vortexRadius = 90; s.vortexDuration = 3.2;
+    },
+  }),
+  ability({
+    id: "wpn_comet", name: "Estrella Fugaz", desc: "El proyectil crece en tamaño y dmg cuanto mas vuela",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "corona",
+    apply: (s) => {
+      s.weapon = "comet";
+      s.damage *= 0.7; s.fireRate *= 0.6; s.range *= 1.4; s.projectileSize *= 1.2;
+      s.cometGrowth = 1;
+    },
+  }),
+  ability({
+    id: "wpn_flamethrower", name: "Lanzallamas", desc: "Cono corto y continuo de fuego, quema todo lo que toca",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "flame",
+    apply: (s) => {
+      s.weapon = "flamethrower";
+      s.fireRate = Math.max(s.fireRate, 11);
+      s.damage *= 0.16; s.range = 130;
+      s.burn = Math.max(s.burn, s.damage * 0.6);
+    },
+  }),
+  ability({
+    id: "wpn_beacon", name: "Baliza Orbital", desc: "Marca al enemigo mas cercano y llama un bombardeo periodico",
+    category: "legendary", rarity: "legendary", maxStacks: 1, mutation: "core",
+    apply: (s) => {
+      s.weapon = "beacon";
+      s.fireRate = 0.05; s.damage *= 0.3;
+      s.beaconRate = 1;
+    },
+  }),
 ];
 
 /* ------------------------------------------------------------------ *
@@ -1701,6 +1747,306 @@ const OVERCHARGE = [
       s.rocketRate *= 1.2; s.beamRate *= 1.2;
     },
   }),
+  ability({
+    id: "wpn_magnet_mk2", name: "Canon Magnetico Mk. II", desc: "Tirón mas fuerte y de mayor alcance",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_magnet"], mutation: "tendrils",
+    apply: (s) => { s.damage *= 1.3; s.projectileSize *= 1.2; s.pullStrength *= 1.35; s.pullRadius *= 1.25; },
+  }),
+  ability({
+    id: "wpn_vortex_mk2", name: "Vortice Anclado Mk. II", desc: "Pozos mas grandes y duraderos",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_vortex"], mutation: "shadow",
+    apply: (s) => { s.damage *= 1.35; s.fireRate *= 1.15; s.vortexRadius *= 1.3; s.vortexDuration *= 1.3; },
+  }),
+  ability({
+    id: "wpn_comet_mk2", name: "Estrella Fugaz Mk. II", desc: "Crece aun mas rapido, mas dmg base",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_comet"], mutation: "corona",
+    apply: (s) => { s.damage *= 1.4; s.range *= 1.2; s.cometGrowth *= 1.5; },
+  }),
+  ability({
+    id: "wpn_flamethrower_mk2", name: "Lanzallamas Mk. II", desc: "Cono mas largo, quemadura mas fuerte",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_flamethrower"], mutation: "flame",
+    apply: (s) => { s.damage *= 1.5; s.range += 30; s.burn *= 1.4; },
+  }),
+  ability({
+    id: "wpn_beacon_mk2", name: "Baliza Orbital Mk. II", desc: "Marca mas a menudo, +30% de dmg del impacto",
+    category: "overcharge", rarity: "legendary", maxStacks: 1, requires: ["wpn_beacon"], mutation: "core",
+    apply: (s) => { s.beaconRate *= 0.65; s.damage *= 1.3; },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 11c. Synergy support (10) — a second, smaller tier of upgrade for each of the five new
+ * weapons, same requires-gated shape as the Mk. IIs above but not exclusive with them: a
+ * weapon can pick up both its Mk. II and one or two of these, since none of them touch the
+ * same fields the Mk. II already claimed.
+ * ------------------------------------------------------------------ */
+
+const WEAPON_SYNERGY = [
+  ability({
+    id: "magnet_reach", name: "Campo Magnetico Extendido", desc: "+40% de alcance del tiron",
+    category: "overcharge", rarity: "rare", maxStacks: 2, requires: ["wpn_magnet"], mutation: "tendrils",
+    apply: (s, n) => { s.pullRadius *= 1 + 0.4 * n; },
+  }),
+  ability({
+    id: "magnet_cluster", name: "Nucleo de Aglomeracion", desc: "Tiron mucho mas fuerte, +15% de dmg",
+    category: "overcharge", rarity: "epic", maxStacks: 1, requires: ["wpn_magnet"], mutation: "tendrils",
+    apply: (s) => { s.pullStrength *= 1.5; s.damage *= 1.15; },
+  }),
+  ability({
+    id: "vortex_lingering", name: "Anclaje Prolongado", desc: "Los pozos duran +35% mas",
+    category: "overcharge", rarity: "rare", maxStacks: 2, requires: ["wpn_vortex"], mutation: "shadow",
+    apply: (s, n) => { s.vortexDuration *= 1 + 0.35 * n; },
+  }),
+  ability({
+    id: "vortex_wide", name: "Horizonte de Sucesos", desc: "Pozos un 30% mas grandes",
+    category: "overcharge", rarity: "epic", maxStacks: 1, requires: ["wpn_vortex"], mutation: "shadow",
+    apply: (s) => { s.vortexRadius *= 1.3; },
+  }),
+  ability({
+    id: "comet_swift", name: "Cola Ligera", desc: "+30% de cadencia de Estrella Fugaz",
+    category: "overcharge", rarity: "rare", maxStacks: 2, requires: ["wpn_comet"], mutation: "corona",
+    apply: (s, n) => { s.fireRate *= 1 + 0.3 * n; },
+  }),
+  ability({
+    id: "comet_heavy", name: "Nucleo Denso Estelar", desc: "Crece mucho mas rapido en vuelo",
+    category: "overcharge", rarity: "epic", maxStacks: 1, requires: ["wpn_comet"], mutation: "corona",
+    apply: (s) => { s.cometGrowth *= 1.6; s.projectileSize *= 1.15; },
+  }),
+  ability({
+    id: "flame_reach", name: "Boquilla Larga", desc: "+25 de alcance del cono de fuego",
+    category: "overcharge", rarity: "rare", maxStacks: 2, requires: ["wpn_flamethrower"], mutation: "flame",
+    apply: (s, n) => { s.range += 25 * n; },
+  }),
+  ability({
+    id: "flame_wildfire", name: "Fuego Salvaje", desc: "+50% de quemadura, +30% de dmg",
+    category: "overcharge", rarity: "epic", maxStacks: 1, requires: ["wpn_flamethrower"], mutation: "flame",
+    apply: (s) => { s.burn *= 1.5; s.damage *= 1.3; },
+  }),
+  ability({
+    id: "beacon_focus", name: "Enlace Prioritario", desc: "Marca un 20% mas a menudo",
+    category: "overcharge", rarity: "rare", maxStacks: 2, requires: ["wpn_beacon"], mutation: "core",
+    apply: (s, n) => { s.beaconRate *= Math.pow(0.8, n); },
+  }),
+  ability({
+    id: "beacon_devastation", name: "Ojiva Pesada Orbital", desc: "+40% de dmg del impacto marcado",
+    category: "overcharge", rarity: "epic", maxStacks: 1, requires: ["wpn_beacon"], mutation: "core",
+    apply: (s) => { s.damage *= 1.4; },
+  }),
+];
+
+/* ------------------------------------------------------------------ *
+ * 11d. General synergy (40) — a second wave across the existing stat sheet, same shape as the
+ * OFFENSIVE_2/PATTERNS_2/etc. "second tier" sections above: nothing here needs new engine
+ * code, every field already has a real call site somewhere in the game, this just reaches
+ * fields that had at most one card touching them before.
+ * ------------------------------------------------------------------ */
+
+const GENERAL_SYNERGY = [
+  // --- Common (6) ---
+  ability({
+    id: "reflexes", name: "Reflejos", desc: "+4% de esquiva",
+    category: "defense", rarity: "common", maxStacks: 4,
+    apply: (s, n) => { s.dodge += 0.04 * n; },
+  }),
+  ability({
+    id: "steady_aim_2", name: "Punteria Estable", desc: "+5% de prob. de critico",
+    category: "offense", rarity: "common", maxStacks: 4,
+    apply: (s, n) => { s.critChance += 0.05 * n; },
+  }),
+  ability({
+    id: "light_plating", name: "Blindaje Ligero", desc: "+6% de armadura",
+    category: "defense", rarity: "common", maxStacks: 4,
+    apply: (s, n) => { s.armor += 0.06 * n; },
+  }),
+  ability({
+    id: "robustness", name: "Robustez", desc: "+8% de vida maxima",
+    category: "defense", rarity: "common", maxStacks: 5,
+    apply: (s, n) => { s.maxHealth *= 1 + 0.08 * n; },
+  }),
+  ability({
+    id: "initial_thrust", name: "Impulso Inicial", desc: "+12% de velocidad de proyectil",
+    category: "offense", rarity: "common", maxStacks: 4,
+    apply: (s, n) => { s.projectileSpeed *= 1 + 0.12 * n; },
+  }),
+  ability({
+    id: "deep_pockets", name: "Bolsillos Grandes", desc: "+15 de oro inicial",
+    category: "utility", rarity: "common", maxStacks: 3,
+    apply: (s, n) => { s.startingGold += 15 * n; },
+  }),
+
+  // --- Rare (16) ---
+  ability({
+    id: "residual_discharge", name: "Descarga Residual", desc: "+1 salto de cadena, +15% de su dmg",
+    category: "elemental", rarity: "rare", maxStacks: 2,
+    apply: (s, n) => { s.chainCount += n; s.chainDamage += 0.15 * n; },
+  }),
+  ability({
+    id: "thorn_skin", name: "Piel de Espinas", desc: "+30% de espinas",
+    category: "defense", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.thorns += 0.3 * n; },
+  }),
+  ability({
+    id: "chain_reaction", name: "Reaccion en Cadena", desc: "Los estados se contagian mas lejos",
+    category: "elemental", rarity: "rare", maxStacks: 2,
+    apply: (s, n) => { s.contagion += n; },
+  }),
+  ability({
+    id: "progressive_freeze", name: "Congelacion Progresiva", desc: "+15% de frio, +5% de prob. de congelar",
+    category: "elemental", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.chill = Math.min(0.8, s.chill + 0.15 * n); s.freezeChance += 0.05 * n; },
+  }),
+  ability({
+    id: "corrosive_core", name: "Nucleo Corrosivo", desc: "+20% de vulnerabilidad por acido",
+    category: "elemental", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.acid += 0.2 * n; },
+  }),
+  ability({
+    id: "light_escort", name: "Escolta Ligera", desc: "+1 dron de combate",
+    category: "summon", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.drones += n; },
+  }),
+  ability({
+    id: "support_turret", name: "Torreta de Apoyo", desc: "+1 torreta propia",
+    category: "summon", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.turrets += n; },
+  }),
+  ability({
+    id: "personal_interceptor", name: "Interceptor Personal", desc: "+1 interceptor de proyectiles",
+    category: "summon", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.interceptors += n; },
+  }),
+  ability({
+    id: "partial_clone", name: "Clon Parcial", desc: "+1 clon fantasma que dispara contigo",
+    category: "summon", rarity: "rare", maxStacks: 2,
+    apply: (s, n) => { s.clones += n; },
+  }),
+  ability({
+    id: "tracker_drone", name: "Dron Rastreador", desc: "+2 de alcance efectivo de recogida",
+    category: "utility", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.collectors += 2 * n; },
+  }),
+  ability({
+    id: "periodic_pulse", name: "Pulso Periodico", desc: "+1 onda de choque periodica",
+    category: "elemental", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.nova += n; },
+  }),
+  ability({
+    id: "minor_well", name: "Pozo Menor", desc: "+1 pozo gravitatorio periodico",
+    category: "elemental", rarity: "rare", maxStacks: 2,
+    apply: (s, n) => { s.blackHole += n; },
+  }),
+  ability({
+    id: "contact_aura", name: "Aura de Contacto", desc: "+40 de radio de aura, +8 de su dmg",
+    category: "elemental", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.auraRadius += 40 * n; s.auraDamage += 8 * n; },
+  }),
+  ability({
+    id: "explorer_luck", name: "Suerte del Explorador", desc: "+15% de suerte, +10% de oro",
+    category: "utility", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.luck += 0.15 * n; s.goldMultiplier *= 1 + 0.1 * n; },
+  }),
+  ability({
+    id: "haggler_2", name: "Comerciante", desc: "+15% de descuento en tiendas",
+    category: "utility", rarity: "rare", maxStacks: 2,
+    apply: (s, n) => { s.shopDiscount = Math.min(0.6, s.shopDiscount + 0.15 * n); },
+  }),
+  ability({
+    id: "second_look", name: "Repeticion", desc: "+1 repeticion de eleccion",
+    category: "utility", rarity: "rare", maxStacks: 3,
+    apply: (s, n) => { s.rerolls += n; },
+  }),
+
+  // --- Epic (18) ---
+  ability({
+    id: "cold_executioner", name: "Verdugo Frio", desc: "+8% de umbral de ejecucion, +10% de dmg",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.executeThreshold += 0.08 * n; s.damage *= 1 + 0.1 * n; },
+  }),
+  ability({
+    id: "partial_rebirth", name: "Renacer Parcial", desc: "+1 resurreccion",
+    category: "defense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.revives += n; },
+  }),
+  ability({
+    id: "stolen_vitality", name: "Vitalidad Robada", desc: "+6% de robo de vida, +1% de regen",
+    category: "defense", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.lifesteal += 0.06 * n; s.regen += 0.01 * n; },
+  }),
+  ability({
+    id: "reactive_shield", name: "Escudo Reactivo", desc: "+25 de escudo, +3 de su recarga",
+    category: "defense", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.shieldMax += 25 * n; s.shieldRecharge += 3 * n; },
+  }),
+  ability({
+    id: "shield_burst_2", name: "Explosion de Escudo", desc: "El escudo roto detona, +15 de escudo",
+    category: "defense", rarity: "epic", maxStacks: 1,
+    apply: (s) => { s.shieldBurst = true; s.shieldMax += 15; },
+  }),
+  ability({
+    id: "dodge_blast_2", name: "Esquiva Explosiva", desc: "Esquivar detona, +8% de esquiva",
+    category: "defense", rarity: "epic", maxStacks: 1,
+    apply: (s) => { s.dodgeBlast = true; s.dodge += 0.08; },
+  }),
+  ability({
+    id: "growing_fury", name: "Furia Creciente", desc: "+25% de dmg por furia acumulada",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.rage += 0.25 * n; },
+  }),
+  ability({
+    id: "firm_stance", name: "Paso Firme", desc: "+30% de dmg parado quieto",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.steady += 0.3 * n; },
+  }),
+  ability({
+    id: "constant_drive", name: "Impulso Constante", desc: "+30% de dmg en movimiento",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.momentum += 0.3 * n; },
+  }),
+  ability({
+    id: "sight_picture", name: "Punto de Mira", desc: "+35% de dmg a larga distancia",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.marksman += 0.35 * n; },
+  }),
+  ability({
+    id: "frontal_clash", name: "Choque Frontal", desc: "+35% de dmg a bocajarro",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.pointBlank += 0.35 * n; },
+  }),
+  ability({
+    id: "absolute_coldblood", name: "Sangre Fria Absoluta", desc: "+40% de dmg con poca vida",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.adrenaline += 0.4 * n; },
+  }),
+  ability({
+    id: "hostile_crowd", name: "Multitud Hostil", desc: "+5% de dmg por enemigo vivo en sala",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.crowdDamage += 0.05 * n; },
+  }),
+  ability({
+    id: "duel_to_death", name: "Duelo a Muerte", desc: "+50% de dmg contra el ultimo enemigo",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.duelist += 0.5 * n; },
+  }),
+  ability({
+    id: "opening_strike", name: "Primer Impacto", desc: "+30% de dmg a enemigos a vida llena",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.firstStrike += 0.3 * n; },
+  }),
+  ability({
+    id: "mercy_strike", name: "Golpe de Gracia", desc: "+40% de dmg a enemigos casi muertos",
+    category: "offense", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.finisher += 0.4 * n; },
+  }),
+  ability({
+    id: "orb_swarm", name: "Enjambre de Orbes", desc: "+1 orbe orbital, +6 de su dmg",
+    category: "summon", rarity: "epic", maxStacks: 3,
+    apply: (s, n) => { s.orbs += n; s.orbDamage += 6 * n; },
+  }),
+  ability({
+    id: "heavy_extra_orb", name: "Orbe Pesado Extra", desc: "Orbes mas lentos, +14 de su dmg",
+    category: "summon", rarity: "epic", maxStacks: 2,
+    apply: (s, n) => { s.orbSpeed *= Math.pow(0.85, n); s.orbDamage += 14 * n; },
+  }),
 ];
 
 /* ------------------------------------------------------------------ *
@@ -1819,6 +2165,8 @@ export const ABILITIES = [
   ...UTILITY_2,
   ...LEGENDARY_2,
   ...OVERCHARGE,
+  ...WEAPON_SYNERGY,
+  ...GENERAL_SYNERGY,
   ...CHAOTIC,
 ];
 

@@ -172,6 +172,20 @@ export function createStats() {
     beamRate: 1,
     /** Seconds a beam stays open once it fires. */
     beamTime: 0,
+    /** Baliza Orbital: 0 disables it entirely. Multiplier on the gap between marks, same
+     *  convention as rocketRate/beamRate above — lower is faster. */
+    beaconRate: 0,
+    /** Canon Magnetico: how hard and how far its own pull reaches. 0 until the weapon is
+     *  actually equipped. */
+    pullStrength: 0,
+    pullRadius: 0,
+    /** Vortice Anclado: how big a well it opens and how long it stays open. 0 until equipped. */
+    vortexRadius: 0,
+    vortexDuration: 0,
+    /** Estrella Fugaz: multiplies how fast the shot grows in size/damage the longer it flies.
+     *  1 is the weapon's own base rate; 0 (the default, no weapon equipped) means nothing to
+     *  multiply — see updateProjectiles()'s own `p.growing` branch. */
+    cometGrowth: 0,
 
     // --- Panic buttons: limited, condition-triggered, and loud ---
     /** Orbital bombardments held in reserve, spent on dropping below the threshold. */
@@ -578,26 +592,37 @@ function weightedPick(pool, taken, run) {
   // first.
   const luckBias = 1 + run.player.stats.luck + Math.min(2, run.floorIndex - 1) * 0.12;
 
+  const familiarity = run.abilityFamiliarity ?? {};
+
   let total = 0;
   for (const ability of pool) {
     if (taken.has(ability.id)) continue;
-    total += weightFor(ability, luckBias);
+    total += weightFor(ability, luckBias, familiarity);
   }
   if (total <= 0) return null;
 
   let roll = run.rng.next() * total;
   for (const ability of pool) {
     if (taken.has(ability.id)) continue;
-    roll -= weightFor(ability, luckBias);
+    roll -= weightFor(ability, luckBias, familiarity);
     if (roll <= 0) return ability;
   }
   return null;
 }
 
-/** @param {import('../data/abilities.js').Ability} ability @param {number} luckBias */
-function weightFor(ability, luckBias) {
+/** Softens (never removes) an ability's odds the more recently the player has actually taken
+ *  it, across their whole save rather than this one run — see abilityFamiliarity's own doc in
+ *  storage.js. Capped well short of ruling anything out: a real favourite stays very pickable,
+ *  it just stops crowding out everything else quite as hard for a while. */
+const FAMILIARITY_MAX_PENALTY = 0.25;
+
+/** @param {import('../data/abilities.js').Ability} ability @param {number} luckBias
+ *  @param {Record<string, number>} familiarity */
+function weightFor(ability, luckBias, familiarity) {
   const base = RARITY_WEIGHTS[ability.rarity] ?? 1;
   // Common weight shrinks as luck rises; everything else grows.
-  return ability.rarity === "common" ? base / luckBias : base * luckBias;
+  const rarityWeighted = ability.rarity === "common" ? base / luckBias : base * luckBias;
+  const recency = familiarity[ability.id] ?? 0;
+  return rarityWeighted * (1 - recency * FAMILIARITY_MAX_PENALTY);
 }
 

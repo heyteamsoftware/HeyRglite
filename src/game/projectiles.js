@@ -44,6 +44,12 @@ function createProjectile() {
      * enemy as hit once it's merely this close, not only on a literal hitbox overlap. Mina
      * Sismica's own slow charges are the only thing that sets it; see fireVolley(). */
     proximityRadius: 0,
+    /** Estrella Fugaz only: true while this shot is still gaining size and damage the longer
+     * it's been travelling — see GROW_RATE in updateProjectiles(). Never true for anything
+     * else, and turns itself off the instant the shot lands (see landHit()'s own reset via
+     * hitList — a comet that pierces keeps growing between hits, one that doesn't simply
+     * expires still growing). */
+    growing: false,
   };
 }
 
@@ -72,6 +78,7 @@ function resetProjectile(p) {
   p.blastRadius = 0;
   p.proximityRadius = 0;
   p.slow = 1;
+  p.growing = false;
 }
 
 export const playerShots = createPool(createProjectile, resetProjectile, 128);
@@ -112,6 +119,12 @@ export function fire(pool, x, y, vx, vy, damage, life, color, radius = 3) {
  * @param {import('./abilities.js').Stats} [stats] present for player shots only
  * @param {{items:any[], count:number}} [targets] enemies, for homing
  */
+/** Estrella Fugaz's own growth rates — tuned so a shot travelling its full ~500-unit range
+ *  (a couple of seconds in the air) roughly doubles in both size and damage by the time it
+ *  lands, without a nearly-instant point-blank hit gaining anything worth mentioning. */
+const GROW_RADIUS_PER_SEC = 5;
+const GROW_DAMAGE_PER_SEC = 0.55;
+
 export function updateProjectiles(pool, dt, stats, targets) {
   const items = pool.items;
   for (let i = 0; i < pool.count; ) {
@@ -125,6 +138,17 @@ export function updateProjectiles(pool, dt, stats, targets) {
     p.x += p.vx * effectiveDt;
     p.y += p.vy * effectiveDt;
     p.life -= effectiveDt;
+
+    // Estrella Fugaz: both size and damage climb the longer it's been in flight, so a shot
+    // fired from far away actually lands harder than one taken at point-blank range — the
+    // opposite incentive from every other weapon in the game. `stats.cometGrowth` (1 for the
+    // base weapon, higher once its Mk. II is owned) is the only thing that makes the Mk. II's
+    // own "grows faster" a real effect rather than a cosmetic-only claim.
+    if (p.growing) {
+      const growth = stats?.cometGrowth || 1;
+      p.radius += GROW_RADIUS_PER_SEC * growth * effectiveDt;
+      p.damage *= 1 + GROW_DAMAGE_PER_SEC * growth * effectiveDt;
+    }
 
     if (p.bounce > 0) reflect(p);
 

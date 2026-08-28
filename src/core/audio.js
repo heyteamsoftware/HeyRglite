@@ -390,6 +390,11 @@ const SHOOT_VARIANTS = {
   // Was falling through to `default` — a heavy launcher deserves its own low, percussive
   // report rather than the base gun's generic snap.
   rocketeer: { type: "sawtooth", freq: 320, freqTo: 90, duration: 0.1, gain: 0.15 },
+  magnet: { type: "sawtooth", freq: 260, freqTo: 480, duration: 0.09, gain: 0.135 },
+  vortex: { type: "sine", freq: 130, freqTo: 60, duration: 0.14, gain: 0.2 },
+  comet: { type: "triangle", freq: 700, freqTo: 1400, duration: 0.1, gain: 0.15 },
+  flamethrower: { type: "sawtooth", freq: 180, freqTo: 220, duration: 0.06, gain: 0.1 },
+  beacon: { type: "sine", freq: 500, freqTo: 900, duration: 0.12, gain: 0.14 },
 };
 
 /**

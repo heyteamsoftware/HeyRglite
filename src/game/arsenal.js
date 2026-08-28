@@ -88,6 +88,13 @@ const BOMBARD_BLAST_RADIUS = 76;
 /** Seconds of grace before the same run can call another one in. */
 const BOMBARD_LOCKOUT = 6;
 
+/** Baliza Orbital: how long the reticle sits on its target before the strike actually lands —
+ *  long enough to read as a real telegraph, not an instant hit — and the blast it lands with.
+ *  Seconds between marks at `beaconRate` 1. */
+const BEACON_INTERVAL = 4.2;
+const BEACON_STRIKE_DELAY = 1.1;
+const BEACON_BLAST_RADIUS = 88;
+
 /* ------------------------------------------------------------------ *
  * Pools
  * ------------------------------------------------------------------ */
@@ -160,7 +167,8 @@ export function createArsenal() {
     /** Bombardment charges already spent this run. */
     bombardUsed: 0,
     bombardLock: 0,
-    /** @type {{x:number, y:number, delay:number}[]} */
+    beaconTimer: BEACON_INTERVAL,
+    /** @type {{x:number, y:number, delay:number, radius?:number, marker?:boolean}[]} */
     shells: [],
     /** Damage banked by the Overload stat, released as one blast at the cap. */
     bank: 0,
@@ -183,6 +191,7 @@ export function clearArsenal(arsenal) {
   arsenal.rocketTimer = ROCKET_INTERVAL;
   arsenal.mineTimer = MINE_INTERVAL;
   arsenal.beamTimer = BEAM_INTERVAL;
+  arsenal.beaconTimer = BEACON_INTERVAL;
 }
 
 /* ------------------------------------------------------------------ *
@@ -214,6 +223,7 @@ export function updateArsenal(run, dt) {
   updateBeamEmitters(run, arsenal, s, dt);
   updateBeams(run, dt);
   updateBombardment(run, arsenal, dt);
+  updateBeaconLauncher(run, arsenal, s, dt);
 }
 
 /* ---------------- Rockets ---------------- */
@@ -516,11 +526,36 @@ function updateBombardment(run, arsenal, dt) {
     // Scaled off the player's own damage so a bombardment stays relevant on floor five
     // instead of becoming a flashy irrelevance.
     const damage = 40 + s.damage * 3;
-    explode(run, shell.x, shell.y, BOMBARD_BLAST_RADIUS, damage);
-    hitBossAt(run, shell.x, shell.y, damage, BOMBARD_BLAST_RADIUS);
-    emit(EVENTS.BOMBARD_HIT, { x: shell.x, y: shell.y, radius: BOMBARD_BLAST_RADIUS });
+    const radius = shell.radius ?? BOMBARD_BLAST_RADIUS;
+    explode(run, shell.x, shell.y, radius, damage);
+    hitBossAt(run, shell.x, shell.y, damage, radius);
+    // Baliza Orbital's own marked strike gets a distinct event from an ordinary bombardment
+    // shell — it telegraphed its landing spot for a full second and a bit, so the payoff reads
+    // differently too (see BEACON_STRIKE in feedback.js).
+    emit(shell.marker ? EVENTS.BEACON_STRIKE : EVENTS.BOMBARD_HIT, { x: shell.x, y: shell.y, radius });
     arsenal.shells.splice(i, 1);
   }
+}
+
+/** Baliza Orbital: on its own cooldown (not tied to the player's own health, unlike Juicio
+ *  Final above), marks whatever's currently nearest to the player and calls a single strike
+ *  down on it after BEACON_STRIKE_DELAY — reuses the exact same shells queue and resolution
+ *  path bombardment does, just fed by a timer instead of a health threshold and carrying its
+ *  own radius/marker so the visuals read as aimed, not as emergency support fire.
+ * @param {import('./run.js').Run} run @param {Arsenal} arsenal
+ * @param {import('./abilities.js').Stats} s @param {number} dt
+ */
+function updateBeaconLauncher(run, arsenal, s, dt) {
+  if (s.beaconRate <= 0) return;
+  arsenal.beaconTimer -= dt;
+  if (arsenal.beaconTimer > 0) return;
+  arsenal.beaconTimer = BEACON_INTERVAL * s.beaconRate;
+
+  const target = nearestTarget(run, run.player.x, run.player.y);
+  if (!target) return;
+
+  arsenal.shells.push({ x: target.x, y: target.y, delay: BEACON_STRIKE_DELAY, radius: BEACON_BLAST_RADIUS, marker: true });
+  emit(EVENTS.BEACON_MARK, { x: target.x, y: target.y, delay: BEACON_STRIKE_DELAY });
 }
 
 /* ---------------- Overload bank ---------------- */

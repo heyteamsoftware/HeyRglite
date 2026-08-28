@@ -239,6 +239,8 @@ export function renderScene(run, alpha, hint) {
   // any pedestal it still had was never collected, and stays that way.
   if (run.room && !inBountyWarp) drawPedestals(ctx, run, run.time);
   if (run.room?.minefield && !inBountyWarp) drawMines(ctx, run.room.mines, run.time);
+  if (run.vortices.length > 0) drawVortices(ctx, run.vortices, run.time);
+  if (run.arsenal) drawBeaconMarkers(ctx, run.arsenal.shells, run.time);
   drawPickups(ctx, alpha, run.time);
   drawProjectiles(ctx, alpha, run.time);
   if (run.player.stats.constellation) drawConstellation(ctx, run.time);
@@ -1625,6 +1627,78 @@ function drawMines(ctx, mines, time) {
     ctx.beginPath();
     ctx.arc(mine.x, mine.y, mine.radius * 0.12, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
+ * Vortice Anclado's own open wells — a slowly-rotating ring of short inward-facing streaks, so
+ * the pull direction reads even in a single still frame, not just from watching enemies drift.
+ * @param {CanvasRenderingContext2D} ctx @param {{x:number,y:number,radius:number,timeLeft:number}[]} vortices
+ * @param {number} time
+ */
+function drawVortices(ctx, vortices, time) {
+  for (let i = 0; i < vortices.length; i++) {
+    const v = vortices[i];
+    // Fades out over its last half-second rather than popping out of existence.
+    const alpha = Math.min(1, v.timeLeft / 0.5);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    withGlow(ctx, "rgba(122, 61, 255, 0.55)", 16, () => {
+      ring(ctx, v.x, v.y, v.radius * 0.9, "rgba(122, 61, 255, 0.35)", 2);
+    });
+    const spin = time * 1.6 + i * 2.1;
+    ctx.strokeStyle = "#b28cff";
+    ctx.lineWidth = 2;
+    const streaks = 8;
+    for (let s = 0; s < streaks; s++) {
+      const a = spin + (s / streaks) * TAU;
+      const outer = v.radius * 0.85;
+      const inner = outer - 12;
+      ctx.beginPath();
+      ctx.moveTo(v.x + Math.cos(a) * outer, v.y + Math.sin(a) * outer);
+      ctx.lineTo(v.x + Math.cos(a) * inner, v.y + Math.sin(a) * inner);
+      ctx.stroke();
+    }
+    circle(ctx, v.x, v.y, 6, "#2a0a5e");
+    ctx.restore();
+  }
+}
+
+/**
+ * Baliza Orbital's own telegraph — a tightening reticle over whatever it just marked, so the
+ * strike lands as a payoff the player actually saw coming rather than an ambush. Reads straight
+ * off run.arsenal.shells; ordinary bombardment shells (no `marker`) are left untouched, same as
+ * they always have been.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{x:number,y:number,delay:number,radius?:number,marker?:boolean}[]} shells
+ * @param {number} time
+ */
+function drawBeaconMarkers(ctx, shells, time) {
+  for (let i = 0; i < shells.length; i++) {
+    const shell = shells[i];
+    if (!shell.marker) continue;
+    // 1 the instant it's marked, tightening to 0 right as the strike lands.
+    const progress = clamp(shell.delay / 1.1, 0, 1);
+    const pulse = 0.6 + 0.4 * Math.sin(time * 10);
+    ctx.save();
+    ctx.globalAlpha = 0.55 + pulse * 0.25;
+    ctx.strokeStyle = "#5cffb0";
+    ctx.lineWidth = 2;
+    ring(ctx, shell.x, shell.y, 10 + progress * 26, "rgba(92, 255, 176, 0.6)", 2);
+    // Four corner ticks closing in on the centre, the universal "targeted" shape.
+    const r = 10 + progress * 26;
+    for (let c = 0; c < 4; c++) {
+      const a = (c / 4) * TAU + Math.PI / 4;
+      const x1 = shell.x + Math.cos(a) * r;
+      const y1 = shell.y + Math.sin(a) * r;
+      const x2 = shell.x + Math.cos(a) * (r - 6);
+      const y2 = shell.y + Math.sin(a) * (r - 6);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

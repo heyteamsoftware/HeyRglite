@@ -22,7 +22,7 @@ import {
 } from "./bountyhunter.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
-import { updateAutoFire, updateCombat, hurtPlayer, explode } from "./combat.js";
+import { updateAutoFire, updateCombat, hurtPlayer, explode, updateVortices, resetVortices } from "./combat.js";
 import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import {
@@ -193,6 +193,7 @@ export function createRun(
   forceRoomVariant = "",
   forceEnemyId = "",
   wavesMode = false,
+  abilityFamiliarity = {},
 ) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
@@ -211,6 +212,9 @@ export function createRun(
     player: createPlayer(),
     metaLevels,
     classId,
+    /** Snapshot of save.abilityFamiliarity taken at run start — read-only for the rest of the
+     *  run, same as metaLevels above. See weightFor() in abilities.js for how it's used. */
+    abilityFamiliarity,
     /** Maximum health permanently sacrificed at altars this run. */
     altarDebt: 0,
     /** Acquired abilities in acquisition order. The order matters to recalcStats(). */
@@ -218,6 +222,10 @@ export function createRun(
     acquired: [],
     summons: createSummons(),
     arsenal: createArsenal(),
+    /** Vortice Anclado's own open gravity wells — empty for every other build. See
+     *  updateVortices()/spawnVortex() in combat.js.
+     *  @type {{x:number,y:number,timeLeft:number,radius:number,dps:number}[]} */
+    vortices: [],
     allySquad: createAllySquad(),
     /** The girlfriend: an indestructible ally ship, off until her own rare pickup (a pink orb
      * an asteroid can drop) is actually collected — see girlfriend.js and pickups.js. */
@@ -1857,6 +1865,7 @@ export function updateRun(run, dt) {
   updateGirlfriend(run, dt);
   updateMedicShip(run, dt);
   updateMissiles(run, dt);
+  updateVortices(run, dt);
   updateAsteroids(run.rng, dt, run.room?.boss ?? null, run.room ?? null);
   updateCruiser(run, dt);
   resolveBodyCollisions(run);
@@ -2162,6 +2171,7 @@ function beginTransition(run) {
     clearEnemies();
     clearProjectiles();
     resetMissiles();
+    resetVortices(run);
     clearEffects();
     resetAsteroids();
     resetAsteroidField();
@@ -2190,6 +2200,7 @@ function beginTransition(run) {
   run.warpSwapped = false;
   clearProjectiles();
   resetMissiles();
+  resetVortices(run);
   clearEffects();
   // The old room's scenery has to actually go, not just sit frozen on screen until the room
   // itself swaps at the midpoint — an asteroid, a coin still sitting there uncollected, or an
@@ -2235,6 +2246,7 @@ function beginOrbTransition(run) {
   run.warpSwapped = false;
   clearProjectiles();
   resetMissiles();
+  resetVortices(run);
   clearEffects();
   // Same reasoning as beginTransition()'s own call to this: the room being left has to
   // actually clear out the instant the ship starts gliding away, not linger through the

@@ -441,6 +441,33 @@ body {
   color: var(--muted);
 }
 
+/* Rarity + category, shown together above the description — the same pairing the Codex's own
+   ability detail already uses (see menus.js), just smaller and inline for the tighter card. */
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.card-meta .card-rarity {
+  /* Colour set inline per-card, from RARITY_COLORS. */
+}
+
+.card-meta .card-category {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.card-meta .card-category::before {
+  content: "·";
+  margin-right: 0.5rem;
+  color: var(--muted);
+}
+
 /* Chaotic abilities: an animated rainbow border instead of the usual flat rarity colour, so
    the one card in the offer that behaves unpredictably also *looks* unpredictable before it's
    even read. Left border only (like every other card), just cycling through hue instead of

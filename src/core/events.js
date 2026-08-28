@@ -156,6 +156,12 @@ export const EVENTS = {
   OVERLOAD_RELEASE: "onOverloadRelease",
   /** A minefield room's static mine went off under the player. */
   MINE_DETONATE: "onMineDetonate",
+  /** Vortice Anclado just opened a new gravity well. */
+  VORTEX_OPEN: "onVortexOpen",
+  /** Baliza Orbital has just marked a target — the strike itself lands after its own delay. */
+  BEACON_MARK: "onBeaconMark",
+  /** Baliza Orbital's marked strike has actually landed. */
+  BEACON_STRIKE: "onBeaconStrike",
   /** The comet event's warning line just finished — the comet itself is about to cross. */
   COMET_INCOMING: "onCometIncoming",
   /** The bounty hunter has intercepted the jump between room 3 and room 4. */

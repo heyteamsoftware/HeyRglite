@@ -158,6 +158,20 @@ export function attachFeedback(run) {
     const muzzle = p.stats.size * 1.35;
     const tint = WEAPON_COLORS[p.stats.weapon] ?? COLORS.ally;
     muzzleFlash(p.x + aimX * muzzle, p.y + aimY * muzzle, Math.atan2(aimY, aimX), tint);
+    // Lanzallamas never spawns a projectile to draw (see fireFlameCone() in combat.js) — this
+    // fire-coloured wedge, refired every tick alongside the muzzle flash above, is the entire
+    // visible shape of the cone. angle/spread mirror FLAME_HALF_ANGLE's own arc exactly.
+    if (p.stats.weapon === "flamethrower") {
+      const angle = Math.atan2(aimY, aimX);
+      burst(p.x + aimX * muzzle, p.y + aimY * muzzle, 5, "#ff8a3d", {
+        speed: 220,
+        angle,
+        spread: 1.0,
+        size: 4,
+        life: 0.28,
+        kind: "spark",
+      });
+    }
   });
 
   on(EVENTS.HIT, ({ enemy, amount, crit, fromX, fromY }) => {
@@ -793,6 +807,35 @@ export function attachFeedback(run) {
     sfx.explosion();
     addShake(7);
     addGridImpulse(x, y, 34, radius * 1.6);
+  });
+
+  on(EVENTS.VORTEX_OPEN, ({ x, y, radius }) => {
+    // A collapsing-inward burst rather than an outward one — everything about this event reads
+    // "pulling in", the opposite of every other on-hit flourish in the game.
+    shockwave(x, y, radius * 0.5, WEAPON_COLORS.vortex);
+    burst(x, y, 16, WEAPON_COLORS.vortex, {
+      speed: -160,
+      spread: Math.PI * 2,
+      size: 3,
+      life: 0.5,
+      drag: -0.02,
+    });
+  });
+
+  on(EVENTS.BEACON_MARK, ({ x, y }) => {
+    // The reticle itself is drawn every frame by drawBeaconMarkers() in scene.js, reading
+    // straight off run.arsenal.shells — this is just the one-shot "it just landed" chime.
+    shockwave(x, y, 22, WEAPON_COLORS.beacon);
+    sfx.upgrade();
+  });
+
+  on(EVENTS.BEACON_STRIKE, ({ x, y, radius }) => {
+    shockwave(x, y, radius, WEAPON_COLORS.beacon);
+    burst(x, y, 26, WEAPON_COLORS.beacon, { speed: radius * 3, size: 3.2, life: 0.5 });
+    addFlash(0.2);
+    addShake(6);
+    sfx.explosion();
+    vibrate([30, 40, 60]);
   });
 
   on(EVENTS.STAR_START, ({ x, y }) => {

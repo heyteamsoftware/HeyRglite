@@ -82,6 +82,15 @@ export function defaultSave() {
     metaLevels: /** @type {Record<string, number>} */ ({}),
     /** Ability ids the player has seen, for the Codex. */
     discovered: /** @type {string[]} */ ([]),
+    /** How recently each ability id has actually been picked, 0..1 — 1 the instant it's taken,
+     *  decaying by roughly 1/18th every run started (see DECAY_PER_RUN in main.js) until it
+     *  quietly disappears from here at 0. Read by weightFor() in abilities.js to shave up to
+     *  25% off a freshly-picked ability's odds of being offered again — softly, and only for a
+     *  while, so the pool keeps surfacing things the player hasn't reached for lately without
+     *  ever locking out or ruling out a genuine favourite. This is history across every run the
+     *  player has ever played, not anything reset per run — see run.abilityFamiliarity, the
+     *  snapshot of this that createRun() actually reads from. */
+    abilityFamiliarity: /** @type {Record<string, number>} */ ({}),
     /** Lore-cast character ids the player has actually met in a run, for the Codex's own Lore
      *  tab — "rgplayer" ships pre-discovered below (see the migrate() step) since the player is
      *  always themselves from the very first frame; the other twelve fill in the same
@@ -166,6 +175,7 @@ function migrate(version, data) {
     ...base,
     ...data,
     metaLevels: { ...base.metaLevels, ...(data?.metaLevels ?? {}) },
+    abilityFamiliarity: { ...base.abilityFamiliarity, ...(data?.abilityFamiliarity ?? {}) },
     discovered: Array.isArray(data?.discovered) ? data.discovered : base.discovered,
     discoveredCharacters: Array.isArray(data?.discoveredCharacters)
       ? data.discoveredCharacters

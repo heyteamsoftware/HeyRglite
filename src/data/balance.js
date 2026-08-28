@@ -256,4 +256,9 @@ export const WEAPON_COLORS = {
   overlord: "#b06bff",
   chronos: "#4dd9c7",
   arsenal: "#ff7a3d",
+  magnet: "#8fa3ff",
+  vortex: "#7a3dff",
+  comet: "#ffb347",
+  flamethrower: "#ff5e2e",
+  beacon: "#5cffb0",
 };

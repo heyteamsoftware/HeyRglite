@@ -851,6 +851,7 @@ function startRun(options = {}) {
     ? new URLSearchParams(location.search).get("room") ?? ""
     : "";
 
+  decayAbilityFamiliarity();
   run = createRun(
     undefined,
     save.metaLevels,
@@ -861,6 +862,7 @@ function startRun(options = {}) {
     forceRoomVariant,
     forceEnemyId,
     waves,
+    save.abilityFamiliarity,
   );
   run.infinityMode = infinity;
   run.hardMode = hard;
@@ -1202,6 +1204,7 @@ function presentChoice() {
         const picked = ABILITIES_BY_ID.get(id);
         if (picked?.rarity === "epic" || picked?.rarity === "legendary") triggerRgLine("rare", 1);
         chooseAbility(run, id);
+        if (picked) bumpAbilityFamiliarity(id);
         // Only a weapon transform gets its own family-voiced sound (see upgradeFeedback()) —
         // passing the mutation for anything else would misfire for the few common/rare/epic
         // abilities that also carry one purely for their Codex icon (see menuicons.js).
@@ -1250,6 +1253,38 @@ function presentDeniedReward() {
     mode = "playing";
     loop.reset();
   });
+}
+
+/** How much of an ability's familiarity wears off with every run started — see
+ *  abilityFamiliarity's own doc in storage.js. ~18 runs to fully forget one pick. */
+const FAMILIARITY_DECAY_PER_RUN = 1 / 18;
+
+/** Marks an ability as freshly picked — full familiarity, softening its own odds of showing up
+ *  again for a while. Called from the choice screen's onPick, the one place a pick actually
+ *  becomes permanent (chooseAbility() itself runs for the tutorial's practice pickup too,
+ *  which should not count toward this). */
+function bumpAbilityFamiliarity(id) {
+  save.abilityFamiliarity[id] = 1;
+  saveGame(save);
+}
+
+/** Wears every tracked ability's familiarity down by one run's worth, dropping anything that's
+ *  fully faded back to 0 rather than letting the save file grow forever. Called once, right
+ *  before a fresh run actually starts (see startRun()) — this is real-world recency across the
+ *  player's whole save, not anything that should move mid-run. */
+function decayAbilityFamiliarity() {
+  const table = save.abilityFamiliarity;
+  let changed = false;
+  for (const id of Object.keys(table)) {
+    const next = table[id] - FAMILIARITY_DECAY_PER_RUN;
+    if (next <= 0) {
+      delete table[id];
+    } else {
+      table[id] = next;
+    }
+    changed = true;
+  }
+  if (changed) saveGame(save);
 }
 
 /** @param {string[]} ids */

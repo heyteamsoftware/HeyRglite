@@ -114,6 +114,8 @@ function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimi
     // the build's own explosionRadius has been stacked to, so a bigger blast also senses
     // further out.
     if (s.weapon === "mine") shot.proximityRadius = Math.max(40, s.explosionRadius * 0.75);
+    // Estrella Fugaz: see GROW_RADIUS_PER_SEC/GROW_DAMAGE_PER_SEC in projectiles.js.
+    if (s.weapon === "comet") shot.growing = true;
   };
 
   // Forward fan. Each shot starts off to one side and is angled back in so the whole volley
@@ -139,6 +141,46 @@ function fireVolley(player, aimX, aimY, damage, crit, targetDistance = 0, unlimi
   }
   for (let i = 0; i < s.diagonalShots; i++) {
     for (let d = 0; d < 4; d++) shoot(baseAngle + Math.PI / 4 + (d * Math.PI) / 2);
+  }
+}
+
+/** How wide Lanzallamas' own cone opens — a real reach advantage over the whip's own
+ *  point-blank 360°, but nowhere near a real gun's range: this is a weapon about standing your
+ *  ground in the middle of a crowd, not sniping from across the room. The reach itself comes
+ *  from the player's own `s.range` (the weapon's apply() sets it short, its Mk. II extends it),
+ *  not a fixed constant — the same field findTarget() already uses to decide whether this
+ *  weapon has anything in front of it worth ticking at all. */
+const FLAME_HALF_ANGLE = 0.5;
+
+/**
+ * Lanzallamas: everything within range and inside the cone facing `aimX/aimY` takes a tick of
+ * damage, routed through the exact same landHit() every ordinary bullet uses — lifesteal,
+ * chain, on-kill explosions and (via s.burn, which the weapon's own apply() always sets) the
+ * burn it's actually named for all just work, for free.
+ * @param {import('./run.js').Run} run @param {{x:number,y:number}} player
+ * @param {number} aimX @param {number} aimY @param {number} damage @param {boolean} crit
+ * @param {number} range
+ */
+function fireFlameCone(run, player, aimX, aimY, damage, crit, range) {
+  const baseAngle = Math.atan2(aimY, aimX);
+  for (let i = 0; i < enemies.count; ) {
+    const enemy = enemies.items[i];
+    const dx = enemy.x - player.x;
+    const dy = enemy.y - player.y;
+    const distSq = dx * dx + dy * dy;
+    const reach = range + enemy.size;
+    if (distSq > reach * reach) {
+      i++;
+      continue;
+    }
+    let diff = Math.atan2(dy, dx) - baseAngle;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    if (Math.abs(diff) > FLAME_HALF_ANGLE) {
+      i++;
+      continue;
+    }
+    if (landHit(run, i, damage, crit, player.x, player.y)) continue;
+    i++;
   }
 }
 
@@ -200,6 +242,16 @@ export function updateAutoFire(run, dt) {
   if (s.jesterShuffle) damage *= run.jesterFactors.damage;
   // Multiverso's forbidden pick — 1 outside its 1-room window, so this is always safe to apply.
   damage *= run.forbiddenDamageMult;
+
+  // Lanzallamas never spawns a projectile at all — it hit-tests a cone in front of the player
+  // directly, every tick, the same cadence (s.fireRate) any other weapon fires at. Burst/echo
+  // are skipped for it: both queue a real fireVolley() call of their own, which would put
+  // stray bullets on a build that is otherwise never meant to fire any.
+  if (s.weapon === "flamethrower") {
+    fireFlameCone(run, player, aimX, aimY, damage, crit, s.range);
+    emit(EVENTS.SHOOT, { run, aimX, aimY, damage });
+    return;
+  }
 
   fireVolley(player, aimX, aimY, damage, crit, distance, target.unlimited);
 
@@ -592,6 +644,92 @@ export function explode(run, x, y, radius, damage, destroysLoot = false) {
   }
 }
 
+/**
+ * Canon Magnetico: drags everything within range toward the point a shot just struck. See
+ * fireVolley()'s hit-resolution loop for the only call site. `strength`/`radius` come straight
+ * from the player's own pullStrength/pullRadius stats — 0 unless the weapon (or its Mk. II) is
+ * actually equipped, in which case this is a no-op.
+ * @param {number} x @param {number} y @param {number} strength @param {number} radius
+ */
+function pullNearbyEnemies(x, y, strength, radius) {
+  if (radius <= 0) return;
+  const radiusSq = radius * radius;
+  for (let i = 0; i < enemies.count; i++) {
+    const e = enemies.items[i];
+    const dx = x - e.x;
+    const dy = y - e.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > radiusSq || distSq < 1) continue;
+    const dist = Math.sqrt(distSq);
+    // Falls off toward the edge of its own radius, same shape explode()'s own knockback uses —
+    // an enemy right on top of the impact is already close enough, it's the ones at the rim
+    // that need the strongest tug to actually close the gap.
+    applyKnockback(i, dx / dist, dy / dist, strength * (1 - dist / radius));
+  }
+}
+
+const VORTEX_PULL_STRENGTH = 320;
+const VORTEX_DPS_FRACTION = 0.55;
+/** Never more than this many wells active at once — a fast-firing build would otherwise carpet
+ *  the room with them; the oldest one collapses to make room for a new one instead. */
+const VORTEX_MAX_ACTIVE = 3;
+
+/**
+ * Opens a new gravity well at the point of impact — Vortice Anclado's own on-hit package, the
+ * one weapon in the game that leaves a lingering hazard behind rather than resolving in the
+ * instant it lands. `radius`/`duration` come from the player's own vortexRadius/vortexDuration
+ * stats, so the Mk. II's own "bigger and longer-lasting" is a real, direct effect rather than a
+ * cosmetic-only claim.
+ * @param {import('./run.js').Run} run @param {number} x @param {number} y @param {number} damage
+ * @param {number} radius @param {number} duration
+ */
+export function spawnVortex(run, x, y, damage, radius, duration) {
+  if (radius <= 0) return;
+  if (run.vortices.length >= VORTEX_MAX_ACTIVE) run.vortices.shift();
+  run.vortices.push({ x, y, timeLeft: duration, radius, dps: damage * VORTEX_DPS_FRACTION });
+  emit(EVENTS.VORTEX_OPEN, { x, y, radius });
+}
+
+/**
+ * Advances every open vortex: pulls anything caught inside toward its centre and ticks damage
+ * on it the whole time it stays there. Called once per frame from updateRun() regardless of
+ * whether the run's build actually has Vortice Anclado, same as every other always-present
+ * hazard list — the array is simply empty otherwise.
+ * @param {import('./run.js').Run} run @param {number} dt
+ */
+export function updateVortices(run, dt) {
+  const list = run.vortices;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    v.timeLeft -= dt;
+    if (v.timeLeft <= 0) {
+      list.splice(i, 1);
+      continue;
+    }
+    const radiusSq = v.radius * v.radius;
+    for (let e = 0; e < enemies.count; ) {
+      const enemy = enemies.items[e];
+      const dx = v.x - enemy.x;
+      const dy = v.y - enemy.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > radiusSq || distSq < 1) {
+        e++;
+        continue;
+      }
+      const dist = Math.sqrt(distSq);
+      applyKnockback(e, dx / dist, dy / dist, VORTEX_PULL_STRENGTH * dt);
+      if (damageEnemy(e, v.dps * dt, false, v.x, v.y)) continue;
+      e++;
+    }
+  }
+}
+
+/** Empties every open vortex — called wherever a room jump already clears missiles/effects
+ *  behind, so a well from the room just left never lingers into the one arrived at. */
+export function resetVortices(run) {
+  run.vortices.length = 0;
+}
+
 /** Mirrors run.js's own MINE_DAMAGE/MINE_TRIGGER_MARGIN — kept as a local constant rather than
  *  imported to avoid a circular import (run.js already imports explode() from this file). */
 const MINE_CHAIN_DAMAGE = 18;
@@ -768,6 +906,15 @@ function resolvePlayerShots(run) {
       // by the bomber-role companion, whose shots detonate whether or not the build itself
       // ever picked the Detonacion ability.
       if (shot.blastRadius > 0) explode(run, shot.x, shot.y, shot.blastRadius, shot.damage);
+      // Canon Magnetico: everything else nearby gets yanked toward the point of impact — the
+      // same applyKnockback() every other push in the game uses, just aimed inward instead of
+      // outward. Runs even on the hit that just died, harmlessly, since it's already gone from
+      // the pool by the time a later frame would apply the pull.
+      const ps = run.player.stats;
+      if (ps.weapon === "magnet") pullNearbyEnemies(shot.x, shot.y, ps.pullStrength, ps.pullRadius);
+      // Vortice Anclado: the hit itself is ordinary, but it also opens a well right where it
+      // landed — see spawnVortex()'s own doc.
+      if (ps.weapon === "vortex") spawnVortex(run, shot.x, shot.y, shot.damage, ps.vortexRadius, ps.vortexDuration);
 
       if (shot.pierce > 0) {
         shot.pierce--;

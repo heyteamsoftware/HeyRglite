@@ -590,11 +590,24 @@ export function showChoiceScreen(options, state, actions, cruising = false) {
     if (!option.chaotic && !option.sparkle) name.style.color = accent;
     name.textContent = option.name;
 
+    // Rarity + category, the same pairing the Codex's own ability detail shows — so a pick is
+    // never a total mystery about what kind of thing it is before reading the full description.
+    const meta = document.createElement("span");
+    meta.className = "card-meta";
+    const rarityLabel = document.createElement("span");
+    rarityLabel.className = "card-rarity";
+    rarityLabel.style.color = accent;
+    rarityLabel.textContent = t(/** @type {any} */ (`rarity_${option.rarity}`));
+    const categoryLabel = document.createElement("span");
+    categoryLabel.className = "card-category";
+    categoryLabel.textContent = t(/** @type {any} */ (`cat_${option.category}`));
+    meta.append(rarityLabel, categoryLabel);
+
     const desc = document.createElement("span");
     desc.className = "card-desc";
     desc.textContent = t(/** @type {any} */ (`ability_${option.id}_desc`));
 
-    card.append(name, desc);
+    card.append(name, meta, desc);
     card.addEventListener("click", () => guard(() => actions.onPick(option.id)));
     screen.append(card);
   }
@@ -635,11 +648,22 @@ export function showDeniedRewardScreen(options, reasonKey, onContinue) {
     name.className = "card-name";
     name.textContent = option.name;
 
+    const meta = document.createElement("span");
+    meta.className = "card-meta";
+    const rarityLabel = document.createElement("span");
+    rarityLabel.className = "card-rarity";
+    rarityLabel.style.color = RARITY_COLORS[option.rarity] ?? "#b9c4d2";
+    rarityLabel.textContent = t(/** @type {any} */ (`rarity_${option.rarity}`));
+    const categoryLabel = document.createElement("span");
+    categoryLabel.className = "card-category";
+    categoryLabel.textContent = t(/** @type {any} */ (`cat_${option.category}`));
+    meta.append(rarityLabel, categoryLabel);
+
     const desc = document.createElement("span");
     desc.className = "card-desc";
     desc.textContent = t(/** @type {any} */ (`ability_${option.id}_desc`));
 
-    card.append(name, desc);
+    card.append(name, meta, desc);
     screen.append(card);
   }
 
