@@ -406,6 +406,18 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
   // time), so this would otherwise read true on every single one of its one-at-a-time kills
   // instead of just a real room's actual last one — a full destructive shockwave every kill,
   // capable of sweeping up the very next enemy the tutorial spawns before it's even landed.
+  //
+  // The floor's own guaranteed snake is left out of this headcount, the same way updateRoom()'s
+  // own `remaining` in room.js already leaves it out when it decides the room is cleared — it
+  // arrives on its own independent clock and is meant to be a lingering hazard the player can
+  // leave alive. Counting it here too used to mean a room with the snake still wandering never
+  // read as "down to the last enemy" at all: the real last kill landed with the snake still
+  // alive, enemies.count was 2 instead of 1, finisher stayed false, and the room cleared (door
+  // open, no gong) with none of the finisher's own payoff — silent and unannounced.
+  let liveCount = 0;
+  for (let i = 0; i < enemies.count; i++) {
+    if (enemies.items[i].behavior !== "snake") liveCount++;
+  }
   const finisher = Boolean(
     !run.tutorial &&
       room &&
@@ -413,7 +425,7 @@ export function landHit(run, enemyIndex, damage, crit, fromX, fromY) {
       room.state === "fighting" &&
       room.waveIndex >= room.waveCount &&
       room.pending.length === 0 &&
-      enemies.count === 1,
+      liveCount === 1,
   );
   const died = damageEnemy(enemyIndex, damage, crit, fromX, fromY, finisher);
 

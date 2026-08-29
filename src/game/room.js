@@ -345,11 +345,13 @@ export function createRoom(
         : survival
           ? SURVIVAL_WAVE_COUNT
           : asteroidField
-            // Bumped from 0.5 — the field used to be lighter on the enemy side than an
-            // ordinary room since the rocks were themselves the point; now that clearing the
-            // wave pool is the room's actual win condition (see the "remaining === 0" check in
-            // updateRoom()), it needed a real fight in it too, not just a token one.
-            ? Math.max(1, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.7))
+            // Bumped from 0.5, then again from 0.7 — on floor 1's own narrow [2,3] range,
+            // 0.7x rounded the common roll of 2 down to a single wave about half the time,
+            // which read as a near-empty room (barely any enemies before it was just rocks
+            // and done) rather than "a real fight with rocks on top of it", which is the
+            // whole point per the comment below. The floor is now 2, not 1, so an asteroid
+            // room can never drop below what a normal room's own minimum already is.
+            ? Math.max(2, Math.round(rng.int(waveRange[0], waveRange[1]) * 0.85))
             : rng.int(waveRange[0], waveRange[1]);
 
   // A boss room has no waves and no doors to fight through: the boss is the room.
