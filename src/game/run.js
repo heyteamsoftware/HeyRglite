@@ -234,6 +234,10 @@ export function createRun(
      * instant she's picked up (see activateGirlfriend()), so she escorts the room she joined
      * in and exactly one room after it. -1 until she's ever been picked up. */
     girlfriendDepartRoomIndex: -1,
+    /** Modo Oleadas' own version of the above — the wave index she's due to leave on, since
+     *  run.roomIndex never moves there for girlfriendDepartRoomIndex to compare against. -1
+     *  until she's ever been picked up in that mode. See GIRLFRIEND_WAVES_MODE_STAY. */
+    girlfriendDepartWave: -1,
     /** True once the girlfriend pickup has ever been collected in this run — stays true even
      * after she leaves, unlike `girlfriend.active`. What actually gates the pink hull unlock
      * (see onDeath() in main.js), since a run can win after she's already said goodbye. */
@@ -1908,7 +1912,21 @@ export function updateRun(run, dt) {
   // where every ability is already owned (see that handler's own early return), and the
   // tutorial's `abilityOrbPending` gate, which still holds this door shut until its own
   // physical orb is collected.
-  if (run.room && !run.room.abilityOrbPending && isPlayerAtExit(run.room, run.player)) {
+  //
+  // A boss room is excluded outright, not just left uncaught by circumstance: its exit opens
+  // the instant boss.dead flips true (see updateRoom()'s own boss branch in room.js), which is
+  // only the start of the defeat sequence (see feedback.js's BOSS_DEATH handler) — the boss's
+  // own guaranteed reward pick and floor jump don't actually fire until BOSS_STRIKE_COMPLETE,
+  // well after that. Without this, a player who reaches the door during that window walks
+  // straight into an ordinary door-jump with no pick, and then a second, real one fires on top
+  // of it once BOSS_STRIKE_COMPLETE catches up — landing two floors deep with the one in
+  // between never fought.
+  if (
+    run.room &&
+    run.room.type !== "boss" &&
+    !run.room.abilityOrbPending &&
+    isPlayerAtExit(run.room, run.player)
+  ) {
     beginTransition(run);
   }
 }

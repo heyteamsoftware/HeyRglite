@@ -104,6 +104,14 @@ function steer(g, desiredVX, desiredVY, dt) {
 const ESCORT_EXTRA_ROOMS_MIN = 1;
 const ESCORT_EXTRA_ROOMS_MAX = 3;
 
+/** Modo Oleadas has no rooms for computeDepartRoomIndex() to walk — run.roomIndex sits fixed
+ *  at WAVES_MODE_ROOM_INDEX for the entire run, which used to make its own `>=` check true
+ *  from the very first frame she showed up, sending her straight back out on the very next lull
+ *  between waves. She gets her own real clock here instead: however many full waves she stays
+ *  for, counted the same way a floor room would be — see activateGirlfriend()'s own wavesMode
+ *  branch and the departure check in updateGirlfriend(). */
+const GIRLFRIEND_WAVES_MODE_STAY = 5;
+
 /**
  * Turns her on the instant her pickup is actually collected (see pickups.js's own `collect()`)
  * — she flies in from the bottom edge of the arena rather than simply appearing, and is due to
@@ -146,9 +154,14 @@ export function activateGirlfriend(run) {
   g.facing = -Math.PI / 2;
   // Due to leave a few real rooms from here — see computeDepartRoomIndex() above and the
   // departure check in updateGirlfriend(), which fires once that room is down to its last
-  // enemy or two (or, for a boss room, just before the kill).
-  const extraRooms = run.rng.int(ESCORT_EXTRA_ROOMS_MIN, ESCORT_EXTRA_ROOMS_MAX);
-  run.girlfriendDepartRoomIndex = computeDepartRoomIndex(run, extraRooms);
+  // enemy or two (or, for a boss room, just before the kill). Modo Oleadas has no rooms to
+  // count, so she gets a real wave count instead — see GIRLFRIEND_WAVES_MODE_STAY's own doc.
+  if (run.wavesMode) {
+    run.girlfriendDepartWave = (run.room?.waveIndex ?? 0) + GIRLFRIEND_WAVES_MODE_STAY;
+  } else {
+    const extraRooms = run.rng.int(ESCORT_EXTRA_ROOMS_MIN, ESCORT_EXTRA_ROOMS_MAX);
+    run.girlfriendDepartRoomIndex = computeDepartRoomIndex(run, extraRooms);
+  }
   run.girlfriendMet = true;
   emit(EVENTS.GIRLFRIEND_JOIN, { x: g.x, y: g.y });
 }
@@ -190,8 +203,12 @@ export function updateGirlfriend(run, dt) {
   // counts a real, escortable room toward her stay, so her own departure room is never one of
   // these three; passing through one along the way just leaves her idling with nothing to do,
   // same as any room with no live enemies left, rather than triggering an early goodbye.
+  const departDue = run.wavesMode
+    ? (room?.waveIndex ?? 0) >= run.girlfriendDepartWave
+    : run.roomIndex >= run.girlfriendDepartRoomIndex;
+
   if (
-    run.roomIndex >= run.girlfriendDepartRoomIndex &&
+    departDue &&
     room &&
     room.type !== "shop" &&
     room.type !== "treasure" &&
@@ -202,8 +219,9 @@ export function updateGirlfriend(run, dt) {
       // Just before the kill, not at the fight's own start — health starts full.
       due = !room.boss.dead && room.boss.health / room.boss.maxHealth <= 0.1;
     } else if (room.type === "waves") {
-      // Modo Oleadas has no "last wave" to wait for — a lull between waves is the closest
-      // equivalent, good enough for the rare case of her showing up here at all.
+      // Her own wave count (see GIRLFRIEND_WAVES_MODE_STAY) is what decides *whether* she's
+      // due; a lull between waves is just *when* — the same "wait for a clean break" idea the
+      // ordinary combat-room branch below uses, not a substitute for a real duration.
       due = enemies.count <= 1;
     } else {
       // An ordinary combat/elite room, or the asteroid field, or the special mothership-swarm
