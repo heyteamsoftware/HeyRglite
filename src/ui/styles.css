@@ -523,37 +523,67 @@ body {
 
 /* ---- Ship colour picker ---- */
 
+/* Preview on the left, paint strip on the right — see buildHangarScreen() in ui/menus.js.
+   Putting paint beside the preview instead of in its own full-width block below is what frees
+   up the vertical room Energy and Weapons need to sit above the fold. */
+.hangar-top-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+}
+
 .color-preview {
   display: flex;
   justify-content: center;
   align-items: center;
-  width: 100%;
-  padding: 0.2rem 0 0.35rem;
+  flex: 0 0 auto;
+  padding: 0.2rem 0;
+}
+
+.hangar-paint-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Every hull colour, free and premium, in one horizontally scrolling strip instead of a
+   wrapping grid — the row itself no longer has to fit the panel's own width, so nothing here
+   competes with Energy/Weapons for vertical space below it. */
+.color-scroller {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  padding-bottom: 0.15rem;
 }
 
 .color-row {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  display: flex;
+  flex-wrap: nowrap;
   gap: 0.3rem;
-  width: 100%;
 }
 
 .color-preview canvas {
-  width: 9.5rem;
-  height: 9.5rem;
+  width: 6.5rem;
+  height: 6.5rem;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(77, 226, 255, 0.1) 0%, rgba(5, 6, 10, 0) 72%);
 }
 
 /* A small pill in the same family as every other .btn — tinted per swatch (set inline)
-   instead of labelled — but sized to actually fit five to a row inside the panel's own
-   width, which .btn's own 14rem min-width would blow straight through. */
+   instead of labelled — sized as a fixed square now that the row scrolls instead of wrapping,
+   so a swatch can't be squeezed thinner than its own tint reads at. */
 .btn-color-option {
-  width: 100%;
+  flex: 0 0 auto;
+  width: 2.3rem;
   min-width: 0;
-  min-height: 2rem;
-  padding: 0.2rem;
-  font-size: 0.75rem;
+  min-height: 2.3rem;
+  padding: 0.15rem;
+  font-size: 0.65rem;
 }
 
 .btn-color-option.color-selected {
@@ -581,34 +611,6 @@ body {
   background: rgba(255, 255, 255, 0.04);
   color: #ffc83d;
   font-weight: 700;
-}
-
-/* The hull-paint panel as a native <details> disclosure — open by default (see buildHangarScreen
-   in ui/menus.js), so folding it is something the player chooses to do to reclaim space, never
-   a state they land on and mistake for the paint options having disappeared. */
-.hangar-collapsible {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.hangar-collapsible > summary {
-  cursor: pointer;
-  list-style: none;
-}
-
-.hangar-collapsible > summary::-webkit-details-marker {
-  display: none;
-}
-
-.hangar-collapsible > summary::after {
-  content: "▾";
-  float: right;
-  transition: transform 0.15s ease;
-}
-
-.hangar-collapsible:not([open]) > summary::after {
-  transform: rotate(-90deg);
 }
 
 /* A colour with a trail or a pulse (see SHIP_COLORS_PREMIUM's own `trail`/`pulse` flags) gets
@@ -698,7 +700,7 @@ body {
 .screen.panel {
   justify-content: flex-start;
   gap: 1rem;
-  padding-top: max(1.5rem, env(safe-area-inset-top));
+  padding-top: max(0.75rem, env(safe-area-inset-top));
 }
 
 .panel-title {

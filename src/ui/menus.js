@@ -89,14 +89,20 @@ export function buildHangarScreen(save, actions) {
     actions.onBack();
   });
 
-  // --- Live preview: hull colour, shield ring, installed weapon's own mutation layer. ---
+  // --- Top row: the live preview on the left, hull paint as a horizontal scroll strip to its
+  // right instead of its own full-width block below — this is what actually buys Energy
+  // Systems and Weapon Systems the room to sit above the fold without a scroll. ---
+  const topRow = document.createElement("div");
+  topRow.className = "hangar-top-row";
+  body.append(topRow);
+
   const previewWrap = document.createElement("div");
   previewWrap.className = "color-preview";
   const canvas = document.createElement("canvas");
   canvas.width = 200;
   canvas.height = 200;
   previewWrap.append(canvas);
-  body.append(previewWrap);
+  topRow.append(previewWrap);
 
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
   const previewPlayer = /** @type {any} */ ({
@@ -130,36 +136,35 @@ export function buildHangarScreen(save, actions) {
   refreshPreviewWeapon();
   renderPreview();
 
+  // --- Panel 1: hull paint, as one horizontal scroll strip beside the preview. ---
+  const paintCol = document.createElement("div");
+  paintCol.className = "hangar-paint-col";
+  topRow.append(paintCol);
+
+  const paintTitle = document.createElement("h3");
+  paintTitle.className = "hangar-panel-title";
+  paintTitle.textContent = t("hangarPaint");
+  paintCol.append(paintTitle);
+
+  const paintScroller = document.createElement("div");
+  paintScroller.className = "color-scroller";
+  paintCol.append(paintScroller);
+
+  const row = document.createElement("div");
+  row.className = "color-row";
+  paintScroller.append(row);
+
+  const premiumRow = document.createElement("div");
+  premiumRow.className = "color-row";
+  paintScroller.append(premiumRow);
+
   const wallet = document.createElement("p");
   wallet.className = "wallet";
   const refreshWallet = () => {
     wallet.textContent = `${t("cores")}: ${save.cores}`;
   };
   refreshWallet();
-  body.append(wallet);
-
-  // --- Panel 1: hull paint. A native <details> disclosure rather than a hand-rolled toggle —
-  // it opens by default (so the paint row is exactly where it always was, nothing looks like
-  // it vanished) but can be folded away to give Energy and Weapons their own room below
-  // without a scroll, and the browser's own disclosure triangle makes it unambiguous that it's
-  // tappable.
-  const paintDetails = document.createElement("details");
-  paintDetails.className = "hangar-collapsible";
-  paintDetails.open = true;
-  body.append(paintDetails);
-
-  const paintSummary = document.createElement("summary");
-  paintSummary.className = "hangar-panel-title";
-  paintSummary.textContent = t("hangarPaint");
-  paintDetails.append(paintSummary);
-
-  const row = document.createElement("div");
-  row.className = "color-row";
-  paintDetails.append(row);
-
-  const premiumRow = document.createElement("div");
-  premiumRow.className = "color-row";
-  paintDetails.append(premiumRow);
+  paintCol.append(wallet);
 
   // Selection is read straight off each swatch's own `data-color-id` rather than a parallel
   // list kept in sync by hand — the premium row rebuilds itself from scratch on every
@@ -249,15 +254,14 @@ export function buildHangarScreen(save, actions) {
   rebuildPremiumRow();
   refreshColors();
 
-  // --- Panel 2: Energy Systems — a zero-sum 9-point budget across four stats. ---
+  // --- Panel 2: Energy Systems — a zero-sum 9-point budget across four stats. Title and free-
+  // points count share one line rather than two, since the count is really a subtitle of the
+  // title, not its own paragraph. ---
   const energyTitle = document.createElement("h3");
   energyTitle.className = "hangar-panel-title";
-  energyTitle.textContent = t("hangarEnergy");
   body.append(energyTitle);
-
-  const freeCores = document.createElement("p");
+  const freeCores = /** @type {HTMLElement} */ (document.createElement("span"));
   freeCores.className = "hangar-free-cores";
-  body.append(freeCores);
 
   /** @type {{key:'damage'|'fireRate'|'speed'|'shield', label:string, color:string}[]} */
   const ENERGY_ROWS = [
@@ -275,7 +279,9 @@ export function buildHangarScreen(save, actions) {
 
   const refreshEnergy = () => {
     const free = HANGAR_ENERGY_TOTAL - spentEnergy();
+    energyTitle.textContent = `${t("hangarEnergy")} — `;
     freeCores.textContent = `${t("hangarFreeCores")}: ${free}`;
+    energyTitle.append(freeCores);
     for (const rowEl of energyRowsEl.children) {
       const el = /** @type {HTMLElement} */ (rowEl);
       const key = /** @type {'damage'|'fireRate'|'speed'|'shield'} */ (el.dataset.statKey);
