@@ -138,36 +138,28 @@ export function buildHangarScreen(save, actions) {
   refreshWallet();
   body.append(wallet);
 
-  // --- Panel 1: hull paint. Collapsed by default — it's the panel players touch least often
-  // once a colour is picked, so folding it away is what buys Energy and Weapons their own
-  // room below without a scroll.
-  const paintToggle = document.createElement("button");
-  paintToggle.className = "hangar-panel-title hangar-collapse-toggle";
-  paintToggle.type = "button";
-  body.append(paintToggle);
+  // --- Panel 1: hull paint. A native <details> disclosure rather than a hand-rolled toggle —
+  // it opens by default (so the paint row is exactly where it always was, nothing looks like
+  // it vanished) but can be folded away to give Energy and Weapons their own room below
+  // without a scroll, and the browser's own disclosure triangle makes it unambiguous that it's
+  // tappable.
+  const paintDetails = document.createElement("details");
+  paintDetails.className = "hangar-collapsible";
+  paintDetails.open = true;
+  body.append(paintDetails);
 
-  const paintBody = document.createElement("div");
-  paintBody.className = "hangar-collapsible";
-  body.append(paintBody);
-
-  let paintOpen = false;
-  const refreshPaintToggle = () => {
-    paintToggle.textContent = `${t("hangarPaint")} ${paintOpen ? "▾" : "▸"}`;
-    paintBody.classList.toggle("hangar-collapsible-open", paintOpen);
-  };
-  paintToggle.addEventListener("click", () => {
-    paintOpen = !paintOpen;
-    refreshPaintToggle();
-  });
-  refreshPaintToggle();
+  const paintSummary = document.createElement("summary");
+  paintSummary.className = "hangar-panel-title";
+  paintSummary.textContent = t("hangarPaint");
+  paintDetails.append(paintSummary);
 
   const row = document.createElement("div");
   row.className = "color-row";
-  paintBody.append(row);
+  paintDetails.append(row);
 
   const premiumRow = document.createElement("div");
   premiumRow.className = "color-row";
-  paintBody.append(premiumRow);
+  paintDetails.append(premiumRow);
 
   // Selection is read straight off each swatch's own `data-color-id` rather than a parallel
   // list kept in sync by hand — the premium row rebuilds itself from scratch on every
