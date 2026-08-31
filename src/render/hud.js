@@ -199,29 +199,31 @@ function drawShieldBar(ctx, run, left, right, barTop) {
   }
 
   const width = right - left;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
-  ctx.fillRect(left, barTop, width, barHeight);
   if (hasShield) {
+    // Background track only renders when the build actually has a shield this run — otherwise
+    // it read as a shield bar being "on" even for a build with zero shield points.
+    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillRect(left, barTop, width, barHeight);
     ctx.fillStyle = "#5cc9ff";
     ctx.fillRect(left, barTop, width * shieldState.display, barHeight);
+
+    if (shieldState.flash) {
+      const alpha = Math.max(0, shieldState.flash.t / 0.35) * 0.55;
+      ctx.fillStyle =
+        shieldState.flash.color === "damage"
+          ? "rgba(255, 60, 60, " + alpha.toFixed(2) + ")"
+          : "rgba(140, 220, 255, " + alpha.toFixed(2) + ")";
+      ctx.fillRect(left, barTop, width, barHeight);
+    }
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left, barTop, width, barHeight);
   } else {
     // No shield on the current build at all — the strip stays in place empty, with its own
     // label, rather than the whole layout shifting the instant one is picked up.
     text(ctx, "SIN ESCUDOS", left + width / 2, barTop + barHeight / 2, 9, COLORS.muted, "center");
   }
-
-  if (hasShield && shieldState.flash) {
-    const alpha = Math.max(0, shieldState.flash.t / 0.35) * 0.55;
-    ctx.fillStyle =
-      shieldState.flash.color === "damage"
-        ? "rgba(255, 60, 60, " + alpha.toFixed(2) + ")"
-        : "rgba(140, 220, 255, " + alpha.toFixed(2) + ")";
-    ctx.fillRect(left, barTop, width, barHeight);
-  }
-
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(left, barTop, width, barHeight);
 
   return barTop + barHeight;
 }

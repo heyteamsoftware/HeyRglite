@@ -254,7 +254,7 @@ export const HANGAR_WEAPONS = [
     cost: 500,
     apply: (s) => {
       s.weapon = "rocketeer";
-      s.rockets = Math.max(s.rockets, 2);
+      s.rockets = Math.max(s.rockets, 1);
       s.rocketDamage += 22;
       s.rocketRadius = Math.max(s.rocketRadius, 48);
       s.damage *= 0.9;
