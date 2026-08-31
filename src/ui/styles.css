@@ -230,6 +230,19 @@ body {
   overflow-y: auto;
 }
 
+/* The main menu and every panel reached from it (Hangar, Lab, Codex, Settings) never sit over
+   a frozen fight the way a pause/death/choice screen does — there's nothing underneath worth
+   keeping visible. The game canvas itself is letterboxed to a fixed logical aspect ratio for
+   gameplay's own sake (see viewport.js), which on a tall phone leaves real black bars above
+   and below it; .screen's own translucent background (see its own comment) let that seam show
+   through, reading as the menu being boxed into the canvas's own bounds instead of owning the
+   whole device screen. An opaque background here paints over that seam completely — a solid
+   backdrop these screens can afford exactly because there is nothing behind them to preserve. */
+.screen-menu,
+.screen.panel {
+  background: radial-gradient(circle at 50% 35%, #101826 0%, var(--bg) 75%);
+}
+
 /* The ship itself, as the menu's centrepiece — a bare button so the whole hull is the tap
    target for the colour picker, with no pill drawn around it. */
 .menu-hero {
