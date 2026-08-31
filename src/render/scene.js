@@ -1398,11 +1398,20 @@ function drawOnePlanet(ctx, themeIndex, key, time, warp, alpha) {
   const ringRx = radius * 1.85;
   const ringRy = radius * 0.5;
 
-  // The ring's own back half, laid down before the body so the sphere overlaps it exactly the
-  // way an actual ring passing behind a planet would.
+  // The ring's own back half, laid down before the body. The body's own fill fades to a low
+  // alpha at its rim (see the gradient below — it's meant to blend into the haze, not read as
+  // a hard-edged disc), which isn't opaque enough on its own to actually hide anything behind
+  // it — so this half is explicitly clipped out of the planet's own disc area instead of
+  // relying on the body drawn after it to cover it. That's what makes it read as passing
+  // behind a solid sphere rather than just being the fainter of two overlapping strokes.
   if (hasRings) {
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.rect(-ringRx * 1.5, -ringRx * 1.5, ringRx * 3, ringRx * 3);
+    ctx.moveTo(radius, 0);
+    ctx.arc(0, 0, radius, 0, TAU);
+    ctx.clip("evenodd");
     ctx.rotate(ringTilt);
     ctx.globalAlpha = 0.3 * alpha;
     ctx.strokeStyle = hexToRgba(color, 1);
@@ -1961,6 +1970,21 @@ function drawPickups(ctx, alpha, time) {
         circle(ctx, x, y + bob, 8.5 * pulse, "#ff6edc");
       });
       circle(ctx, x, y + bob, 3, "#fff0fb");
+      continue;
+    }
+
+    if (p.kind === "soul") {
+      // El Coleccionista de Almas' own coin: the exact same diamond-and-ring shape gold uses
+      // below, just bleached to white — the shape says "this is loot", the colour says "not
+      // gold any more" the instant this ability is picked up.
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      ring(ctx, x, y + bob, 8, "rgba(244, 244, 251, 0.55)", 1.5);
+      withGlow(ctx, "rgba(244, 244, 251, 0.7)", 12, () => {
+        polygon(ctx, x, y + bob, 6, 4, "#ffffff", spin);
+      });
+      polygon(ctx, x, y + bob, 2.6, 4, "#ffffff", spin);
+      ctx.restore();
       continue;
     }
 
@@ -3491,6 +3515,23 @@ function drawPlayer(ctx, run, alpha, time) {
     withGlow(ctx, `rgba(93, 255, 160, ${(glowAlpha * 0.6).toFixed(3)})`, 14, () => {
       ring(ctx, x, y, player.stats.size + 6, `rgba(93, 255, 160, ${glowAlpha.toFixed(3)})`, 2.5);
     });
+  }
+
+  // El Coleccionista de Almas: every banked soul orbits the hull as a small white mote, so the
+  // player can see their own protection thinning out one loss at a time and read how close the
+  // ring is to filling up and discharging — the same "count it at a glance" job the shield
+  // bubble's own fill ratio does one line down.
+  if (run.player.stats.soulCollector && run.soulCount > 0) {
+    const orbitRadius = player.stats.size + 16;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < run.soulCount; i++) {
+      const angle = time * 1.6 + (i / run.soulCount) * TAU;
+      const sx = x + Math.cos(angle) * orbitRadius;
+      const sy = y + Math.sin(angle) * orbitRadius;
+      circle(ctx, sx, sy, 2.4, "rgba(244, 244, 251, 0.9)");
+    }
+    ctx.restore();
   }
 
   // A shield is drawn as a bubble, since it is the layer that breaks before health does.

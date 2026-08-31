@@ -7,7 +7,7 @@
  */
 
 import { emit, EVENTS } from "../core/events.js";
-import { pointSegmentDistanceSq } from "../core/math.js";
+import { pointSegmentDistanceSq, TAU } from "../core/math.js";
 import { COLORS, WEAPON_COLORS } from "../data/balance.js";
 import { playerShots, enemyShots, fire, updateProjectiles } from "./projectiles.js";
 import {
@@ -1127,6 +1127,16 @@ function resolveContact(run, dt) {
 export function hurtPlayer(run, amount, fromX, fromY) {
   const player = run.player;
   const s = player.stats;
+
+  // El Coleccionista de Almas: an orbiting soul throws itself into the hit instead of the ship
+  // taking it — a full negation per soul, not a percentage reduction, so the ring visibly
+  // thins out one loss at a time and the player can see exactly how much protection is left.
+  if (s.soulCollector && run.soulCount > 0) {
+    run.soulCount--;
+    emit(EVENTS.SOUL_BLOCK, { x: player.x, y: player.y, fromX, fromY });
+    return;
+  }
+
   const healthBefore = player.health;
   const result = damagePlayer(player, amount, run.rng.next);
   run.damageTaken += Math.max(0, healthBefore - player.health);
@@ -1171,4 +1181,42 @@ export function hurtPlayer(run, amount, fromX, fromY) {
 /** Radial burst of player damage. Powers Nova and the shield discharge. */
 export function nova(run, radius, damage) {
   explode(run, run.player.x, run.player.y, radius, damage);
+}
+
+/** El Coleccionista de Almas: how many souls fill the orbit before they discharge, and that
+ *  discharge's own bolt count (one per soul — literal, not just a visual approximation),
+ *  damage and speed. */
+export const SOUL_ORBIT_MAX = 20;
+const SOUL_DISCHARGE_DAMAGE_MULT = 0.55;
+const SOUL_DISCHARGE_SPEED = 420;
+const SOUL_DISCHARGE_LIFE = 0.85;
+
+/**
+ * El Coleccionista de Almas: the full ring of orbiting souls launches outward at once, an even
+ * burst covering the whole room, then the count resets to 0 to start collecting again. Reuses
+ * the ordinary player-shot pool and pipeline (see fire() in projectiles.js, and landHit() via
+ * updateCombat()'s own collision pass) so every bolt gets lifesteal, chain, on-kill effects —
+ * everything an ordinary shot already gets — for free, rather than being its own bespoke
+ * damage source.
+ * @param {import('./run.js').Run} run
+ */
+export function dischargeSouls(run) {
+  const player = run.player;
+  const s = player.stats;
+  for (let i = 0; i < SOUL_ORBIT_MAX; i++) {
+    const angle = (i / SOUL_ORBIT_MAX) * TAU;
+    const shot = fire(
+      playerShots,
+      player.x,
+      player.y,
+      Math.cos(angle) * SOUL_DISCHARGE_SPEED,
+      Math.sin(angle) * SOUL_DISCHARGE_SPEED,
+      s.damage * SOUL_DISCHARGE_DAMAGE_MULT,
+      SOUL_DISCHARGE_LIFE,
+      "#f4f4fb",
+      4,
+    );
+    shot.pierce = 3;
+  }
+  emit(EVENTS.SOUL_DISCHARGE, { x: player.x, y: player.y });
 }

@@ -22,7 +22,15 @@ import {
 } from "./bountyhunter.js";
 import { clearListeners, emit, on, EVENTS } from "../core/events.js";
 import { createPlayer, updatePlayer } from "./player.js";
-import { updateAutoFire, updateCombat, hurtPlayer, explode, updateVortices, resetVortices } from "./combat.js";
+import {
+  updateAutoFire,
+  updateCombat,
+  hurtPlayer,
+  updateVortices,
+  resetVortices,
+  dischargeSouls,
+  SOUL_ORBIT_MAX,
+} from "./combat.js";
 import { updateBoss, BOSSES } from "./bosses.js";
 import { clearProjectiles } from "./projectiles.js";
 import {
@@ -397,7 +405,9 @@ export function createRun(
     eclipseTimer: 0,
     /** 0 outside a blackout; counts up through it, used to shape the fade in/out. */
     eclipseActive: 0,
-    /** Souls banked by El Coleccionista de Almas, 0..10 — the 10th detonates the room. */
+    /** Souls orbiting the player under El Coleccionista de Almas, 0..SOUL_ORBIT_MAX. Each one
+     *  blocks a hit outright (see hurtPlayer() in combat.js); filling the ring discharges every
+     *  soul at once and resets this to 0 (see dischargeSouls()). */
     soulCount: 0,
     /** Re-rolled every 15s by El Bufon: independent multipliers on damage/fire-rate/speed. */
     jesterFactors: { damage: 1, fireRate: 1, speed: 1, timer: 0 },
@@ -622,14 +632,6 @@ export function createRun(
       run.summons.parasites.push({ x, y, life: 6, cooldown: 0 });
     }
 
-    // El coleccionista de almas: every 10th kill it collects detonates the room.
-    if (s.soulCollector) {
-      run.soulCount++;
-      if (run.soulCount >= 10) {
-        run.soulCount = 0;
-        explode(run, run.player.x, run.player.y, 9999, 99999);
-      }
-    }
   });
 
   // Boss orbs are the whole win condition of a boss room now: shooting only drives the boss
@@ -690,10 +692,16 @@ export function createRun(
   // than free rewards.
   on(EVENTS.KILL, (payload) => {
     // Not every kill pays out any more — about a quarter drop nothing at all, so gold reads
-    // as loot from a kill rather than a guaranteed tax on every single one.
+    // as loot from a kill rather than a guaranteed tax on every single one. El Coleccionista de
+    // Almas replaces that payout outright: kills feed the orbit instead of the wallet for the
+    // rest of the run, at the same drop rate gold used.
     if (rng.chance(0.75)) {
-      const value = 1 + Math.floor(run.floorIndex * 0.6);
-      dropPickup("gold", payload.x, payload.y, value, rng.next);
+      if (run.player.stats.soulCollector) {
+        dropPickup("soul", payload.x, payload.y, 0, rng.next);
+      } else {
+        const value = 1 + Math.floor(run.floorIndex * 0.6);
+        dropPickup("gold", payload.x, payload.y, value, rng.next);
+      }
     }
     // Scavenger turns some of that payout into healing instead.
     if (run.player.stats.scavenge > 0 && rng.chance(run.player.stats.scavenge)) {
@@ -714,6 +722,17 @@ export function createRun(
     if (run.tutorial && run.tutorialState?.phase === "kill") {
       run.tutorialState.kills++;
       run.tutorialState.enemyAlive = false;
+    }
+  });
+
+  // El Coleccionista de Almas: collecting a soul adds it to the orbit; filling the orbit
+  // discharges every soul at once and starts the count over.
+  on(EVENTS.PICKUP, ({ kind }) => {
+    if (kind !== "soul") return;
+    run.soulCount++;
+    if (run.soulCount >= SOUL_ORBIT_MAX) {
+      run.soulCount = 0;
+      dischargeSouls(run);
     }
   });
 

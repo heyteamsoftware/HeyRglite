@@ -2139,7 +2139,7 @@ const CHAOTIC = [
   }),
   ability({
     id: "soul_collector", name: "El Coleccionista de Almas",
-    desc: "Las almas de tus victimas orbitan a tu alrededor; la 10ª detona limpiando la sala",
+    desc: "Los enemigos sueltan almas en vez de oro; orbitan protegiendote y al llegar a 20 estallan en todas direcciones",
     category: "chaos", rarity: "legendary", maxStacks: 1, chaotic: true,
     apply: (s) => { s.soulCollector = true; },
   }),

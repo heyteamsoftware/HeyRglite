@@ -484,7 +484,7 @@ function updateCollectors(run, summons, dt) {
 
     for (let j = 0; j < pickups.count; j++) {
       const p = pickups.items[j];
-      if (p.swept || (p.kind !== "gold" && p.kind !== "heal")) continue;
+      if (p.swept || (p.kind !== "gold" && p.kind !== "soul" && p.kind !== "heal")) continue;
       const dx = p.x - drone.x;
       const dy = p.y - drone.y;
       if (dx * dx + dy * dy <= COLLECTOR_REACH * COLLECTOR_REACH) p.swept = true;

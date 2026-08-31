@@ -437,6 +437,12 @@ export function attachFeedback(run) {
       // magnet sweep can collect several in one step — so this is throttled to a light dust
       // of feedback rather than a buzz that stacks with every coin.
       vibrateThrottled("coin", 6, 90);
+    } else if (kind === "soul") {
+      // Pale rather than gold — this pickup is El Coleccionista de Almas' own currency, not
+      // gold at all, and the colour is the whole tell for that swap.
+      sfx.coin();
+      burst(x, y, 5, "#f4f4fb", { speed: 65, size: 1.8, life: 0.3 });
+      vibrateThrottled("coin", 6, 90);
     } else if (kind === "ability") {
       // Bigger and redder than a coin pickup: this is the moment that earns the choice
       // screen appearing next, not a routine collection.
@@ -445,10 +451,26 @@ export function attachFeedback(run) {
     }
   });
 
+  on(EVENTS.SOUL_BLOCK, ({ x, y }) => {
+    // A quick pale flare where the hit would have landed — the orbit visibly spending one of
+    // its own to take the hit instead of the ship.
+    burst(x, y, 5, "#f4f4fb", { speed: 140, size: 2, life: 0.28 });
+    vibrateThrottled("shield", 5, 110);
+  });
+
+  on(EVENTS.SOUL_DISCHARGE, ({ x, y }) => {
+    // The whole ring letting go at once — a bright, wide burst plus the deflector's own hum,
+    // since this is the same "the field just did something big" beat a shield break gets.
+    sfx.pickup();
+    burst(x, y, 28, "#f4f4fb", { speed: 260, size: 3, life: 0.55 });
+    vibrateThrottled("shield", 10, 160);
+  });
+
   on(EVENTS.PICKUP_DESTROYED, ({ x, y, kind }) => {
     // A puff of the pickup's own colour, dissolving rather than sparkling — this reads as a
     // loss, the opposite of the bright collection burst.
-    const color = kind === "gold" ? "#8a7638" : kind === "heal" ? "#2f6b4f" : "#7a3040";
+    const color =
+      kind === "gold" ? "#8a7638" : kind === "soul" ? "#8a8a99" : kind === "heal" ? "#2f6b4f" : "#7a3040";
     burst(x, y, 6, color, { speed: 50, size: 2, life: 0.35 });
     setSfxPan(panFor(x));
     sfx.poof();

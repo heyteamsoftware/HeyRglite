@@ -51,8 +51,8 @@ export const pickups = createPool(createPickup, resetPickup, 128);
 /**
  * Drops a pickup with a small outward scatter, so a cluster of deaths does not stack into
  * one indistinguishable pile.
- * @param {string} kind 'gold' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' | 'medicCall' |
- *   'girlfriendCall' | 'emergencyCall' | 'bossOrb'
+ * @param {string} kind 'gold' | 'soul' | 'heal' | 'ability' | 'allyCall' | 'cruiserCall' |
+ *   'medicCall' | 'girlfriendCall' | 'emergencyCall' | 'bossOrb'
  * @param {number} x @param {number} y @param {number} value
  * @param {() => number} random
  */
@@ -211,7 +211,7 @@ function collect(run, p) {
 export function collectGroundLoot() {
   for (let i = 0; i < pickups.count; i++) {
     const p = pickups.items[i];
-    if (p.kind !== "gold" && p.kind !== "heal" && p.kind !== "allyCall") continue;
+    if (p.kind !== "gold" && p.kind !== "soul" && p.kind !== "heal" && p.kind !== "allyCall") continue;
     p.swept = true;
   }
 }

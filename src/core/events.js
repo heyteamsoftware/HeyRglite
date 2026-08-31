@@ -148,6 +148,11 @@ export const EVENTS = {
   STAR_END: "onStarEnd",
   /** An enemy bullet was reflected back by the deflector field. */
   REFLECT_HIT: "onReflectHit",
+  /** El Coleccionista de Almas: an orbiting soul threw itself in front of a hit instead of the
+   *  ship taking it. */
+  SOUL_BLOCK: "onSoulBlock",
+  /** El Coleccionista de Almas: the orbit filled up and every soul launched outward at once. */
+  SOUL_DISCHARGE: "onSoulDischarge",
   /** Temporary wingmen dropped into formation at the start of a room. */
   COMPANION_ARRIVE: "onCompanionArrive",
   /** The player blinked: a short teleport that leaves a shockwave behind. */

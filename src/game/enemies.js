@@ -60,14 +60,31 @@ const BOUNTY_FLICKER_SHIELD = 40;
 /** The chainer's own tuning: how hard it hauls once latched, how long one latch holds before
  *  it lets go on its own, and how long it spends backed off before it can latch again. */
 const CHAINER_PULL_FORCE = 320;
-const CHAINER_LATCH_TIME = 3.5;
+const CHAINER_LATCH_TIME = 3;
 const CHAINER_COOLDOWN_TIME = 2;
 /** How long it holds at the opposite side of the arena, watching, before it commits to a
- *  charge — randomised per individual so there's no fixed tell to count down to. */
-const CHAINER_WATCH_MIN = 10;
-const CHAINER_WATCH_MAX = 15;
+ *  charge — a fixed beat every chainer shares, so the watch-charge-latch-cooldown cycle reads
+ *  as one predictable loop rather than an unreadable random wait. */
+const CHAINER_WATCH_TIME = 5;
 /** How much faster than its own base speed the locked-in charge itself runs. */
 const CHAINER_CHARGE_SPEED_MULT = 1.9;
+/** The mini deflector it carries while it isn't latched on — armed fresh every time it returns
+ *  to watching, weak and short-lived rather than a real barrier: enough to punish a shot thrown
+ *  at it on reflex, not enough to make it worth actually shooting at during the wait. */
+const CHAINER_SHIELD_AMOUNT = 26;
+const CHAINER_SHIELD_TIME = 1.3;
+
+/** Arms one fresh watch beat: a fixed wait plus a freshly-charged mini deflector. Called at
+ *  every transition into "watching" (spawn, post-cooldown, and a charge that ran out without
+ *  connecting) rather than relying on a state-change guard, since two of those three
+ *  transitions already land on "watching" the instant they fire — a guard keyed off the state
+ *  string alone would only ever catch the first of them. */
+function armChainerWatch(e) {
+  e.state = "watching";
+  e.stateTime = CHAINER_WATCH_TIME;
+  e.shield = CHAINER_SHIELD_AMOUNT;
+  e.shieldFor = CHAINER_SHIELD_TIME;
+}
 
 /** How many body segments the snake starts with — floor 5's own devourer boss uses the same
  *  number for its serpent, so this reads as a real (if smaller) relative of it. */
@@ -311,6 +328,9 @@ function createEnemy() {
     auraRadius: 0,
     /** Absorbs damage before health does. Granted by shielders. */
     shield: 0,
+    /** Seconds left on a time-limited `shield` — the chainer's own mini deflector uses this to
+     *  make its shield fade out on its own instead of only ever wearing down to shots. */
+    shieldFor: 0,
     /** Orbit phase, so a group of orbiters does not move as one. */
     phase: 0,
     /** Which beat of the musical cycle this enemy acts on. Splits a group into voices. */
@@ -468,6 +488,7 @@ function resetEnemy(e) {
   e.facing = 0;
   e.turretAim = Math.PI / 2;
   e.shield = 0;
+  e.shieldFor = 0;
   e.phase = 0;
   e.dashPhase = "";
   e.dashTimer = 0;
@@ -1710,8 +1731,8 @@ const BEHAVIORS = {
   /**
    * The chainer: a fast tugboat that never fires a shot. It doesn't rush straight in — it
    * first pulls back to roughly the opposite side of the arena from its target and just holds
-   * there, watching, for an unpredictable stretch (no fixed tell, so the player can't simply
-   * count down to it), then commits to one straight, locked-in charge. Connecting hooks it on,
+   * there, watching, for a fixed CHAINER_WATCH_TIME beat, then commits to one straight,
+   * locked-in charge. Connecting hooks it on,
    * at which point it holds its own `range` as a latch distance and hauls a strong, continuous
    * pull on the target's own knockback layer, the same one an explosion uses — real physics,
    * not a scripted drag. The actual danger is never the chainer itself (light contact damage,
@@ -1721,7 +1742,17 @@ const BEHAVIORS = {
    * shake off permanently, not an unbreakable grab.
    */
   chainer(e, target, dt) {
+    // The mini deflector fades on its own clock, independent of the state machine below — it
+    // can run out mid-watch just as easily as it can survive into the charge.
+    if (e.shield > 0) {
+      e.shieldFor -= dt;
+      if (e.shieldFor <= 0) e.shield = 0;
+    }
+
     if (e.state === "chaining") {
+      // Latched on: no shield while it's actually hauling on its target, whatever was left of
+      // one from the watch beforehand.
+      e.shield = 0;
       e.stateTime -= dt;
       const dx = target.x - e.x;
       const dy = target.y - e.y;
@@ -1767,7 +1798,7 @@ const BEHAVIORS = {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
       e.facing = Math.atan2(target.y - e.y, target.x - e.x);
-      if (e.stateTime <= 0) e.state = "watching";
+      if (e.stateTime <= 0) armChainerWatch(e);
       return;
     }
 
@@ -1793,20 +1824,13 @@ const BEHAVIORS = {
       }
       // Ran the whole length of its own throw without connecting — the charge has a real end,
       // not an infinite beeline, so a dodge is worth something.
-      if (dist <= chargeSpeed * dt + 4) e.state = "watching";
+      if (dist <= chargeSpeed * dt + 4) armChainerWatch(e);
       return;
     }
 
     // "" (fresh spawn) or "watching": holds roughly the opposite side of the arena from the
-    // target, studying it, rather than announcing itself by charging on sight. The wait before
-    // it actually commits is different every time and unreadable from outside — derived from
-    // this individual's own spawn phase, not a synced clock every chainer shares.
-    if (e.state !== "watching") {
-      e.state = "watching";
-      e.stateTime =
-        CHAINER_WATCH_MIN +
-        (CHAINER_WATCH_MAX - CHAINER_WATCH_MIN) * Math.abs(Math.sin(e.phase * 12.9 + e.x * 0.013));
-    }
+    // target, studying it, rather than announcing itself by charging on sight.
+    if (e.state !== "watching") armChainerWatch(e);
     e.stateTime -= dt;
     e.facing = Math.atan2(target.y - e.y, target.x - e.x);
 

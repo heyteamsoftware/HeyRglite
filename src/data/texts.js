@@ -1013,7 +1013,7 @@ export const TEXTS = {
     ability_eclipse_blackout_name: "Eclipse",
     ability_eclipse_blackout_desc: "Cada 15s la pantalla se funde a negro 1s; todo lo que disparas ahi es critico",
     ability_soul_collector_name: "El Coleccionista de Almas",
-    ability_soul_collector_desc: "Las almas de tus victimas orbitan a tu alrededor; la 10ª detona limpiando la sala",
+    ability_soul_collector_desc: "Los enemigos sueltan almas en vez de oro; orbitan protegiendote y al llegar a 20 estallan en todas direcciones",
 // --- Class names/descriptions (translated content) ---
     class_core_name: "Nucleo",
     class_core_desc: "Equilibrado. Sin sorpresas.",
@@ -2039,7 +2039,7 @@ export const TEXTS = {
     ability_eclipse_blackout_name: "Eclipse",
     ability_eclipse_blackout_desc: "Every 15s the screen fades to black for 1s; everything you fire during it is a crit",
     ability_soul_collector_name: "The Soul Collector",
-    ability_soul_collector_desc: "Your victims' souls orbit around you; the 10th one detonates, clearing the room",
+    ability_soul_collector_desc: "Enemies drop souls instead of gold; they orbit and shield you, then burst outward at 20",
     // --- Class names/descriptions (translated content) ---
     class_core_name: "Core",
     class_core_desc: "Balanced. No surprises.",

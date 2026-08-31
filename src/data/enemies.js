@@ -516,7 +516,7 @@ export const ENEMIES = [
     // floor's normal random pool — see room.js's own concurrent-cap spawn logic for it.
     id: "chainer",
     behavior: "chainer",
-    health: 92,
+    health: 115,
     speed: 240,
     contactDamage: 5,
     size: 13,

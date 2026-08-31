@@ -91,11 +91,15 @@ body {
   padding: max(2rem, env(safe-area-inset-top)) 2rem
     max(2rem, env(safe-area-inset-bottom));
   /* Translucent rather than opaque: the canvas keeps drifting stars (and, mid-run, the
-     frozen fight) behind every screen instead of hiding it under a flat panel. */
+     frozen fight) behind every screen instead of hiding it under a flat panel. Kept close in
+     tone to the canvas's own near-black (--bg) at every stop, not just the outer one — too
+     much contrast between the centre and the edge read as a spotlight patch sitting on top of
+     the starfield rather than a dim over it. */
   background: radial-gradient(
     circle at 50% 35%,
-    rgba(13, 20, 32, 0.72) 0%,
-    rgba(5, 6, 10, 0.88) 70%
+    rgba(16, 24, 38, 0.5) 0%,
+    rgba(5, 6, 10, 0.72) 70%,
+    rgba(5, 6, 10, 0.72) 100%
   );
   text-align: center;
   /* Every screen fades and settles in on its own mount — see present() in screens.js, which
