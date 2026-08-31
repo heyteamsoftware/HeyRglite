@@ -583,7 +583,73 @@ body {
   font-weight: 700;
 }
 
-/* ---- Panels: Lab, Classes, Codex, Settings ---- */
+/* ---- Hangar: Energy Systems ---- */
+
+.hangar-panel-title {
+  margin: 0.6rem 0 0.1rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hangar-free-cores {
+  margin: 0 0 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ally);
+}
+
+.hangar-energy-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.1rem;
+}
+
+.hangar-energy-label {
+  flex: 0 0 5.2rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.hangar-pip-row {
+  flex: 1;
+  display: flex;
+  gap: 0.3rem;
+}
+
+/* One block per point of a stat's own 1..5 range — lit in the stat's own colour and glowing
+   once active, dark and flat otherwise, so the whole row reads as a fuel gauge rather than a
+   plain number. */
+.hangar-pip {
+  flex: 1;
+  height: 0.9rem;
+  border-radius: 0.15rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hangar-pip-on {
+  background: var(--pip-color, var(--ally));
+  border-color: var(--pip-color, var(--ally));
+  box-shadow: 0 0 0.5rem var(--pip-color, var(--ally));
+}
+
+.hangar-minus,
+.hangar-plus {
+  flex: 0 0 auto;
+  width: 2rem;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* ---- Panels: Lab, Hangar, Codex, Settings ---- */
 
 .screen.panel {
   justify-content: flex-start;

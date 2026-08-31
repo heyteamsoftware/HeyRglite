@@ -29,6 +29,17 @@ const MOTHERSHIP_CANNON_INTERVAL = 2.2;
 const MOTHERSHIP_MISSILE_INTERVAL = 4;
 /** Total live enemies at which every mothership on screen holds its spawn, not just its own. */
 const MOTHERSHIP_SWARMLING_CAP = 22;
+/** Modo Oleadas' own mega finale: the total number of swarmlings it is ever allowed to launch
+ *  across the whole fight, not just concurrently — see swarmSpawnBudget's own doc in
+ *  createEnemy(). At its own fast titan-tier cadence this is still several minutes' worth of
+ *  reinforcements, long enough to feel like a real onslaught, but it does run out, which is
+ *  the entire point: the fight is always guaranteed to end in a clean fight against the mega
+ *  itself eventually, never an unbroken wall of drones. */
+const MEGA_SWARM_BUDGET = 60;
+/** Seconds the mega finale takes to fully ease from its own top-of-arena hover down to the
+ *  dead centre of the screen — see the `mothership()` behaviour's own `homeY` override. Slow
+ *  enough to read as a steady advance, not a lurch. */
+const MEGA_CENTER_APPROACH_TIME = 45;
 
 /** Odds a shooting enemy spawns with a second turret instead of just the one. */
 const TWIN_TURRET_CHANCE = 0.12;
@@ -434,6 +445,11 @@ function createEnemy() {
     snakeHeadAngle: 0,
     /** @type {{x:number,y:number}[]} */
     snakeTrail: [],
+    /** How many more swarmlings this mothership is still allowed to launch — Infinity for
+     *  every ordinary mothership, but set to a real, finite number for Modo Oleadas' own mega
+     *  finale (see MEGA_SWARM_BUDGET) so the fight can never turn into a permanent wall of
+     *  reinforcements the player has no way to ever punch through to the mega itself. */
+    swarmSpawnBudget: Infinity,
   };
 }
 
@@ -512,6 +528,7 @@ function resetEnemy(e) {
   // Reused in place rather than replaced, same reasoning as hitList — recycling a pooled
   // enemy allocates nothing.
   e.snakeTrail.length = 0;
+  e.swarmSpawnBudget = Infinity;
 }
 
 export const enemies = createPool(createEnemy, resetEnemy, 128);
@@ -582,6 +599,15 @@ export function spawnEnemy(id, x, y, healthScale = 1) {
     primary.health = primary.maxHealth;
     primary.snakeHeadX = primary.x;
     primary.snakeHeadY = primary.y;
+  }
+
+  // Modo Oleadas' own mega finale: a real cap on how many swarmlings it can ever call in, not
+  // just the shared concurrent-count throttle every mothership already respects (see
+  // MOTHERSHIP_SWARMLING_CAP) — that throttle alone still lets it top itself back up forever,
+  // which is exactly the permanent wall of reinforcements this exists to rule out. Every other
+  // mothership keeps the Infinity default from resetEnemy().
+  if (id === "mothershipMega" && primary) {
+    primary.swarmSpawnBudget = MEGA_SWARM_BUDGET;
   }
 
   return primary;
@@ -1555,8 +1581,17 @@ const BEHAVIORS = {
    */
   mothership(e, target, dt) {
     // Spawned just inside the top edge, it glides down to its hover point slowly, like a UFO
-    // settling into position, rather than simply appearing there already in place.
-    const homeY = arena.top + e.size + MOTHERSHIP_HOVER_Y;
+    // settling into position, rather than simply appearing there already in place. Modo
+    // Oleadas' own mega finale doesn't stop there — see MEGA_CENTER_APPROACH_TIME below, it
+    // keeps easing further down toward the dead centre of the arena for as long as the fight
+    // runs, reading as it steadily closing the distance rather than sitting up top the whole
+    // time the way every other mothership does.
+    let homeY = arena.top + e.size + MOTHERSHIP_HOVER_Y;
+    if (e.id === "mothershipMega") {
+      const approach = Math.min(1, e.stateTime / MEGA_CENTER_APPROACH_TIME);
+      const centerY = arena.top + arena.height * 0.5;
+      homeY = homeY + (centerY - homeY) * approach;
+    }
     e.y += (homeY - e.y) * Math.min(1, dt * 0.6);
     // Its own local clock, not the shared musical one: `rhythm.beat` gets hard re-anchored
     // whenever the audio position it's tracking jumps (a loop, a seek, a track switch), and
@@ -1599,7 +1634,7 @@ const BEHAVIORS = {
     // falls behind on a weak build faces an unbounded pile-up rather than a hard fight.
     // Every mothership shares the same cap rather than each getting its own budget, so three
     // ships throttle each other down instead of each still pumping out a full rate of their own.
-    if (e.cooldown <= 0 && enemies.count < MOTHERSHIP_SWARMLING_CAP) {
+    if (e.cooldown <= 0 && enemies.count < MOTHERSHIP_SWARMLING_CAP && e.swarmSpawnBudget > 0) {
       // The titan pours ships out far faster than any other mothership — it is the swarm
       // room's finale, meant to read as an overwhelming wave, not one more spawner. The
       // cooldown multiplier (rather than the burst size) is what's tuned here, so the total
@@ -1613,8 +1648,13 @@ const BEHAVIORS = {
       // later floor sends out swarmlings that are still a real threat.
       const scale = e.maxHealth / Math.max(1, ENEMIES_BY_ID.get(e.id)?.health ?? 1);
       const offset = e.size + 10;
-      for (let i = 0; i < launches && enemies.count < MOTHERSHIP_SWARMLING_CAP; i++) {
+      for (
+        let i = 0;
+        i < launches && enemies.count < MOTHERSHIP_SWARMLING_CAP && e.swarmSpawnBudget > 0;
+        i++
+      ) {
         e.phase += 1.7;
+        e.swarmSpawnBudget--;
         const angle = e.phase;
         spawnEnemy(
           "swarmling",

@@ -179,6 +179,23 @@ export const BOSS_INTRO_DURATION = 4.3;
  *   assigned to — see run.snakeRoomIndices in run.js, picked the same way cometRoomIndex is
  *   (one snake on floors 1-3, two on floors 4-5).
  */
+/**
+ * Builds a "Rescata al crucero" room's own ship — a coin flip between the horizontal crossing
+ * (left edge to right, the original) and a vertical one (bottom edge to top, hull rotated 90°
+ * to the left) — see createCruiser()'s own `orientation` doc for what each actually does. The
+ * vertical crossing reads as the harder of the two: the arena is taller than it is wide, so it
+ * spends noticeably longer on screen exposed to fire than a horizontal crossing's own shorter
+ * span does.
+ * @param {import('../core/rng.js').Rng} rng
+ */
+function createRescueCruiser(rng) {
+  const orientation = rng.chance(0.5) ? "vertical" : "horizontal";
+  if (orientation === "vertical") {
+    return createCruiser(arena.left + arena.width * 0.42, arena.bottom + 130, "rescue", "vertical");
+  }
+  return createCruiser(arena.left - 130, arena.top + arena.height * 0.42, "rescue", "horizontal");
+}
+
 export function createRoom(
   floor, roomIndex, type, rng, forceVariant = "", waveScale = 1, forceEnemyId = "", spawnSnake = false,
   hard = false,
@@ -426,9 +443,7 @@ export function createRoom(
     /** True for a "Rescata al crucero" room — see `cruiser`. */
     rescue,
     /** @type {ReturnType<typeof createCruiser>|null} The allied ship, only in a rescue room. */
-    cruiser: rescue
-      ? createCruiser(arena.left - 130, arena.top + arena.height * 0.42, "rescue")
-      : null,
+    cruiser: rescue ? createRescueCruiser(rng) : null,
     /** @type {ReturnType<typeof createCruiser>[]} The on-demand squadron, called in by
      * triggerCruiserSupport() from the rare violet orb — empty until then. */
     cruiserSquad: [],
@@ -511,16 +526,35 @@ export function createRoom(
  * @param {import('../core/rng.js').Rng} rng
  * @returns {{x:number, y:number, radius:number}[]}
  */
+/** How far apart two mines' own centres have to land — twice the radius so their hitboxes
+ *  never actually touch, plus a real gap on top so two mines never read as one fused blob
+ *  even at a glance. */
+const MINEFIELD_MIN_SPACING = MINEFIELD_MINE_RADIUS * 2 + 18;
+
 function buildMinefield(rng) {
   const mines = [];
   const laneHalfWidth = 70;
+  const minSpacingSq = MINEFIELD_MIN_SPACING * MINEFIELD_MIN_SPACING;
   let attempts = 0;
-  while (mines.length < MINEFIELD_MINE_COUNT && attempts < MINEFIELD_MINE_COUNT * 6) {
+  while (mines.length < MINEFIELD_MINE_COUNT && attempts < MINEFIELD_MINE_COUNT * 12) {
     attempts++;
     const x = arena.left + arena.width * rng.next();
     const y = arena.top + arena.height * (0.15 + 0.7 * rng.next());
     // Keep the central lane clear so the exit is always reachable in a straight line.
     if (Math.abs(x - (arena.left + arena.width * 0.5)) < laneHalfWidth) continue;
+    // Never on top of (or crowding right up against) a mine already placed — a minefield is
+    // meant to be a field of individually readable hazards, not a chance at two overlapping
+    // into what looks like one.
+    let tooClose = false;
+    for (const mine of mines) {
+      const dx = x - mine.x;
+      const dy = y - mine.y;
+      if (dx * dx + dy * dy < minSpacingSq) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
     mines.push({ x, y, radius: MINEFIELD_MINE_RADIUS });
   }
   return mines;

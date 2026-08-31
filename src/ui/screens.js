@@ -7,7 +7,6 @@ import { LANGUAGES, t, setLanguage } from "../data/texts.js";
 import { RARITY_COLORS, ABILITIES_BY_ID, abilityIconKey } from "../data/abilities.js";
 import { COLORS } from "../data/balance.js";
 import { drawPortrait } from "../render/portraits.js";
-import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
 import { describeAbility } from "./menus.js";
 
@@ -141,8 +140,8 @@ export function showLanguageScreen(onPick) {
 /**
  * Main menu. Every entry leads somewhere real: there are no placeholder buttons.
  * @param {{cores:number, bestFloor:number, wins:number, playerName:string|null, infinityUnlocked:boolean, hardUnlocked:boolean, wavesModeUnlocked:boolean, bestWave:number}} progress
- * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onArcadeHard: () => void, onWavesMode: () => void, onShipColor: () => void,
- *   onClasses: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
+ * @param {{ onPlay: () => void, onInfinityMode: () => void, onInfinityHard: () => void, onArcadeHard: () => void, onWavesMode: () => void,
+ *   onHangar: () => void, onCodex: () => void, onSettings: () => void, onJukebox: () => void,
  *   onLeaderboard: () => void,
  *   onTestScreens?: () => void, onTestGirlfriend?: () => void,
  *   onTestBounty?: () => void, onTestChainer?: () => void, onTestSnake?: () => void,
@@ -226,7 +225,7 @@ export function showMenuScreen(progress, actions, testTools) {
     document.createTextNode("ハルシオン"),
   );
 
-  screen.append(title, tagline, subtitle, shipHero(actions.onShipColor), statsStrip(progress));
+  screen.append(title, tagline, subtitle, statsStrip(progress));
 
   // The one filled button on the whole screen, in the hull's own colour: everything else here
   // is an outline, so what to tap to actually play reads before a single word is.
@@ -244,7 +243,7 @@ export function showMenuScreen(progress, actions, testTools) {
     modeSlot(t("infinityMode"), progress.infinityUnlocked, actions.onInfinityMode),
     modeSlot(t("infinityHard"), progress.hardUnlocked, actions.onInfinityHard),
     modeSlot(t("arcadeHard"), progress.hardUnlocked, actions.onArcadeHard),
-    modeSlot(t("wavesMode"), progress.wavesModeUnlocked, actions.onWavesMode),
+    modeSlot(t("wavesModeMenuLabel"), progress.wavesModeUnlocked, actions.onWavesMode),
   );
 
   // Temporary: two direct one-tap tests for the newest additions, so they don't have to be
@@ -268,58 +267,6 @@ export function showMenuScreen(progress, actions, testTools) {
   if (actions.onTestScreens) screen.append(button(t("testScreens"), actions.onTestScreens));
   screen.append(versionTag());
   present(screen);
-}
-
-/**
- * The menu's centrepiece: the player's actual ship, flying in place in whatever colour they
- * picked, and tappable to go and change it. The same drawPlayerBody() the game itself draws
- * with — animated here rather than a still, since its engine flare is most of what makes the
- * hull read as a ship instead of an icon.
- * @param {() => void} onPick
- */
-function shipHero(onPick) {
-  const hero = document.createElement("button");
-  hero.className = "menu-hero";
-  hero.setAttribute("aria-label", t("shipColor"));
-  hero.addEventListener("click", guarded(onPick));
-
-  const canvas = document.createElement("canvas");
-  canvas.className = "menu-hero-ship";
-  canvas.width = 168;
-  canvas.height = 168;
-  hero.append(canvas);
-
-  const chip = document.createElement("span");
-  chip.className = "menu-hero-chip";
-  chip.textContent = t("shipColor");
-  chip.style.color = COLORS.player;
-  chip.style.borderColor = COLORS.player;
-  hero.append(chip);
-
-  const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
-  const previewPlayer = /** @type {any} */ ({
-    stats: { size: 26, weapon: "" },
-    mutations: [],
-    velocityX: 0,
-    velocityY: 0,
-  });
-  const frame = () => {
-    // Self-cancelling on detach: present() replaces the overlay's children wholesale on every
-    // navigation, so the canvas leaving the document is the signal this loop is done. Far
-    // harder to leak than wiring an explicit stop() into every possible way out of the menu —
-    // and there are several (play, every panel, the back button).
-    if (!canvas.isConnected) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    // `straight` held true: a fixed nose-up pose, rather than whatever heading the last real
-    // flight happened to leave behind in velocityX/Y.
-    drawPlayerBody(ctx, previewPlayer, canvas.width / 2, canvas.height / 2, performance.now() / 1000, true);
-    requestAnimationFrame(frame);
-  };
-  // Deferred rather than called straight away: `present()` has not appended this screen yet at
-  // this point in the build, so an immediate first frame would find the canvas detached and
-  // stop the loop before it ever started.
-  requestAnimationFrame(frame);
-  return hero;
 }
 
 /**
@@ -356,7 +303,7 @@ function statsStrip(progress) {
 
 /** The five secondary sections, in the order they were stacked in before. */
 const MENU_TILES = [
-  { icon: "classes", label: "classes", action: "onClasses" },
+  { icon: "hangar", label: "hangar", action: "onHangar" },
   { icon: "codex", label: "codex", action: "onCodex" },
   { icon: "jukebox", label: "menuTileMusic", action: "onJukebox" },
   { icon: "leaderboard", label: "menuTileRanking", action: "onLeaderboard" },

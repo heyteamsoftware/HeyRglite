@@ -1300,11 +1300,60 @@ function planetColorFor(theme, roomIndex) {
   return PLANET_COLORS[key % PLANET_COLORS.length];
 }
 
+/** How long a planet swap takes to fully cross-fade — see drawBackgroundPlanet()'s own doc on
+ *  why this only ever matters outside a real room warp. */
+const PLANET_CROSSFADE_TIME = 2.5;
+/** Last key drawn, and how far through a cross-fade away from it the backdrop currently is —
+ *  module state rather than per-call, since drawBackgroundPlanet() itself is a pure function of
+ *  (theme, roomIndex, time) with no run-scoped object to hang this off. */
+let lastPlanetKey = /** @type {number|null} */ (null);
+let lastPlanetTime = 0;
+let planetFadeFrom = /** @type {number|null} */ (null);
+let planetFadeElapsed = 0;
+
 function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   const key = theme.index * 37 + roomIndex;
+  const dt = Math.max(0, Math.min(0.25, time - lastPlanetTime));
+  lastPlanetTime = time;
+
+  // A real room warp already sells the change of scenery on its own (see the doc below on the
+  // fall becoming a rush) — this cross-fade is only for Modo Oleadas' own tier changes, which
+  // swap the planet mid-arena with no warp at all to cover for it, and used to just snap to a
+  // different planet outright. Skipped entirely while an actual warp is under way, so the two
+  // transition languages never fight each other.
+  if (warp <= 0) {
+    if (lastPlanetKey !== null && key !== lastPlanetKey) {
+      planetFadeFrom = lastPlanetKey;
+      planetFadeElapsed = 0;
+    }
+    if (planetFadeFrom !== null) {
+      planetFadeElapsed += dt;
+      if (planetFadeElapsed >= PLANET_CROSSFADE_TIME) {
+        planetFadeFrom = null;
+      } else {
+        const progress = planetFadeElapsed / PLANET_CROSSFADE_TIME;
+        drawOnePlanet(ctx, theme.index, planetFadeFrom, time, 0, 1 - progress);
+        drawOnePlanet(ctx, theme.index, key, time, 0, progress);
+        lastPlanetKey = key;
+        return;
+      }
+    }
+  }
+  lastPlanetKey = key;
+  drawOnePlanet(ctx, theme.index, key, time, warp, 1);
+}
+
+/**
+ * The actual planet paint, keyed and positioned exactly as before — pulled out of
+ * drawBackgroundPlanet() so a cross-fade can draw two of these (an outgoing and an incoming
+ * key) at partial opacity instead of one at full.
+ * @param {CanvasRenderingContext2D} ctx @param {number} themeIndex @param {number} key
+ * @param {number} time @param {number} warp @param {number} alpha
+ */
+function drawOnePlanet(ctx, themeIndex, key, time, warp, alpha) {
   const side = key % 2 === 0 ? 1 : -1;
   const radius = arena.height * 0.42;
-  const color = planetColorFor(theme, roomIndex);
+  const color = PLANET_COLORS[key % PLANET_COLORS.length];
 
   // A continuous downward drift — the ship visibly travelling past it, not a painting sitting
   // still next to the arena — that loops back above the top once it exits the bottom, plus a
@@ -1332,11 +1381,35 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   // and a lower per-ring alpha than before spreads the same total haze over more distance,
   // reading as noticeably softer without darkening the core.
   for (let i = 14; i >= 1; i--) {
-    ctx.globalAlpha = 0.028;
+    ctx.globalAlpha = 0.028 * alpha;
     ctx.fillStyle = hexToRgba(color, 1);
     ctx.beginPath();
     ctx.arc(cx, cy, radius * (1 + i * 0.09), 0, TAU);
     ctx.fill();
+  }
+
+  // Roughly a third of planets are ringed, a quarter carry a moon — deterministic off the same
+  // key as everything else here, so a given room's planet never changes its mind about having
+  // either from one frame to the next. Independent rolls, so both together is possible.
+  const hasRings = key % 3 === 0;
+  const hasMoon = key % 4 === 1;
+  const ringTilt = 0.3 + (key % 5) * 0.05;
+  const ringRx = radius * 1.85;
+  const ringRy = radius * 0.5;
+
+  // The ring's own back half, laid down before the body so the sphere overlaps it exactly the
+  // way an actual ring passing behind a planet would.
+  if (hasRings) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ringTilt);
+    ctx.globalAlpha = 0.3 * alpha;
+    ctx.strokeStyle = hexToRgba(color, 1);
+    ctx.lineWidth = radius * 0.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, ringRx, ringRy, 0, Math.PI, TAU);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // The body itself, with a simple gradient so it reads as a sphere rather than a flat disc —
@@ -1353,11 +1426,66 @@ function drawBackgroundPlanet(ctx, theme, roomIndex, time, warp = 0) {
   gradient.addColorStop(0, hexToRgba(color, 0.75));
   gradient.addColorStop(0.7, hexToRgba(color, 0.4));
   gradient.addColorStop(1, hexToRgba(color, 0.12));
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
   ctx.fillStyle = gradient;
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, TAU);
   ctx.fill();
+
+  // The ring's front half, over the body — plus one faint bright edge line for definition, same
+  // trick a CD's rim catches light, kept subtle enough to stay inside the soft/hazy look
+  // everything else on this backdrop already has.
+  if (hasRings) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ringTilt);
+    ctx.globalAlpha = 0.38 * alpha;
+    ctx.strokeStyle = hexToRgba(color, 1);
+    ctx.lineWidth = radius * 0.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, ringRx, ringRy, 0, 0, Math.PI);
+    ctx.stroke();
+    ctx.globalAlpha = 0.12 * alpha;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = radius * 0.025;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, ringRx, ringRy, 0, 0, Math.PI);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // A small moon, drifting its own slow orbit around the planet — same soft-haze-plus-gradient
+  // language as the planet itself, just scaled down.
+  if (hasMoon) {
+    const moonRadius = radius * 0.22;
+    const moonAngle = time * 0.15 + key * 1.7;
+    const moonOrbit = radius * 1.55;
+    const mx = cx + Math.cos(moonAngle) * moonOrbit;
+    const my = cy + Math.sin(moonAngle) * moonOrbit * 0.45;
+    for (let i = 6; i >= 1; i--) {
+      ctx.globalAlpha = 0.035 * alpha;
+      ctx.fillStyle = hexToRgba(color, 1);
+      ctx.beginPath();
+      ctx.arc(mx, my, moonRadius * (1 + i * 0.12), 0, TAU);
+      ctx.fill();
+    }
+    const moonGradient = ctx.createRadialGradient(
+      mx - moonRadius * 0.3,
+      my - moonRadius * 0.3,
+      moonRadius * 0.05,
+      mx,
+      my,
+      moonRadius,
+    );
+    moonGradient.addColorStop(0, hexToRgba(color, 0.75));
+    moonGradient.addColorStop(0.7, hexToRgba(color, 0.4));
+    moonGradient.addColorStop(1, hexToRgba(color, 0.12));
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = moonGradient;
+    ctx.beginPath();
+    ctx.arc(mx, my, moonRadius, 0, TAU);
+    ctx.fill();
+  }
 
   ctx.restore();
 }
@@ -3264,6 +3392,10 @@ function drawBossOrbit(ctx, run) {
  * @param {number} alpha
  * @param {number} time
  */
+/** Matches HEAL_GLOW_DURATION in feedback.js — the glow's own full lifespan, used here only to
+ *  normalise its fade-out ramp. */
+const HEAL_GLOW_FADE = 0.9;
+
 function drawPlayer(ctx, run, alpha, time) {
   const player = run.player;
   // The player's own death blast (see feedback.js's DEATH handler) is centred exactly on the
@@ -3304,6 +3436,16 @@ function drawPlayer(ctx, run, alpha, time) {
     }
     ctx.restore();
     ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 16));
+  }
+
+  // A soft green glow left by a heal pickup — fades out over its own last beat rather than
+  // cutting off, and stays subtle throughout: this is a quiet confirmation, not an event that
+  // needs to compete with a hit flash or a pickup burst for attention.
+  if (player.healGlowFor > 0) {
+    const glowAlpha = Math.min(1, player.healGlowFor / HEAL_GLOW_FADE) * 0.3;
+    withGlow(ctx, `rgba(93, 255, 160, ${(glowAlpha * 0.6).toFixed(3)})`, 14, () => {
+      ring(ctx, x, y, player.stats.size + 6, `rgba(93, 255, 160, ${glowAlpha.toFixed(3)})`, 2.5);
+    });
   }
 
   // A shield is drawn as a bubble, since it is the layer that breaks before health does.

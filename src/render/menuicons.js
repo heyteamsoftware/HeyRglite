@@ -63,6 +63,27 @@ const ICONS = {
     bust(ctx, 0, 2, 1);
   },
 
+  /** Hangar: a small nose-up ship silhouette between two bay-door brackets. */
+  hangar(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-6, 7);
+    ctx.closePath();
+    ctx.fill();
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(side * 11, -9);
+      ctx.lineTo(side * 11, 9);
+      ctx.moveTo(side * 11, -9);
+      ctx.lineTo(side * 7, -9);
+      ctx.moveTo(side * 11, 9);
+      ctx.lineTo(side * 7, 9);
+      ctx.stroke();
+    }
+  },
+
   /** Codex: an open book, its two leaves meeting at the spine. */
   codex(ctx) {
     for (const side of [-1, 1]) {

@@ -16,7 +16,7 @@
 import { on } from "../core/events.js";
 import { PLAYER_BASE } from "../data/balance.js";
 import { ABILITIES, ABILITIES_BY_ID, RARITY_WEIGHTS } from "../data/abilities.js";
-import { CLASSES_BY_ID } from "../data/meta.js";
+import { CLASSES_BY_ID, HANGAR_WEAPONS_BY_ID } from "../data/meta.js";
 import { t } from "../data/texts.js";
 
 /**
@@ -280,18 +280,61 @@ export function createStats() {
  */
 const EARLY_GAME_BUFF = { common: 0.4, rare: 0.25 };
 
+/** How much each point away from the neutral middle (3) is worth, per Energy Systems stat —
+ *  see applyHangarEnergy() below. Shield reads differently: it has no "neutral" to deviate
+ *  from, every point spent there is pure gain from a true zero. */
+const HANGAR_DAMAGE_PER_POINT = 0.08;
+const HANGAR_FIRE_RATE_PER_POINT = 0.06;
+const HANGAR_SPEED_PER_POINT = 0.05;
+const HANGAR_SHIELD_MAX_PER_POINT = 12;
+const HANGAR_SHIELD_RECHARGE_PER_POINT = 1.5;
+
+/**
+ * The Hangar's own "Energy Systems" panel: applies whatever the player put their 9 points
+ * into. `energy` is `null` for anything that predates the Hangar existing at all (a stray
+ * direct recalcStats() call somewhere that hasn't been threaded through yet) — treated as the
+ * default 3/3/3/0 split, a true no-op on damage/fireRate/speed and no shield.
+ * @param {Stats} stats
+ * @param {{damage:number, fireRate:number, speed:number, shield:number}|null} energy
+ */
+function applyHangarEnergy(stats, energy) {
+  const e = energy ?? { damage: 3, fireRate: 3, speed: 3, shield: 0 };
+  stats.damage *= 1 + (e.damage - 3) * HANGAR_DAMAGE_PER_POINT;
+  stats.fireRate *= 1 + (e.fireRate - 3) * HANGAR_FIRE_RATE_PER_POINT;
+  stats.speed *= 1 + (e.speed - 3) * HANGAR_SPEED_PER_POINT;
+  stats.shieldMax += e.shield * HANGAR_SHIELD_MAX_PER_POINT;
+  stats.shieldRecharge += e.shield * HANGAR_SHIELD_RECHARGE_PER_POINT;
+}
+
 /**
  * Rebuilds `player.stats` from scratch. The only function permitted to write stats.
  * @param {import('./player.js').Player} player
  * @param {Array<{id:string, stacks:number}>} acquired in acquisition order
  * @param {Record<string, number>} [metaLevels] permanent upgrade levels
+ * @param {string} [classId]
+ * @param {number} [altarDebt] @param {number} [curseDebt]
+ * @param {{damage:number, fireRate:number, speed:number, shield:number}|null} [hangarEnergy]
+ * @param {string} [hangarWeaponId]
  */
-export function recalcStats(player, acquired, metaLevels = {}, classId = "core", altarDebt = 0, curseDebt = 0) {
+export function recalcStats(
+  player,
+  acquired,
+  metaLevels = {},
+  classId = "core",
+  altarDebt = 0,
+  curseDebt = 0,
+  hangarEnergy = null,
+  hangarWeaponId = "laser",
+) {
   const stats = createStats();
 
-  // Order is the contract: class base, then permanent upgrades, then abilities in the order
-  // they were acquired, then the permanent costs the player chose to pay.
+  // Order is the contract: class base (a permanent no-op now that Classes has been replaced
+  // by the Hangar — see CLASSES' own `core` entry), then the Hangar's own two panels, then
+  // permanent upgrades, then abilities in the order they were acquired, then the permanent
+  // costs the player chose to pay.
   CLASSES_BY_ID.get(classId)?.apply(stats);
+  applyHangarEnergy(stats, hangarEnergy);
+  HANGAR_WEAPONS_BY_ID.get(hangarWeaponId)?.apply(stats);
   applyMetaUpgrades(stats, metaLevels);
 
   for (const entry of acquired) {
@@ -487,7 +530,16 @@ export function acquireAbility(run, id) {
     }
   }
 
-  recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt, run.curseDebt);
+  recalcStats(
+    run.player,
+    run.acquired,
+    run.metaLevels,
+    run.classId,
+    run.altarDebt,
+    run.curseDebt,
+    run.hangarEnergy,
+    run.hangarWeapon,
+  );
 }
 
 /**

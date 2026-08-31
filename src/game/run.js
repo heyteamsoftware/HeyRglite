@@ -183,6 +183,11 @@ export function runScore(run, won = false) {
   return (run.floorIndex - 1) * 1000 + run.kills * 2 + run.gold + (won ? 5000 : 0);
 }
 
+/**
+ * @param {{damage:number, fireRate:number, speed:number, shield:number}|null} [hangarEnergy]
+ *   see applyHangarEnergy() in abilities.js — null falls back to the neutral 3/3/3/0 split.
+ * @param {string} [hangarWeapon] one of HANGAR_WEAPONS' own ids in data/meta.js.
+ */
 export function createRun(
   seed,
   metaLevels = {},
@@ -194,6 +199,8 @@ export function createRun(
   forceEnemyId = "",
   wavesMode = false,
   abilityFamiliarity = {},
+  hangarEnergy = null,
+  hangarWeapon = "laser",
 ) {
   // Every run is reproducible from its seed, which is what lets the QA simulator report a
   // failing seed instead of an unreproducible crash.
@@ -215,6 +222,11 @@ export function createRun(
     /** Snapshot of save.abilityFamiliarity taken at run start — read-only for the rest of the
      *  run, same as metaLevels above. See weightFor() in abilities.js for how it's used. */
     abilityFamiliarity,
+    /** Snapshots of save.hangarEnergy/save.hangarWeapon taken at run start — read-only for the
+     *  rest of the run, same as metaLevels. See applyHangarEnergy() in abilities.js and
+     *  HANGAR_WEAPONS in data/meta.js. */
+    hangarEnergy,
+    hangarWeapon,
     /** Maximum health permanently sacrificed at altars this run. */
     altarDebt: 0,
     /** Acquired abilities in acquisition order. The order matters to recalcStats(). */
@@ -463,7 +475,7 @@ export function createRun(
     run.acquired.push({ id, stacks: 1 });
   }
 
-  recalcStats(run.player, run.acquired, metaLevels, classId, 0);
+  recalcStats(run.player, run.acquired, metaLevels, classId, 0, 0, hangarEnergy, hangarWeapon);
 
   // The Lab's Legacy upgrade can open the run with one extra random ability.
   if (run.player.stats.startingGiftChance > 0 && rng.chance(run.player.stats.startingGiftChance)) {
@@ -892,7 +904,16 @@ function usePedestal(run) {
       break;
     case "altar": {
       run.altarDebt += item.healthCost;
-      recalcStats(run.player, run.acquired, run.metaLevels, run.classId, run.altarDebt, run.curseDebt);
+      recalcStats(
+        run.player,
+        run.acquired,
+        run.metaLevels,
+        run.classId,
+        run.altarDebt,
+        run.curseDebt,
+        run.hangarEnergy,
+        run.hangarWeapon,
+      );
       run.player.health = Math.min(run.player.health, run.player.stats.maxHealth);
       offerChoice(run, "rare");
       break;
@@ -2321,7 +2342,7 @@ function advance(run) {
     // was never meant to carry into the real run — stripped back to whatever the class
     // started with, and the stat sheet recalculated to match.
     run.acquired = run.tutorialBaseAcquired;
-    recalcStats(run.player, run.acquired, run.metaLevels, run.classId, 0);
+    recalcStats(run.player, run.acquired, run.metaLevels, run.classId, 0, 0, run.hangarEnergy, run.hangarWeapon);
     run.player.health = run.player.stats.maxHealth;
     run.player.shield = run.player.stats.shieldMax;
     syncSummons(run.summons, run.player.stats);

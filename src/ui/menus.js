@@ -1,5 +1,5 @@
 /**
- * The out-of-run screens: Lab, Classes, Codex and Settings.
+ * The out-of-run screens: Lab, Hangar, Codex and Settings.
  *
  * These are DOM, not canvas. They are text-heavy and scrollable, and the browser already
  * does text, scrolling and accessibility better than anything worth writing here.
@@ -7,8 +7,14 @@
 
 import { t } from "../data/texts.js";
 import { ABILITIES, RARITY_COLORS, abilityIconKey } from "../data/abilities.js";
-import { CLASSES } from "../data/meta.js";
-import { JUKEBOX_TRACKS, SHIP_COLORS, SHIP_COLORS_PREMIUM, applyShipColor } from "../data/balance.js";
+import {
+  HANGAR_WEAPONS,
+  HANGAR_ENERGY_TOTAL,
+  HANGAR_ENERGY_MIN,
+  HANGAR_ENERGY_MAX,
+  HANGAR_SHIELD_MIN,
+} from "../data/meta.js";
+import { JUKEBOX_TRACKS, SHIP_COLORS, SHIP_COLORS_PREMIUM, applyShipColor, COLORS } from "../data/balance.js";
 import { drawPlayerBody } from "../render/player_render.js";
 import { drawMenuIcon } from "../render/menuicons.js";
 import { drawPortraitSquare, onPortraitReady } from "../render/portraits.js";
@@ -55,30 +61,35 @@ function shell(title, onBack) {
   return { screen, body };
 }
 
+/** Which mutation layer (see player_render.js's BACK_LAYERS/LAYER_ORDER) reads as each hangar
+ *  weapon on the ship preview and in-run — the same visual language a run-time legendary pick
+ *  of the equivalent weapon already uses (see wpn_rocketeer/wpn_vampire's own `mutation` field
+ *  in data/abilities.js), so an installed weapon reads as belonging to the same family whether
+ *  it came from the Hangar or from a run. "aura"/"laser" have no hull mutation of their own —
+ *  the aura draws as a live ring around the ship already (see scene.js), and the base gun is
+ *  just the base gun. */
+const HANGAR_WEAPON_MUTATION = { missiles: "cannons", lifesteal: "wings" };
+
 /**
- * The ship-colour screen: the same row-of-small-buttons picker every other selection in the
- * game already uses (the floor jump, room-type tests), just tinted per option instead of
- * labelled — so it reads as part of the same UI language rather than a one-off widget. Two
- * rows: the free/milestone-earned row (SHIP_COLORS) and, below it, a second row bought outright
- * with cores (SHIP_COLORS_PREMIUM). A colour still to unlock (or still to save up for) is shown
- * as a real "?"-or-priced slot rather than hidden, so the picker itself is what tells the
- * player there's more to chase.
+ * "Hangar de Combate": the ship-colour picker, the 9-point Energy Systems allocator and the
+ * Weapon Systems selector, all under one roof — this replaced the old separate ship-colour
+ * screen and the Classes screen outright (see storage.js's own migration, which refunds any
+ * Oro a save had spent on a class). One live preview at the top reflects all three panels at
+ * once: hull colour, a shield ring once Energy has any points in it, and the installed
+ * weapon's own hull mutation.
  * @param {import('../core/storage.js').SaveData} save
  * @param {{ onBack: () => void, onChange: () => void }} actions
  * @returns {HTMLElement}
  */
-export function buildShipColorScreen(save, actions) {
+export function buildHangarScreen(save, actions) {
   let rafId = 0;
   const stopPreview = () => cancelAnimationFrame(rafId);
-  const { screen, body } = shell(t("shipColor"), () => {
+  const { screen, body } = shell(t("hangar"), () => {
     stopPreview();
     actions.onBack();
   });
 
-  // A live preview: the same drawPlayerBody() the game itself draws with, just aimed at a
-  // small canvas instead of the arena — so a colour reads as this ship, not a flat swatch.
-  // Zoomed in well past its actual in-run size (see `size` below) since the point here is
-  // to see the hull clearly, not how big it looks mid-fight.
+  // --- Live preview: hull colour, shield ring, installed weapon's own mutation layer. ---
   const previewWrap = document.createElement("div");
   previewWrap.className = "color-preview";
   const canvas = document.createElement("canvas");
@@ -90,17 +101,33 @@ export function buildShipColorScreen(save, actions) {
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext("2d"));
   const previewPlayer = /** @type {any} */ ({
     stats: { size: 32, weapon: "" },
-    mutations: [],
+    mutations: /** @type {string[]} */ ([]),
     velocityX: 0,
     velocityY: 0,
   });
   const renderPreview = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
     // `straight` held true: a fixed, always-nose-up pose reads far better here than whatever
     // heading the last real flight happened to leave behind.
-    drawPlayerBody(ctx, previewPlayer, canvas.width / 2, canvas.height / 2, performance.now() / 1000, true);
+    drawPlayerBody(ctx, previewPlayer, cx, cy, performance.now() / 1000, true);
+    if (save.hangarEnergy.shield > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(126, 166, 255, 0.6)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, previewPlayer.stats.size + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     rafId = requestAnimationFrame(renderPreview);
   };
+  const refreshPreviewWeapon = () => {
+    const weapon = HANGAR_WEAPON_MUTATION[save.hangarWeapon];
+    previewPlayer.mutations = weapon ? [weapon] : [];
+  };
+  refreshPreviewWeapon();
   renderPreview();
 
   const wallet = document.createElement("p");
@@ -110,6 +137,12 @@ export function buildShipColorScreen(save, actions) {
   };
   refreshWallet();
   body.append(wallet);
+
+  // --- Panel 1: hull paint. ---
+  const paintTitle = document.createElement("h3");
+  paintTitle.className = "hangar-panel-title";
+  paintTitle.textContent = t("hangarPaint");
+  body.append(paintTitle);
 
   const row = document.createElement("div");
   row.className = "color-row";
@@ -123,15 +156,15 @@ export function buildShipColorScreen(save, actions) {
   // list kept in sync by hand — the premium row rebuilds itself from scratch on every
   // purchase (see rebuildPremiumRow() below), and a list would just accumulate stale entries
   // for buttons that no longer exist every time that happened.
-  const select = (id) => {
+  const selectColor = (id) => {
     save.shipColor = id;
     applyShipColor(id);
     actions.onChange();
-    refresh();
+    refreshColors();
     // The preview reads COLORS.player live off the very next animation frame — no separate
     // redraw call needed here.
   };
-  const refresh = () => {
+  const refreshColors = () => {
     for (const el of [...row.children, ...premiumRow.children]) {
       const btn = /** @type {HTMLButtonElement} */ (el);
       btn.classList.toggle("color-selected", Boolean(btn.dataset.colorId) && btn.dataset.colorId === save.shipColor);
@@ -147,7 +180,7 @@ export function buildShipColorScreen(save, actions) {
       swatch.style.borderColor = entry.hex;
       swatch.style.background = `${entry.hex}2e`;
       swatch.dataset.colorId = entry.id;
-      swatch.addEventListener("click", () => select(entry.id));
+      swatch.addEventListener("click", () => selectColor(entry.id));
     } else {
       swatch.className = "btn btn-color-option color-mystery";
       swatch.textContent = "?";
@@ -169,7 +202,7 @@ export function buildShipColorScreen(save, actions) {
         swatch.style.borderColor = entry.hex;
         swatch.style.background = `${entry.hex}2e`;
         swatch.dataset.colorId = entry.id;
-        swatch.addEventListener("click", () => select(entry.id));
+        swatch.addEventListener("click", () => selectColor(entry.id));
       } else {
         // Not bought yet: the price stands in for the "?" the free row uses, tinted toward
         // the colour it's guarding so working down the row still reads as a row of colours,
@@ -184,18 +217,171 @@ export function buildShipColorScreen(save, actions) {
           if (save.cores < entry.cost) return;
           save.cores -= entry.cost;
           save.purchasedColors.push(entry.id);
-          select(entry.id);
+          selectColor(entry.id);
           refreshWallet();
           rebuildPremiumRow();
         });
       }
       premiumRow.append(swatch);
     }
-    refresh();
+    refreshColors();
   }
 
   rebuildPremiumRow();
-  refresh();
+  refreshColors();
+
+  // --- Panel 2: Energy Systems — a zero-sum 9-point budget across four stats. ---
+  const energyTitle = document.createElement("h3");
+  energyTitle.className = "hangar-panel-title";
+  energyTitle.textContent = t("hangarEnergy");
+  body.append(energyTitle);
+
+  const freeCores = document.createElement("p");
+  freeCores.className = "hangar-free-cores";
+  body.append(freeCores);
+
+  /** @type {{key:'damage'|'fireRate'|'speed'|'shield', label:string, color:string}[]} */
+  const ENERGY_ROWS = [
+    { key: "damage", label: t("hangarStatDamage"), color: "#ff4d4d" },
+    { key: "fireRate", label: t("hangarStatFireRate"), color: "#ffd24d" },
+    { key: "speed", label: t("hangarStatSpeed"), color: "#4d9fff" },
+    { key: "shield", label: t("hangarStatShield"), color: "#4de2ff" },
+  ];
+
+  const energyRowsEl = document.createElement("div");
+  body.append(energyRowsEl);
+
+  const spentEnergy = () =>
+    save.hangarEnergy.damage + save.hangarEnergy.fireRate + save.hangarEnergy.speed + save.hangarEnergy.shield;
+
+  const refreshEnergy = () => {
+    const free = HANGAR_ENERGY_TOTAL - spentEnergy();
+    freeCores.textContent = `${t("hangarFreeCores")}: ${free}`;
+    for (const rowEl of energyRowsEl.children) {
+      const el = /** @type {HTMLElement} */ (rowEl);
+      const key = /** @type {'damage'|'fireRate'|'speed'|'shield'} */ (el.dataset.statKey);
+      const value = save.hangarEnergy[key];
+      const min = key === "shield" ? HANGAR_SHIELD_MIN : HANGAR_ENERGY_MIN;
+      const pips = /** @type {HTMLElement[]} */ ([...el.querySelectorAll(".hangar-pip")]);
+      pips.forEach((pip, i) => pip.classList.toggle("hangar-pip-on", i < value));
+      const minusBtn = /** @type {HTMLButtonElement} */ (el.querySelector(".hangar-minus"));
+      const plusBtn = /** @type {HTMLButtonElement} */ (el.querySelector(".hangar-plus"));
+      if (minusBtn) minusBtn.disabled = value <= min;
+      if (plusBtn) plusBtn.disabled = value >= HANGAR_ENERGY_MAX || free <= 0;
+    }
+  };
+
+  for (const rowDef of ENERGY_ROWS) {
+    const rowEl = document.createElement("div");
+    rowEl.className = "hangar-energy-row";
+    rowEl.dataset.statKey = rowDef.key;
+
+    const label = document.createElement("span");
+    label.className = "hangar-energy-label";
+    label.textContent = rowDef.label;
+    label.style.color = rowDef.color;
+
+    const minus = document.createElement("button");
+    minus.className = "btn btn-small hangar-minus";
+    minus.textContent = "-";
+    minus.addEventListener("click", () => {
+      const min = rowDef.key === "shield" ? HANGAR_SHIELD_MIN : HANGAR_ENERGY_MIN;
+      if (save.hangarEnergy[rowDef.key] <= min) return;
+      save.hangarEnergy[rowDef.key]--;
+      actions.onChange();
+      refreshEnergy();
+    });
+
+    const pipRow = document.createElement("span");
+    pipRow.className = "hangar-pip-row";
+    for (let i = 0; i < HANGAR_ENERGY_MAX; i++) {
+      const pip = document.createElement("span");
+      pip.className = "hangar-pip";
+      pip.style.setProperty("--pip-color", rowDef.color);
+      pipRow.append(pip);
+    }
+
+    const plus = document.createElement("button");
+    plus.className = "btn btn-small hangar-plus";
+    plus.textContent = "+";
+    plus.addEventListener("click", () => {
+      if (save.hangarEnergy[rowDef.key] >= HANGAR_ENERGY_MAX) return;
+      if (HANGAR_ENERGY_TOTAL - spentEnergy() <= 0) return;
+      save.hangarEnergy[rowDef.key]++;
+      actions.onChange();
+      refreshEnergy();
+    });
+
+    rowEl.append(label, minus, pipRow, plus);
+    energyRowsEl.append(rowEl);
+  }
+  refreshEnergy();
+
+  // --- Panel 3: Weapon Systems — one installed at a time, permanent once bought. ---
+  const weaponTitle = document.createElement("h3");
+  weaponTitle.className = "hangar-panel-title";
+  weaponTitle.textContent = t("hangarWeapons");
+  body.append(weaponTitle);
+
+  const weaponRowsEl = document.createElement("div");
+  body.append(weaponRowsEl);
+
+  function rebuildWeapons() {
+    weaponRowsEl.replaceChildren();
+    for (const weapon of HANGAR_WEAPONS) {
+      const owned = weapon.cost === 0 || save.purchasedWeapons.includes(weapon.id);
+      const equipped = save.hangarWeapon === weapon.id;
+      const rowEl = document.createElement("div");
+      rowEl.className = owned ? "row" : "row row-locked";
+
+      const info = document.createElement("div");
+      info.className = "row-info";
+      const name = document.createElement("span");
+      name.className = "row-name";
+      name.textContent = t(/** @type {any} */ (`hangarWeapon_${weapon.id}_name`));
+      if (equipped) name.style.color = COLORS.player;
+      const desc = document.createElement("span");
+      desc.className = "row-desc";
+      desc.textContent = t(/** @type {any} */ (`hangarWeapon_${weapon.id}_desc`));
+      info.append(name, desc);
+      rowEl.append(info);
+
+      if (owned) {
+        const select = button(
+          equipped ? t("selected") : t("select"),
+          () => {
+            save.hangarWeapon = weapon.id;
+            actions.onChange();
+            refreshPreviewWeapon();
+            rebuildWeapons();
+          },
+          "btn btn-small",
+        );
+        rowEl.append(select);
+      } else {
+        const affordable = save.cores >= weapon.cost;
+        const buy = button(
+          `${weapon.cost}`,
+          () => {
+            if (save.cores < weapon.cost) return;
+            save.cores -= weapon.cost;
+            save.purchasedWeapons.push(weapon.id);
+            save.hangarWeapon = weapon.id;
+            actions.onChange();
+            refreshWallet();
+            refreshPreviewWeapon();
+            rebuildWeapons();
+          },
+          "btn btn-small btn-priced",
+        );
+        if (!affordable) buy.classList.add("btn-disabled");
+        rowEl.append(buy);
+      }
+      weaponRowsEl.append(rowEl);
+    }
+  }
+  rebuildWeapons();
+
   return screen;
 }
 
@@ -349,75 +535,6 @@ export function buildTestScreen(actions) {
     bossesRow.append(button(boss.label, () => actions.onStartBoss(boss.floor), "btn btn-small"));
   }
   body.append(bossesRow);
-
-  return screen;
-}
-
-/**
- * Class selection. Locked classes are shown with the boss that unlocks them, because that
- * is the reason to keep playing.
- * @param {import('../core/storage.js').SaveData} save
- * @param {{ onBack: () => void, onChange: () => void }} actions
- */
-export function buildClassScreen(save, actions) {
-  const { screen, body } = shell(t("classes"), actions.onBack);
-
-  const wallet = document.createElement("p");
-  wallet.className = "wallet";
-  wallet.textContent = `${t("cores")}: ${save.cores}`;
-  body.append(wallet);
-
-  for (const playerClass of CLASSES) {
-    const owned = save.unlockedClasses.includes(playerClass.id);
-    const row = document.createElement("div");
-    row.className = owned ? "row" : "row row-locked";
-
-    const info = document.createElement("div");
-    info.className = "row-info";
-    const name = document.createElement("span");
-    name.className = "row-name";
-    name.textContent = t(/** @type {any} */ (`class_${playerClass.id}_name`));
-    const desc = document.createElement("span");
-    desc.className = "row-desc";
-    desc.textContent = t(/** @type {any} */ (`class_${playerClass.id}_desc`));
-    info.append(name, desc);
-    row.append(info);
-
-    if (owned) {
-      const select = button(
-        save.selectedClass === playerClass.id ? t("selected") : t("select"),
-        () => {
-          save.selectedClass = playerClass.id;
-          actions.onChange();
-          // Rebuilt rather than patched: fewer states to keep in sync.
-          screen.replaceWith(buildClassScreen(save, actions));
-        },
-        "btn btn-small",
-      );
-      row.append(select);
-    } else {
-      // Same "visible but out of reach" convention the Lab and the premium ship colours both
-      // use: an unaffordable price still shows and still does nothing on tap, so the player
-      // sees exactly what they're saving toward instead of a plain locked row with no number
-      // to work with.
-      const affordable = save.cores >= playerClass.cost;
-      const buy = button(
-        `${playerClass.cost}`,
-        () => {
-          if (save.cores < playerClass.cost) return;
-          save.cores -= playerClass.cost;
-          save.unlockedClasses.push(playerClass.id);
-          save.selectedClass = playerClass.id;
-          actions.onChange();
-          screen.replaceWith(buildClassScreen(save, actions));
-        },
-        "btn btn-small btn-priced",
-      );
-      if (!affordable) buy.classList.add("btn-disabled");
-      row.append(buy);
-    }
-    body.append(row);
-  }
 
   return screen;
 }

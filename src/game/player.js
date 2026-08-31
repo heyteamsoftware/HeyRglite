@@ -41,6 +41,9 @@ export function createPlayer() {
     /** Revives left this run, consumed automatically on lethal damage. */
     revivesLeft: 0,
     invulnerableFor: 0,
+    /** Seconds left on the soft green glow a heal pickup leaves around the hull — purely
+     *  visual, see the HEAL handler in feedback.js and drawPlayer() in scene.js. */
+    healGlowFor: 0,
     /** Distance travelled recently, feeding the Momentum ability. */
     momentum: 0,
     /** Seconds spent standing still, feeding Steady Aim. */
@@ -148,6 +151,9 @@ export function updatePlayer(player, dt, autoTarget = null) {
 
   if (player.invulnerableFor > 0) {
     player.invulnerableFor = Math.max(0, player.invulnerableFor - dt);
+  }
+  if (player.healGlowFor > 0) {
+    player.healGlowFor = Math.max(0, player.healGlowFor - dt);
   }
   if (player.reflectFor > 0) {
     player.reflectFor = Math.max(0, player.reflectFor - dt);

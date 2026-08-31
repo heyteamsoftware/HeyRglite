@@ -40,6 +40,10 @@ import { startClearWave, DEATH_CLEAR_WAVE_CROSS_TIME, BOSS_CLEAR_WAVE_CROSS_TIME
  *  explosions building up, then the real one, exported so main.js can hold the results screen
  *  off the canvas for exactly as long as the sequence (and the sweep it sets off) actually
  *  takes, rather than a fixed guess that could land before or after it. */
+/** How long the hull's own heal glow lingers — see the HEAL handler below and drawPlayer() in
+ *  scene.js, which is what actually draws it. */
+const HEAL_GLOW_DURATION = 0.9;
+
 export const DEATH_SMALL_EXPLOSION_1_DELAY = 300;
 export const DEATH_SMALL_EXPLOSION_2_DELAY = 700;
 export const DEATH_BIG_EXPLOSION_DELAY = 1150;
@@ -418,6 +422,10 @@ export function attachFeedback(run) {
     setSfxPan(panFor(run.player.x));
     sfx.heal();
     burst(run.player.x, run.player.y, 8, "#5dffa0", { speed: 70, size: 2, life: 0.5 });
+    // A soft green glow hugging the hull for a moment — see drawPlayer() in scene.js. Refreshed
+    // rather than added: picking up two heals in quick succession holds the glow, it doesn't
+    // stack into something brighter.
+    run.player.healGlowFor = HEAL_GLOW_DURATION;
   });
 
   on(EVENTS.PICKUP, ({ kind, x, y }) => {

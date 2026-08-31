@@ -55,8 +55,12 @@ const RESCUE_CROSS_SPEED_MAX = 34;
  * @param {'rescue'|'summoned'} [variant] rescue: the scripted "Rescata al crucero" ship, one
  *   per room, laser up top and an upgraded gun below. summoned: one of the trio the on-demand
  *   orb calls in, both mounts twin machine guns instead — weaker per shot, much faster.
+ * @param {'horizontal'|'vertical'} [orientation] rescue only: 'horizontal' crawls left edge to
+ *   right, same as always; 'vertical' crawls bottom edge to top instead, hull rotated 90° to
+ *   read as travelling the way it's actually moving. Always 'horizontal' for a summoned ship —
+ *   the squad's own sweep never varies.
  */
-export function createCruiser(x, y, variant = "rescue") {
+export function createCruiser(x, y, variant = "rescue", orientation = "horizontal") {
   const turrets =
     variant === "summoned"
       ? [
@@ -71,6 +75,7 @@ export function createCruiser(x, y, variant = "rescue") {
     x,
     y,
     variant,
+    orientation,
     health: MAX_HEALTH,
     maxHealth: MAX_HEALTH,
     // The rescue ship carries its own shield on top of its hull — a later floor's fire volume
@@ -78,8 +83,10 @@ export function createCruiser(x, y, variant = "rescue") {
     // disposable sweep, not something meant to tank.
     shield: variant === "rescue" ? RESCUE_MAX_SHIELD : 0,
     maxShield: variant === "rescue" ? RESCUE_MAX_SHIELD : 0,
-    // Rotated 90° from its old broadside-on pose: it now points along the screen's width.
-    facing: 0,
+    // Rotated 90° from its old broadside-on pose: it now points along the screen's width — or,
+    // for a vertical rescue crossing, rotated another 90° to the left on top of that, so the
+    // nose points the way it's actually travelling either way.
+    facing: variant === "rescue" && orientation === "vertical" ? -Math.PI / 2 : 0,
     alive: true,
     /** True only if it died to enemy fire, never on a normal hyperspace departure — the
      * signal the CLEAR_ROOM handler in run.js checks to withhold the room's reward. Only ever
@@ -228,23 +235,35 @@ function updateOneCruiser(run, cruiser, dt) {
   }
 
   if (cruiser.variant === "rescue") {
-    // Limping across from the left edge to the right — the whole point of the room. Always
-    // slow, but the pace itself wanders: two independent sine waves at different periods, so
-    // it reads as a wounded engine surging and dying down rather than a metronome. Never
-    // actually fast, whatever the wobble does.
+    // Limping across the room — left edge to right, or bottom edge to top for a vertical
+    // crossing — the whole point of the room either way. Always slow, but the pace itself
+    // wanders: two independent sine waves at different periods, so it reads as a wounded
+    // engine surging and dying down rather than a metronome. Never actually fast, whatever the
+    // wobble does.
     cruiser.crossTime += dt;
     const wobble =
       0.5 + 0.5 * Math.sin(cruiser.crossTime * 0.33) * (0.6 + 0.4 * Math.sin(cruiser.crossTime * 0.87 + 1.7));
     const speed = RESCUE_CROSS_SPEED_MIN + (RESCUE_CROSS_SPEED_MAX - RESCUE_CROSS_SPEED_MIN) * wobble;
-    cruiser.x += speed * dt;
-    // A gentle vertical bob on top, so the crossing doesn't read as a ship glued to one rail.
-    cruiser.y += Math.sin(cruiser.crossTime * 0.5) * 6 * dt;
+    // A gentle bob on the cross-axis, so the crossing doesn't read as a ship glued to one rail.
+    const bob = Math.sin(cruiser.crossTime * 0.5) * 6 * dt;
 
-    // Not just close to the right edge — actually gone past it, the same way it arrived fully
-    // outside the left edge, so the whole crossing genuinely happens on-screen and finishes
-    // off it, rather than the ship completing the job while still half-visible.
-    if (!cruiser.crossed && cruiser.x >= arena.right + cruiser.halfWidth + 90) {
-      cruiser.crossed = true;
+    if (cruiser.orientation === "vertical") {
+      cruiser.y -= speed * dt;
+      cruiser.x += bob;
+      // Bottom edge to top, gone fully past it before it counts as crossed — same reasoning
+      // as the horizontal crossing below.
+      if (!cruiser.crossed && cruiser.y <= arena.top - cruiser.halfWidth - 90) {
+        cruiser.crossed = true;
+      }
+    } else {
+      cruiser.x += speed * dt;
+      cruiser.y += bob;
+      // Not just close to the right edge — actually gone past it, the same way it arrived
+      // fully outside the left edge, so the whole crossing genuinely happens on-screen and
+      // finishes off it, rather than the ship completing the job while still half-visible.
+      if (!cruiser.crossed && cruiser.x >= arena.right + cruiser.halfWidth + 90) {
+        cruiser.crossed = true;
+      }
     }
   }
 

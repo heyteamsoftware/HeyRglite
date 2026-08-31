@@ -206,6 +206,88 @@ export const CLASSES = [
 export const CLASSES_BY_ID = new Map(CLASSES.map((c) => [c.id, c]));
 
 /**
+ * The Hangar's own "Energy Systems" panel: a zero-sum, 9-point budget spread across four
+ * stats, replacing the old fixed per-class stat sheet with something the player actually
+ * tunes themselves. 1..5 per stat, 3/3/3/0 to start (already 9 points spent) — see
+ * applyHangarEnergy() in game/abilities.js for what each point is actually worth.
+ * @typedef {'damage'|'fireRate'|'speed'|'shield'} HangarStat
+ */
+export const HANGAR_ENERGY_TOTAL = 9;
+export const HANGAR_ENERGY_MIN = 1;
+export const HANGAR_ENERGY_MAX = 5;
+/** Shield alone is allowed to sit at 0 — it's the one stat with no real effect below its own
+ *  first point (no shield at all is a coherent build, "1 sliver of a shield" barely is). */
+export const HANGAR_SHIELD_MIN = 0;
+/** @returns {{damage:number, fireRate:number, speed:number, shield:number}} */
+export function defaultHangarEnergy() {
+  return { damage: 3, fireRate: 3, speed: 3, shield: 0 };
+}
+
+/**
+ * The Hangar's own "Weapon Systems" panel: one installed at a time, permanent once bought —
+ * unlike an in-run ability pick, this is part of the ship itself from the very first shot of
+ * every run from then on. Priced and scaled down from the equivalent in-run legendary pick
+ * (see wpn_rocketeer/wpn_vampire in data/abilities.js) specifically because it's permanent and
+ * stacks with whatever the run itself draws on top — a full legendary-strength version applied
+ * for free at the start of every single run would swallow a big chunk of the reward a real
+ * in-run pick of the same weapon is supposed to feel like.
+ * @typedef {object} HangarWeapon
+ * @property {string} id
+ * @property {string} name
+ * @property {string} desc
+ * @property {number} cost Oro price. 0 for the free starting weapon.
+ * @property {(stats:any)=>void} apply
+ */
+/** @type {HangarWeapon[]} */
+export const HANGAR_WEAPONS = [
+  {
+    id: "laser",
+    name: "Laser Stock",
+    desc: "El cannon de serie. Fiable, sin sorpresas.",
+    cost: 0,
+    apply: () => {},
+  },
+  {
+    id: "missiles",
+    name: "Misiles",
+    desc: "Lanza cohetes propios junto a tu arma principal",
+    cost: 500,
+    apply: (s) => {
+      s.weapon = "rocketeer";
+      s.rockets = Math.max(s.rockets, 2);
+      s.rocketDamage += 22;
+      s.rocketRadius = Math.max(s.rocketRadius, 48);
+      s.damage *= 0.9;
+    },
+  },
+  {
+    id: "aura",
+    name: "Aura",
+    desc: "Un aura de dano constante alrededor de tu nave",
+    cost: 650,
+    apply: (s) => {
+      s.auraRadius = Math.max(s.auraRadius, 72);
+      s.auraDamage += 11;
+    },
+  },
+  {
+    id: "lifesteal",
+    name: "Robo de Vida",
+    desc: "Cada impacto te devuelve parte del dano como vida",
+    cost: 800,
+    apply: (s) => {
+      s.weapon = "vampire";
+      s.lifesteal += 0.15;
+      s.damage *= 1.15;
+      s.fireRate *= 0.94;
+    },
+  },
+];
+
+/** @type {Map<string, HangarWeapon>} */
+export const HANGAR_WEAPONS_BY_ID = new Map(HANGAR_WEAPONS.map((w) => [w.id, w]));
+
+/**
  * Abyss difficulty tiers, unlocked after the first victory. Each adds a real modifier
  * rather than another health multiplier.
  */

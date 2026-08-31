@@ -102,13 +102,11 @@ import {
   showModeIntroScreen,
 } from "./ui/screens.js";
 import {
-  buildClassScreen,
+  buildHangarScreen,
   buildCodexScreen,
   buildSettingsScreen,
   buildJukeboxScreen,
-  buildShipColorScreen,
 } from "./ui/menus.js";
-import { CLASSES } from "./data/meta.js";
 import { bindBackButton, acquireWakeLock, releaseWakeLock } from "./core/platform.js";
 
 /** @type {import('./core/storage.js').SaveData} */
@@ -386,8 +384,7 @@ function enterMenu() {
           onBack: enterMenu,
         });
       },
-      onShipColor: () => openPanel(buildShipColorScreen),
-      onClasses: () => openPanel(buildClassScreen),
+      onHangar: () => openPanel(buildHangarScreen),
       onCodex: () =>
         showBuiltScreen(buildCodexScreen(save, { onBack: enterMenu })),
       // The menu's own track has to get out of the way — the jukebox plays through a
@@ -863,6 +860,8 @@ function startRun(options = {}) {
     forceEnemyId,
     waves,
     save.abilityFamiliarity,
+    save.hangarEnergy,
+    save.hangarWeapon,
   );
   run.infinityMode = infinity;
   run.hardMode = hard;

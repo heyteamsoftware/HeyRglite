@@ -5,6 +5,8 @@
  * Saves are versioned so a future update can migrate old data instead of wiping a player's run.
  */
 
+import { CLASSES_BY_ID } from "../data/meta.js";
+
 const KEY = "heyrglite.save";
 export const SAVE_VERSION = 1;
 
@@ -105,6 +107,19 @@ export function defaultSave() {
      *  of a boss — same reasoning as `cores` staying `cores` after becoming "Oro" in the UI. */
     unlockedClasses: /** @type {string[]} */ (["core"]),
     selectedClass: "core",
+    /** The Hangar's own "Energy Systems" panel — see defaultHangarEnergy() in data/meta.js
+     *  for the shape and the 3/3/3/0 starting split. */
+    hangarEnergy: /** @type {{damage:number, fireRate:number, speed:number, shield:number}} */ ({
+      damage: 3,
+      fireRate: 3,
+      speed: 3,
+      shield: 0,
+    }),
+    /** The Hangar's own installed weapon system — see HANGAR_WEAPONS in data/meta.js.
+     *  "laser" (the free default) until the player buys and equips something else. */
+    hangarWeapon: "laser",
+    /** Weapon system ids bought outright with Oro — see HANGAR_WEAPONS' own `cost` field. */
+    purchasedWeapons: /** @type {string[]} */ ([]),
     /** Highest Abyss tier cleared, 0 until the first victory. */
     abyss: 0,
     /** False until the player has played the tutorial once. "Jugar" is redirected to it on
@@ -171,11 +186,29 @@ export function defaultSave() {
 function migrate(version, data) {
   // Version 1 is the first release: nothing to migrate yet. Future versions chain here.
   const base = defaultSave();
+
+  // The Hangar replaced Classes outright — nothing left in the game ever reads
+  // selectedClass/unlockedClasses again (see recalcStats()'s own classId, permanently "core"
+  // now). A save that had spent real Oro on a class gets every one of those costs refunded
+  // back into cores here, once, rather than that spend just quietly evaporating.
+  const oldClasses = Array.isArray(data?.unlockedClasses) ? data.unlockedClasses : [];
+  let refund = 0;
+  for (const id of oldClasses) {
+    if (id === "core") continue;
+    refund += CLASSES_BY_ID.get(id)?.cost ?? 0;
+  }
+  const cores = (typeof data?.cores === "number" ? data.cores : base.cores) + refund;
+
   return {
     ...base,
     ...data,
+    cores,
+    selectedClass: "core",
     metaLevels: { ...base.metaLevels, ...(data?.metaLevels ?? {}) },
     abilityFamiliarity: { ...base.abilityFamiliarity, ...(data?.abilityFamiliarity ?? {}) },
+    hangarEnergy: { ...base.hangarEnergy, ...(data?.hangarEnergy ?? {}) },
+    hangarWeapon: typeof data?.hangarWeapon === "string" ? data.hangarWeapon : base.hangarWeapon,
+    purchasedWeapons: Array.isArray(data?.purchasedWeapons) ? data.purchasedWeapons : base.purchasedWeapons,
     discovered: Array.isArray(data?.discovered) ? data.discovered : base.discovered,
     discoveredCharacters: Array.isArray(data?.discoveredCharacters)
       ? data.discoveredCharacters
