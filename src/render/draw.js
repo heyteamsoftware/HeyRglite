@@ -32,6 +32,28 @@ export function lerpColor(from, to, t) {
 }
 
 /**
+ * A saturated hue as `#rrggbb`, for the "prism" hull colour's live spectrum cycle — a plain
+ * `hsl(...)` CSS string would work for drawing directly, but every other colour in the game is
+ * a hex string (see lerpColor above, which parses one), so anything reading COLORS.player
+ * needs a hex value to keep working unmodified.
+ * @param {number} hue 0-360
+ */
+export function hueToHex(hue) {
+  const h = ((hue % 360) + 360) % 360;
+  const c = 1;
+  const x = 1 - Math.abs(((h / 60) % 2) - 1);
+  let r = 0, g = 0, b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v) => Math.round(v * 255).toString(16).padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
  * Runs a draw callback with a glow, then restores the context.
  * Shadow blur is the single most expensive 2D operation, so it is opt-in per call.
  * @param {CanvasRenderingContext2D} ctx

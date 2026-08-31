@@ -68,7 +68,7 @@ function shell(title, onBack) {
  *  it came from the Hangar or from a run. "aura"/"laser" have no hull mutation of their own —
  *  the aura draws as a live ring around the ship already (see scene.js), and the base gun is
  *  just the base gun. */
-const HANGAR_WEAPON_MUTATION = { missiles: "cannons", lifesteal: "wings" };
+const HANGAR_WEAPON_MUTATION = { missiles: "cannons", lifesteal: "tendrilsRed" };
 
 /**
  * "Hangar de Combate": the ship-colour picker, the 9-point Energy Systems allocator and the
@@ -138,19 +138,36 @@ export function buildHangarScreen(save, actions) {
   refreshWallet();
   body.append(wallet);
 
-  // --- Panel 1: hull paint. ---
-  const paintTitle = document.createElement("h3");
-  paintTitle.className = "hangar-panel-title";
-  paintTitle.textContent = t("hangarPaint");
-  body.append(paintTitle);
+  // --- Panel 1: hull paint. Collapsed by default — it's the panel players touch least often
+  // once a colour is picked, so folding it away is what buys Energy and Weapons their own
+  // room below without a scroll.
+  const paintToggle = document.createElement("button");
+  paintToggle.className = "hangar-panel-title hangar-collapse-toggle";
+  paintToggle.type = "button";
+  body.append(paintToggle);
+
+  const paintBody = document.createElement("div");
+  paintBody.className = "hangar-collapsible";
+  body.append(paintBody);
+
+  let paintOpen = false;
+  const refreshPaintToggle = () => {
+    paintToggle.textContent = `${t("hangarPaint")} ${paintOpen ? "▾" : "▸"}`;
+    paintBody.classList.toggle("hangar-collapsible-open", paintOpen);
+  };
+  paintToggle.addEventListener("click", () => {
+    paintOpen = !paintOpen;
+    refreshPaintToggle();
+  });
+  refreshPaintToggle();
 
   const row = document.createElement("div");
   row.className = "color-row";
-  body.append(row);
+  paintBody.append(row);
 
   const premiumRow = document.createElement("div");
   premiumRow.className = "color-row";
-  body.append(premiumRow);
+  paintBody.append(premiumRow);
 
   // Selection is read straight off each swatch's own `data-color-id` rather than a parallel
   // list kept in sync by hand — the premium row rebuilds itself from scratch on every
@@ -197,10 +214,20 @@ export function buildHangarScreen(save, actions) {
     for (const entry of SHIP_COLORS_PREMIUM) {
       const swatch = document.createElement("button");
       const purchased = save.purchasedColors.includes(entry.id);
+      // The showpiece flags get their own look on the swatch itself, so the row previews what
+      // buying it actually gets — a plain tinted square would undersell "this one cycles the
+      // whole spectrum" or "this one glows".
+      if (entry.rainbow) swatch.classList.add("color-swatch-prism");
+      else if (entry.trail || entry.pulse) {
+        swatch.classList.add("color-swatch-showpiece");
+        swatch.style.color = entry.hex;
+      }
       if (purchased) {
-        swatch.className = "btn btn-color-option";
-        swatch.style.borderColor = entry.hex;
-        swatch.style.background = `${entry.hex}2e`;
+        swatch.classList.add("btn", "btn-color-option");
+        if (!entry.rainbow) {
+          swatch.style.borderColor = entry.hex;
+          swatch.style.background = `${entry.hex}2e`;
+        }
         swatch.dataset.colorId = entry.id;
         swatch.addEventListener("click", () => selectColor(entry.id));
       } else {
@@ -210,8 +237,8 @@ export function buildHangarScreen(save, actions) {
         // nothing on tap, same as the Lab's own out-of-reach upgrades — the player should see
         // what they're saving towards, not have it hidden until they can already afford it.
         const affordable = save.cores >= entry.cost;
-        swatch.className = affordable ? "btn btn-color-option color-priced" : "btn btn-color-option color-mystery";
-        if (affordable) swatch.style.borderColor = entry.hex;
+        swatch.classList.add("btn", "btn-color-option", affordable ? "color-priced" : "color-mystery");
+        if (affordable && !entry.rainbow) swatch.style.borderColor = entry.hex;
         swatch.textContent = `${entry.cost}`;
         swatch.addEventListener("click", () => {
           if (save.cores < entry.cost) return;

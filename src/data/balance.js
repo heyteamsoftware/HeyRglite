@@ -170,9 +170,13 @@ export const SHIP_COLORS = [
 export const SHIP_COLORS_PREMIUM = [
   { id: "mint", hex: "#1de8ff", glow: "rgba(29, 232, 255, 0.4)", cost: 150 },
   { id: "coral", hex: "#ff8f6b", glow: "rgba(255, 143, 107, 0.4)", cost: 250 },
-  { id: "azure", hex: "#0090ff", glow: "rgba(0, 144, 255, 0.4)", cost: 400 },
-  { id: "lime", hex: "#8aff2e", glow: "rgba(138, 255, 46, 0.4)", cost: 600 },
-  { id: "obsidian", hex: "#1a1a22", glow: "rgba(220, 220, 255, 0.5)", cost: 900 },
+  { id: "azure", hex: "#0090ff", glow: "rgba(0, 144, 255, 0.4)", cost: 400, trail: true },
+  { id: "lime", hex: "#8aff2e", glow: "rgba(138, 255, 46, 0.4)", cost: 600, trail: true },
+  { id: "obsidian", hex: "#1a1a22", glow: "rgba(220, 220, 255, 0.5)", cost: 900, pulse: true },
+  // The showpiece: cycles through the whole spectrum live, hull and trail both, rather than
+  // holding one hex like every other colour — see resolvePlayerHue() in scene.js for the one
+  // place that actually reads `rainbow` off the current colour entry.
+  { id: "prism", hex: "#ff3d3d", glow: "rgba(255, 255, 255, 0.5)", cost: 1500, rainbow: true, trail: true },
 ];
 
 /** Every hull colour in the game, both rows — the one list applyShipColor() and the death/
@@ -191,6 +195,12 @@ export function applyShipColor(id) {
   const entry = ALL_SHIP_COLORS.find((c) => c.id === id) ?? SHIP_COLORS[0];
   COLORS.player = entry.hex;
   COLORS.playerGlow = entry.glow;
+  // Premium showpiece flags — read live by scene.js's drawPlayer() to spawn a colour trail,
+  // pulse the hull's own glow, or cycle it through the spectrum. Plain colours carry none of
+  // these, so they fall back to false rather than leaking the previous colour's flags.
+  COLORS.playerTrail = Boolean(entry.trail);
+  COLORS.playerPulse = Boolean(entry.pulse);
+  COLORS.playerRainbow = Boolean(entry.rainbow);
 }
 
 export const COLORS = {
@@ -207,6 +217,9 @@ export const COLORS = {
    */
   player: SHIP_COLORS[0].hex,
   playerGlow: SHIP_COLORS[0].glow,
+  playerTrail: false,
+  playerPulse: false,
+  playerRainbow: false,
   hostile: "#ff6b3d",
   hostileGlow: "rgba(255, 107, 61, 0.35)",
   /**

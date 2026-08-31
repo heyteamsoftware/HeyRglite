@@ -20,6 +20,7 @@ const LAYER_ORDER = [
   "shadow",
   "wings",
   "tendrils",
+  "tendrilsRed",
   "spikes",
   "shell",
   "double",
@@ -568,6 +569,28 @@ const BACK_LAYERS = {
 
   tendrils(ctx, x, y, half, time) {
     ctx.strokeStyle = "#7bd67a";
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 5; i++) {
+      const base = (i / 5) * TAU + time * 0.5;
+      const wave = Math.sin(time * 4 + i) * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(base) * half, y + Math.sin(base) * half);
+      ctx.quadraticCurveTo(
+        x + Math.cos(base + wave) * half * 2,
+        y + Math.sin(base + wave) * half * 2,
+        x + Math.cos(base + wave * 2) * half * 2.7,
+        y + Math.sin(base + wave * 2) * half * 2.7,
+      );
+      ctx.stroke();
+    }
+  },
+
+  // Same shape as tendrils above, recoloured blood-red — the Hangar's Lifesteal weapon uses
+  // this one (see HANGAR_WEAPON_MUTATION in ui/menus.js) rather than the green poison tendrils,
+  // so a lifesteal build reads as "draining" rather than "poisoned".
+  tendrilsRed(ctx, x, y, half, time) {
+    ctx.strokeStyle = "#ff3d5c";
     ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
     for (let i = 0; i < 5; i++) {

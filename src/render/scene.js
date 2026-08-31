@@ -144,6 +144,7 @@ import {
   lerpColor,
   fontString,
   drawLight,
+  hueToHex,
 } from "./draw.js";
 import { drawPlayerBody } from "./player_render.js";
 import { drawBoss } from "./boss_render.js";
@@ -3396,7 +3397,22 @@ function drawBossOrbit(ctx, run) {
  *  normalise its fade-out ramp. */
 const HEAL_GLOW_FADE = 0.9;
 
+/**
+ * The "prism" hull colour cycles through the whole spectrum instead of holding one hex value.
+ * Both drawPlayer() and drawPlayerHull() call this with their own `time` each frame — driven
+ * purely off `time` rather than any stored state, so the two independent calls land on the
+ * same hue without needing to coordinate.
+ * @param {number} time
+ */
+function resolvePlayerRainbow(time) {
+  if (!COLORS.playerRainbow) return;
+  const hue = (time * 70) % 360;
+  COLORS.player = hueToHex(hue);
+  COLORS.playerGlow = `rgba(255, 255, 255, 0.5)`;
+}
+
 function drawPlayer(ctx, run, alpha, time) {
+  resolvePlayerRainbow(time);
   const player = run.player;
   // The player's own death blast (see feedback.js's DEATH handler) is centred exactly on the
   // ship's own position and starts growing the instant it fires — the hull has no business
@@ -3415,6 +3431,35 @@ function drawPlayer(ctx, run, alpha, time) {
   // the HUD strip or open black, so the ship simply isn't drawn out there at all rather than
   // floating in either.
   if (y < arena.top || y > arena.bottom) return;
+
+  // Premium hull colours with a trail leave a short streak of their own colour behind the
+  // ship while it's actually moving — one small additive spark a frame is plenty at 60fps
+  // without ever competing with the particle budget a real fight needs.
+  if (COLORS.playerTrail) {
+    const speed = Math.hypot(player.velocityX || 0, player.velocityY || 0);
+    if (speed > 20) {
+      burst(x, y, 1, COLORS.player, {
+        speed: 8,
+        spread: 0.5,
+        angle: Math.atan2(-(player.velocityY || 0), -(player.velocityX || 0)),
+        size: player.stats.size * 0.24,
+        life: 0.32,
+        kind: "spark",
+        drag: 0.15,
+        additive: true,
+      });
+    }
+  }
+
+  // A slow breathing halo for the heaviest premium colours — distinct from every other ring
+  // drawn here (shield, star power, invulnerability) by sitting on `time` alone with no other
+  // trigger, so it reads as the hull's own paint rather than a run state.
+  if (COLORS.playerPulse) {
+    const beat = 0.5 + 0.5 * Math.sin(time * 2.2);
+    withGlow(ctx, COLORS.playerGlow, 8 + beat * 10, () => {
+      ring(ctx, x, y, player.stats.size + 4 + beat * 2, `rgba(255, 255, 255, ${(0.15 + 0.25 * beat).toFixed(3)})`, 1.5);
+    });
+  }
 
   // Invulnerability used to blank the ship out on alternate frames, which read as the player
   // disappearing at the exact moment they most need to see where they are. Now the hull stays
@@ -3541,6 +3586,7 @@ function drawPlayer(ctx, run, alpha, time) {
  * @param {number} time
  */
 export function drawPlayerHull(ctx, run, alpha, time) {
+  resolvePlayerRainbow(time);
   const player = run.player;
   // Same cutout as drawPlayer() above, for the same reason — see its own comment. Both passes
   // draw the ship every frame otherwise, so skipping only one would leave the crisp hull
